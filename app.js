@@ -55,11 +55,39 @@ const DIRECT_PROVIDERS = [
   }
 ];
 
+// Keyless public OpenAI-compatible gateways verified with CORS * ($0, no API key or signup)
+const INSTANT_PROVIDERS = [
+  {
+    id: 'kilo-auto',
+    name: 'Kilo Auto Free',
+    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
+    defaultModel: 'kilo-auto/free'
+  },
+  {
+    id: 'kilo-router',
+    name: 'Kilo Free Router',
+    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
+    defaultModel: 'openrouter/free'
+  },
+  {
+    id: 'kilo-nemotron',
+    name: 'Nemotron Lightning (Free)',
+    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
+    defaultModel: 'nvidia/nemotron-3.5-lightning:free'
+  },
+  {
+    id: 'ovh-llama',
+    name: 'OVH Llama 3.3 70B',
+    baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
+    defaultModel: 'Meta-Llama-3_3-70B-Instruct'
+  }
+];
+
 const IS_LOCAL_PROXY_HOST =
   location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
 const DEFAULT_SETTINGS = {
-  mode: IS_LOCAL_PROXY_HOST ? 'freellmapi' : 'direct', // 'freellmapi' | 'direct'
+  mode: 'instant', // 'instant' | 'direct' | 'freellmapi'
   gatewayUrl: IS_LOCAL_PROXY_HOST ? '/llm/v1' : '',
   gatewayKey: '',
   selectedModel: 'auto',
@@ -72,6 +100,11 @@ let chats = loadJson(STORAGE_KEYS.chats, []);
 let memos = loadJson(STORAGE_KEYS.memos, []);
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
+// Upgrade unconfigured installs to zero-setup Free Instant automatically
+const _hasSavedDirect = Object.values(settings.directKeys).some((k) => String(k || '').trim().length > 0);
+const _hasSavedGateway = Boolean((settings.gatewayKey || '').trim());
+if (settings.mode === 'direct' && !_hasSavedDirect) settings.mode = 'instant';
+if (settings.mode === 'freellmapi' && !_hasSavedGateway) settings.mode = 'instant';
 
 let activeView = 'chat';
 let activeChatId = chats[0]?.id || null;
@@ -124,8 +157,10 @@ const emptyNewMemoBtn = el('emptyNewMemoBtn');
 const memosList = el('memosList');
 const memosEmpty = el('memosEmpty');
 
+const modeInstantBtn = el('modeInstantBtn');
 const modeFreellmapiBtn = el('modeFreellmapiBtn');
 const modeDirectBtn = el('modeDirectBtn');
+const panelInstant = el('panelInstant');
 const panelFreellmapi = el('panelFreellmapi');
 const panelDirect = el('panelDirect');
 const gatewayUrlInput = el('gatewayUrlInput');
@@ -407,6 +442,7 @@ function getConfiguredDirectProviders() {
 }
 
 function hasAnyConnectionConfig() {
+  if (settings.mode === 'instant') return true;
   if (settings.mode === 'freellmapi') {
     return Boolean(normalizeBaseUrl(settings.gatewayUrl));
   }
@@ -415,18 +451,23 @@ function hasAnyConnectionConfig() {
 
 function updateConnectionUi() {
   const configured = hasAnyConnectionConfig();
-  setupBanner.hidden = configured && (settings.mode === 'direct' || Boolean(settings.gatewayKey) || connectionState === 'connected');
+  setupBanner.hidden =
+    settings.mode === 'instant' ||
+    (configured && (settings.mode === 'direct' || Boolean(settings.gatewayKey) || connectionState === 'connected'));
 
   statusDot.classList.remove('connected', 'error');
-  if (connectionState === 'connected') {
+  if (connectionState === 'error') {
+    statusDot.classList.add('error');
+    statusText.textContent = 'Connection error';
+  } else if (settings.mode === 'instant') {
+    statusDot.classList.add('connected');
+    statusText.textContent = 'Free Instant ready';
+  } else if (connectionState === 'connected') {
     statusDot.classList.add('connected');
     statusText.textContent =
       settings.mode === 'freellmapi'
         ? 'FreeLLMAPI ready'
         : `${getConfiguredDirectProviders().length} free key(s) ready`;
-  } else if (connectionState === 'error') {
-    statusDot.classList.add('error');
-    statusText.textContent = 'Connection error';
   } else if (settings.mode === 'direct' && getConfiguredDirectProviders().length > 0) {
     statusDot.classList.add('connected');
     statusText.textContent = `${getConfiguredDirectProviders().length} free key(s) saved`;
@@ -441,7 +482,12 @@ function renderModelSelect() {
   const current = settings.selectedModel || 'auto';
   const options = [];
 
-  if (settings.mode === 'freellmapi') {
+  if (settings.mode === 'instant') {
+    options.push({ value: 'auto', label: 'Free Auto' });
+    for (const p of INSTANT_PROVIDERS) {
+      options.push({ value: `instant::${p.id}`, label: p.name });
+    }
+  } else if (settings.mode === 'freellmapi') {
     options.push({ value: 'auto', label: 'Auto (best free)' });
     for (const m of availableModels.slice(0, 60)) {
       const id = m.id || m;
@@ -497,6 +543,31 @@ async function testConnection({ silent = false } = {}) {
   }
 
   try {
+    if (settings.mode === 'instant') {
+      let replied = '';
+      let servedVia = '';
+      const { signal, cleanup } = createTimeoutSignal(25000);
+      try {
+        await streamChatCompletion({
+          messages: [{ role: 'user', content: 'Reply with: OK' }],
+          onToken: (t) => { replied += t; },
+          onMeta: (m) => { servedVia = m; },
+          signal
+        });
+      } finally {
+        cleanup();
+      }
+      if (!replied.trim()) throw new Error('Free gateways did not return text. Try again shortly.');
+      connectionState = 'connected';
+      updateConnectionUi();
+      if (!silent) {
+        testFeedback.className = 'test-feedback ok';
+        testFeedback.textContent = `Working! Replied via ${servedVia}.`;
+        showToast('Free Instant AI is ready');
+      }
+      return true;
+    }
+
     if (settings.mode === 'freellmapi') {
       const base = normalizeBaseUrl(settings.gatewayUrl);
       if (!base) throw new Error('Enter your FreeLLMAPI server base URL.');
@@ -515,7 +586,7 @@ async function testConnection({ silent = false } = {}) {
         let detail = `HTTP ${res.status}`;
         try {
           const data = await res.json();
-          detail = data?.error?.message || detail;
+          detail = data?.error?.message || data?.message || detail;
         } catch {
           // ignore parse error
         }
@@ -593,6 +664,24 @@ async function testConnection({ silent = false } = {}) {
 
 // Build candidate targets for a completion request (supports automatic failover!)
 function getCompletionTargets() {
+  if (settings.mode === 'instant') {
+    const chosen = settings.selectedModel || 'auto';
+    let ordered = INSTANT_PROVIDERS;
+    if (chosen !== 'auto' && chosen.startsWith('instant::')) {
+      const pid = chosen.slice('instant::'.length);
+      const primary = INSTANT_PROVIDERS.find((p) => p.id === pid);
+      if (primary) {
+        ordered = [primary, ...INSTANT_PROVIDERS.filter((p) => p.id !== pid)];
+      }
+    }
+    return ordered.map((p) => ({
+      label: p.name,
+      url: `${p.baseUrl}/chat/completions`,
+      model: p.defaultModel,
+      headers: { 'Content-Type': 'application/json' }
+    }));
+  }
+
   if (settings.mode === 'freellmapi') {
     const base = normalizeBaseUrl(settings.gatewayUrl);
     if (!base) {
@@ -614,7 +703,7 @@ function getCompletionTargets() {
 
   const configured = getConfiguredDirectProviders();
   if (!configured.length) {
-    throw new Error('Open Setup and add at least one free API key (Groq, Gemini, OpenRouter, etc.) or connect a FreeLLMAPI server.');
+    throw new Error('Open Setup and add at least one free API key (Groq, Gemini, OpenRouter, etc.) or switch to Free Instant.');
   }
 
   const chosen = settings.selectedModel || 'auto';
@@ -667,7 +756,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
         let msg = `HTTP ${res.status}`;
         try {
           const errJson = await res.json();
-          msg = errJson?.error?.message || msg;
+          msg = errJson?.error?.message || errJson?.message || msg;
         } catch {
           // ignore
         }
@@ -693,6 +782,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
       const decoder = new TextDecoder();
       let buffer = '';
       let emitted = false;
+      let reportedModel = false;
 
       while (true) {
         const { done, value } = await reader.read();
@@ -708,6 +798,10 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
           if (!payload || payload === '[DONE]') continue;
           try {
             const chunk = JSON.parse(payload);
+            if (!reportedModel && !routedVia && chunk?.model) {
+              reportedModel = true;
+              onMeta(`${target.label} · ${chunk.model}`);
+            }
             const delta = chunk?.choices?.[0]?.delta?.content;
             if (typeof delta === 'string' && delta.length > 0) {
               emitted = true;
@@ -1227,11 +1321,14 @@ function toggleDictation(targetTextarea, btn) {
 
 // Settings UI
 function renderSettingsForm() {
-  const isGateway = settings.mode === 'freellmapi';
-  modeFreellmapiBtn.classList.toggle('active', isGateway);
-  modeDirectBtn.classList.toggle('active', !isGateway);
-  panelFreellmapi.hidden = !isGateway;
-  panelDirect.hidden = isGateway;
+  const mode = settings.mode || 'instant';
+  modeInstantBtn.classList.toggle('active', mode === 'instant');
+  modeFreellmapiBtn.classList.toggle('active', mode === 'freellmapi');
+  modeDirectBtn.classList.toggle('active', mode === 'direct');
+  panelInstant.hidden = mode !== 'instant';
+  panelFreellmapi.hidden = mode !== 'freellmapi';
+  panelDirect.hidden = mode !== 'direct';
+  saveConnectionBtn.textContent = mode === 'instant' ? 'Test free AI' : 'Save & test';
 
   gatewayUrlInput.value = settings.gatewayUrl || '';
   gatewayKeyInput.value = settings.gatewayKey || '';
@@ -1431,7 +1528,7 @@ function bindEvents() {
     if (settings.mode === 'freellmapi') {
       settings.gatewayUrl = normalizeBaseUrl(gatewayUrlInput.value);
       settings.gatewayKey = gatewayKeyInput.value.trim();
-    } else {
+    } else if (settings.mode === 'direct') {
       directProvidersList.querySelectorAll('[data-direct-key]').forEach((input) => {
         settings.directKeys[input.dataset.directKey] = input.value.trim();
       });
@@ -1440,23 +1537,20 @@ function bindEvents() {
   };
 
   // Settings
-  modeFreellmapiBtn.addEventListener('click', () => {
+  const switchConnectionMode = (nextMode) => {
     persistDraftInputs();
-    settings.mode = 'freellmapi';
+    settings.mode = nextMode;
     saveJson(STORAGE_KEYS.settings, settings);
+    testFeedback.className = 'test-feedback';
+    testFeedback.textContent = '';
     renderSettingsForm();
     renderModelSelect();
     updateConnectionUi();
-  });
+  };
 
-  modeDirectBtn.addEventListener('click', () => {
-    persistDraftInputs();
-    settings.mode = 'direct';
-    saveJson(STORAGE_KEYS.settings, settings);
-    renderSettingsForm();
-    renderModelSelect();
-    updateConnectionUi();
-  });
+  modeInstantBtn.addEventListener('click', () => switchConnectionMode('instant'));
+  modeFreellmapiBtn.addEventListener('click', () => switchConnectionMode('freellmapi'));
+  modeDirectBtn.addEventListener('click', () => switchConnectionMode('direct'));
 
   document.querySelectorAll('.toggle-secret').forEach((btn) => {
     btn.addEventListener('click', () => {

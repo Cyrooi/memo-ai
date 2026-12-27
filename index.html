@@ -206,12 +206,22 @@
               <p class="settings-desc">Choose how Memo Ai connects to free models. All keys stay saved only on this device.</p>
 
               <div class="mode-switch" role="radiogroup" aria-label="Connection mode">
-                <button class="mode-btn active" type="button" data-mode="freellmapi" id="modeFreellmapiBtn">FreeLLMAPI server</button>
-                <button class="mode-btn" type="button" data-mode="direct" id="modeDirectBtn">Direct free keys</button>
+                <button class="mode-btn active" type="button" data-mode="instant" id="modeInstantBtn">Free Instant</button>
+                <button class="mode-btn" type="button" data-mode="direct" id="modeDirectBtn">Direct keys</button>
+                <button class="mode-btn" type="button" data-mode="freellmapi" id="modeFreellmapiBtn">FreeLLMAPI</button>
+              </div>
+
+              <!-- Free Instant Mode (zero setup, no API key needed) -->
+              <div class="mode-panel" id="panelInstant">
+                <div class="instant-card">
+                  <strong>Ready to chat — no API key or card needed</strong>
+                  <p>Memo Ai connects directly to free, anonymous public gateways with automatic failover: <strong>Kilo Auto Free</strong>, <strong>Kilo Free Router</strong>, <strong>Nemotron Lightning</strong>, and <strong>OVH Llama 3.3 70B</strong>. Every call is $0 with no account required.</p>
+                  <p class="field-hint">Tip: if public capacity is busy during peak hours, add a free no-card key under <strong>Direct keys</strong> for faster personal limits.</p>
+                </div>
               </div>
 
               <!-- FreeLLMAPI Mode -->
-              <div class="mode-panel" id="panelFreellmapi">
+              <div class="mode-panel" id="panelFreellmapi" hidden>
                 <div class="field">
                   <label for="gatewayUrlInput">Server base URL</label>
                   <input id="gatewayUrlInput" type="url" inputmode="url" placeholder="https://your-freellmapi.example/v1" autocomplete="off">
