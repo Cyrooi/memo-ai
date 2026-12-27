@@ -1691,9 +1691,12 @@ function init() {
   renderSettingsForm();
   updateConnectionUi();
 
-  // Register offline service worker
+  // Register offline service worker and check for updates on load
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   }
 
   // Silently probe if a key is already saved

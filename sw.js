@@ -1,10 +1,10 @@
-const CACHE_NAME = 'memo-ai-shell-v5';
+const CACHE_NAME = 'memo-ai-shell-v6';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
-  './manifest.webmanifest',
+  './styles.css?v=6',
+  './app.js?v=6',
+  './manifest.webmanifest?v=6',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -13,7 +13,15 @@ const SHELL_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        SHELL_ASSETS.map((asset) =>
+          fetch(asset, { cache: 'no-cache' })
+            .then((res) => (res && res.ok ? cache.put(asset, res) : null))
+            .catch(() => null)
+        )
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -51,10 +59,10 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/styles.css') ||
     url.pathname.endsWith('/index.html');
 
-  // Network-first for navigation and core app code so updates always arrive cleanly
+  // Network-first with ETag revalidation so updates always arrive cleanly
   if (isAppShell) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((res) => {
           if (res && res.ok) {
             const clone = res.clone();
