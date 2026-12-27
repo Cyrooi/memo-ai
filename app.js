@@ -1,10 +1,13 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=8';
 
 const STORAGE_KEYS = {
   chats: 'memo-ai:v1:chats',
   memos: 'memo-ai:v1:memos',
   settings: 'memo-ai:v1:settings',
-  theme: 'memo-ai:v1:theme'
+  theme: 'memo-ai:v1:theme',
+  activeSkill: 'memo-ai:v1:activeSkill',
+  lastGoodProvider: 'memo-ai:v1:lastGoodProvider'
 };
 
 const DIRECT_PROVIDERS = [
@@ -119,6 +122,8 @@ let availableModels = [];
 let connectionState = 'idle'; // 'idle' | 'connected' | 'error'
 let activeAbortController = null;
 let memoAiAbortController = null;
+let activeSkillId = localStorage.getItem(STORAGE_KEYS.activeSkill) || null;
+let activeSkillCategory = 'All';
 let deferredInstallPrompt = null;
 let activeSpeech = null;
 let toastTimer = null;
@@ -138,6 +143,18 @@ const modelSelect = el('modelSelect');
 const newChatBtn = el('newChatBtn');
 const chatList = el('chatList');
 const memoCountBadge = el('memoCountBadge');
+const skillsCountBadge = el('skillsCountBadge');
+const openSkillsNavBtn = el('openSkillsNavBtn');
+const openSkillsBtn = el('openSkillsBtn');
+const activeSkillBar = el('activeSkillBar');
+const activeSkillBtn = el('activeSkillBtn');
+const activeSkillName = el('activeSkillName');
+const clearSkillBtn = el('clearSkillBtn');
+const skillsModal = el('skillsModal');
+const closeSkillsModalBtn = el('closeSkillsModalBtn');
+const skillSearchInput = el('skillSearchInput');
+const skillCatsEl = el('skillCats');
+const skillsListEl = el('skillsList');
 const connectionStatusBtn = el('connectionStatusBtn');
 const statusDot = el('statusDot');
 const statusText = el('statusText');
@@ -671,18 +688,33 @@ async function testConnection({ silent = false } = {}) {
 }
 
 // Build candidate targets for a completion request (supports automatic failover!)
+const providerCooldowns = new Map();
+
 function getCompletionTargets() {
   if (settings.mode === 'instant') {
     const chosen = settings.selectedModel || 'auto';
-    let ordered = INSTANT_PROVIDERS;
+    const now = Date.now();
+    let ordered = [...INSTANT_PROVIDERS];
     if (chosen !== 'auto' && chosen.startsWith('instant::')) {
       const pid = chosen.slice('instant::'.length);
-      const primary = INSTANT_PROVIDERS.find((p) => p.id === pid);
-      if (primary) {
-        ordered = [primary, ...INSTANT_PROVIDERS.filter((p) => p.id !== pid)];
+      const primary = ordered.find((p) => p.id === pid);
+      if (primary) ordered = [primary, ...ordered.filter((p) => p.id !== pid)];
+    } else {
+      // Remember the fastest working provider from the previous turn
+      const lastGood = localStorage.getItem(STORAGE_KEYS.lastGoodProvider);
+      if (lastGood) {
+        const hit = ordered.find((p) => p.id === lastGood);
+        if (hit) ordered = [hit, ...ordered.filter((p) => p.id !== lastGood)];
       }
+      // Push rate-limited (429) providers to the back until cooldown expires
+      ordered.sort((a, b) => {
+        const aCool = (providerCooldowns.get(a.id) || 0) > now ? 1 : 0;
+        const bCool = (providerCooldowns.get(b.id) || 0) > now ? 1 : 0;
+        return aCool - bCool;
+      });
     }
     return ordered.map((p) => ({
+      id: p.id,
       label: p.name,
       url: `${p.baseUrl}/chat/completions`,
       model: p.defaultModel,
@@ -701,6 +733,7 @@ function getCompletionTargets() {
     }
     return [
       {
+        id: 'freellmapi',
         label: 'FreeLLMAPI',
         url: `${base}/chat/completions`,
         model: settings.selectedModel || 'auto',
@@ -729,6 +762,7 @@ function getCompletionTargets() {
       throw new Error('Blocked non-free OpenRouter model to keep Memo Ai strictly free.');
     }
     return {
+      id: p.id,
       label: p.name,
       url: `${p.baseUrl}/chat/completions`,
       model: p.defaultModel,
@@ -740,27 +774,33 @@ function getCompletionTargets() {
   });
 }
 
-// Call AI with streaming SSE + automatic failover
+// Call AI with streaming SSE + automatic fast failover
 async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
   const targets = getCompletionTargets();
   const errors = [];
 
   for (const target of targets) {
-    const { signal: timedSignal, cleanup } = createTimeoutSignal(90000, signal);
+    // Fast 14s timeout to first response headers; once connected, stream freely
+    const { signal: ttfbSignal, cleanup: cleanupTtfb } = createTimeoutSignal(14000, signal);
     let reader = null;
     try {
       const res = await fetch(target.url, {
         method: 'POST',
         headers: target.headers,
-        signal: timedSignal,
+        signal: ttfbSignal,
         body: JSON.stringify({
           model: target.model,
           messages,
           stream: true
         })
       });
+      cleanupTtfb();
 
       if (!res.ok) {
+        if (res.status === 429 && target.id) {
+          // Cool down rate-limited free gateway for 3 minutes so next replies stay instant
+          providerCooldowns.set(target.id, Date.now() + 180000);
+        }
         let msg = `HTTP ${res.status}`;
         try {
           const errJson = await res.json();
@@ -769,6 +809,10 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
           // ignore
         }
         throw new Error(`${target.label}: ${msg}`);
+      }
+
+      if (target.id && settings.mode === 'instant') {
+        localStorage.setItem(STORAGE_KEYS.lastGoodProvider, target.id);
       }
 
       const routedVia = res.headers.get('x-routed-via');
@@ -855,7 +899,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
         try { await reader.cancel(); } catch { /* ignore */ }
         try { reader.releaseLock(); } catch { /* ignore */ }
       }
-      cleanup();
+      cleanupTtfb();
     }
   }
 
@@ -1024,8 +1068,31 @@ function createMessageNode(msg) {
 function updateStreamingNode(msg) {
   const node = messagesEl.querySelector(`[data-msg-id="${CSS.escape(msg.id)}"]`);
   if (!node) return;
-  const replacement = createMessageNode(msg);
-  node.replaceWith(replacement);
+  // When finished or errored, do one final clean render with Copy / Save to Memos actions
+  if (!msg.pending) {
+    const replacement = createMessageNode(msg);
+    node.replaceWith(replacement);
+    return;
+  }
+  // During streaming: update text/provider IN PLACE (zero avatar/button teardown jank!)
+  const provEl = node.querySelector('.msg-provider-inline');
+  if (msg.provider) {
+    if (provEl) {
+      if (provEl.textContent !== msg.provider) provEl.textContent = msg.provider;
+    } else {
+      const head = node.querySelector('.msg-assistant-head');
+      if (head) {
+        const span = document.createElement('span');
+        span.className = 'msg-provider-inline';
+        span.textContent = msg.provider;
+        head.appendChild(span);
+      }
+    }
+  }
+  const content = node.querySelector('.msg-content');
+  if (content && msg.content) {
+    content.innerHTML = renderMarkdown(msg.content).html;
+  }
 }
 
 function scrollToBottom() {
@@ -1095,30 +1162,43 @@ async function sendMessage(text) {
   messageInput.value = '';
   autoSizeComposer();
   sendBtn.classList.add('streaming');
+  sendBtn.dataset.empty = 'false';
   sendBtn.setAttribute('aria-label', 'Stop generating');
 
   const controller = new AbortController();
   activeAbortController = controller;
 
   const apiMessages = [];
-  if (settings.systemPrompt?.trim()) {
-    apiMessages.push({ role: 'system', content: settings.systemPrompt.trim() });
+  const activeSkill = getActiveSkill();
+  const sysParts = [];
+  if (settings.systemPrompt?.trim()) sysParts.push(settings.systemPrompt.trim());
+  if (activeSkill) sysParts.push(`[Active Skill: ${activeSkill.name} — ${activeSkill.repo}]\n${activeSkill.prompt}`);
+  if (sysParts.length) {
+    apiMessages.push({ role: 'system', content: sysParts.join('\n\n') });
   }
-  // Keep recent context window lightweight on mobile
-  const history = chat.messages.filter((m) => !m.pending && !m.error).slice(-20);
+  // Keep recent context window lightweight on mobile for faster TTFB
+  const history = chat.messages.filter((m) => !m.pending && !m.error).slice(-16);
   for (const m of history) {
     apiMessages.push({ role: m.role, content: m.content });
   }
 
-  let rafPending = false;
+  // Throttle DOM markdown updates (~35ms) for silky 60-120fps streaming on iOS Safari
+  let updateTimer = 0;
+  let lastRenderAt = 0;
+  const flushStreamUi = () => {
+    updateTimer = 0;
+    lastRenderAt = performance.now();
+    updateStreamingNode(assistantMsg);
+    scrollToBottom();
+  };
   const scheduleUpdate = () => {
-    if (rafPending) return;
-    rafPending = true;
-    requestAnimationFrame(() => {
-      rafPending = false;
-      updateStreamingNode(assistantMsg);
-      scrollToBottom();
-    });
+    const elapsed = performance.now() - lastRenderAt;
+    if (elapsed >= 36) {
+      if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
+      requestAnimationFrame(flushStreamUi);
+    } else if (!updateTimer) {
+      updateTimer = setTimeout(() => requestAnimationFrame(flushStreamUi), 36 - elapsed);
+    }
   };
 
   try {
@@ -1147,8 +1227,10 @@ async function sendMessage(text) {
       updateConnectionUi();
     }
   } finally {
+    if (updateTimer) clearTimeout(updateTimer);
     activeAbortController = null;
     sendBtn.classList.remove('streaming');
+    sendBtn.dataset.empty = messageInput.value.trim().length === 0 ? 'true' : 'false';
     sendBtn.setAttribute('aria-label', 'Send message');
     persistChats();
     updateStreamingNode(assistantMsg);
@@ -1375,9 +1457,132 @@ function renderSettingsForm() {
   ).join('');
 }
 
+// GitHub Skills library helpers
+function getActiveSkill() {
+  return GITHUB_SKILLS.find((s) => s.id === activeSkillId) || null;
+}
+
+function setActiveSkill(skillId) {
+  activeSkillId = skillId || null;
+  if (activeSkillId) {
+    localStorage.setItem(STORAGE_KEYS.activeSkill, activeSkillId);
+  } else {
+    localStorage.removeItem(STORAGE_KEYS.activeSkill);
+  }
+  renderActiveSkillPill();
+  const active = getActiveSkill();
+  if (active) {
+    showToast(`Skill active: ${active.name}`);
+  } else {
+    showToast('Skill cleared');
+  }
+}
+
+function renderActiveSkillPill() {
+  const active = getActiveSkill();
+  if (!activeSkillBar || !activeSkillName) return;
+  if (!active) {
+    activeSkillBar.hidden = true;
+    return;
+  }
+  activeSkillName.textContent = active.name;
+  activeSkillBar.hidden = false;
+}
+
+function renderSkillCats() {
+  if (!skillCatsEl) return;
+  skillCatsEl.innerHTML = SKILL_CATEGORIES.map(
+    (cat) => `<button type="button" role="tab" aria-selected="${cat === activeSkillCategory}" class="skill-cat-btn ${cat === activeSkillCategory ? 'active' : ''}" data-skill-cat="${escapeHtml(cat)}">${escapeHtml(cat)}</button>`
+  ).join('');
+  skillCatsEl.querySelectorAll('[data-skill-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeSkillCategory = btn.dataset.skillCat;
+      renderSkillCats();
+      renderSkillsList();
+    });
+  });
+}
+
+function renderSkillsList() {
+  if (!skillsListEl) return;
+  const q = (skillSearchInput?.value || '').trim().toLowerCase();
+  const items = GITHUB_SKILLS.filter((s) => {
+    if (activeSkillCategory !== 'All' && s.category !== activeSkillCategory) return false;
+    if (!q) return true;
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.summary.toLowerCase().includes(q) ||
+      s.repo.toLowerCase().includes(q) ||
+      s.category.toLowerCase().includes(q)
+    );
+  });
+
+  if (!items.length) {
+    skillsListEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:28px 12px;color:var(--ink-subtle);font-size:0.9rem;">No matching skills found.</div>`;
+    return;
+  }
+
+  skillsListEl.innerHTML = items
+    .map((s) => {
+      const isActive = s.id === activeSkillId;
+      return `
+        <div class="skill-card ${isActive ? 'active' : ''}" data-select-skill="${escapeHtml(s.id)}" role="button" tabindex="0">
+          <div class="skill-card-head">
+            <span class="skill-card-name">${escapeHtml(s.name)}</span>
+            <span class="skill-card-badge">${isActive ? 'Active' : 'Use'}</span>
+          </div>
+          <p class="skill-card-summary">${escapeHtml(s.summary)}</p>
+          <div class="skill-card-foot">
+            <a class="skill-repo-link" href="https://github.com/${escapeHtml(s.repo)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.repo)}</a>
+            <span>${escapeHtml(s.category)}</span>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  skillsListEl.querySelectorAll('[data-select-skill]').forEach((card) => {
+    const activate = () => {
+      const id = card.dataset.selectSkill;
+      setActiveSkill(id === activeSkillId ? null : id);
+      closeSkillsModal();
+    };
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      activate();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        activate();
+      }
+    });
+  });
+}
+
+function openSkillsModal() {
+  if (!skillsModal) return;
+  if (skillsCountBadge) skillsCountBadge.textContent = String(GITHUB_SKILLS.length);
+  renderSkillCats();
+  renderSkillsList();
+  skillsModal.showModal();
+}
+
+function closeSkillsModal() {
+  skillsModal?.close();
+}
+
+let resizeRaf = 0;
 function autoSizeComposer() {
-  messageInput.style.height = 'auto';
-  messageInput.style.height = `${Math.min(messageInput.scrollHeight, 150)}px`;
+  if (resizeRaf) cancelAnimationFrame(resizeRaf);
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = 0;
+    const isEmpty = messageInput.value.trim().length === 0;
+    sendBtn.dataset.empty = isEmpty ? 'true' : 'false';
+    messageInput.style.height = 'auto';
+    const nextH = Math.min(messageInput.scrollHeight, 140);
+    messageInput.style.height = `${nextH}px`;
+    composerForm.classList.toggle('multiline', nextH > 46);
+  });
 }
 
 // Event bindings
@@ -1716,6 +1921,20 @@ function bindEvents() {
     deferredInstallPrompt = null;
     nativeInstallBtn.hidden = true;
   });
+
+  // GitHub Skills sheet listeners
+  openSkillsBtn?.addEventListener('click', openSkillsModal);
+  openSkillsNavBtn?.addEventListener('click', () => {
+    setDrawerOpen(false);
+    openSkillsModal();
+  });
+  activeSkillBtn?.addEventListener('click', openSkillsModal);
+  clearSkillBtn?.addEventListener('click', () => setActiveSkill(null));
+  closeSkillsModalBtn?.addEventListener('click', closeSkillsModal);
+  skillsModal?.addEventListener('click', (e) => {
+    if (e.target === skillsModal) closeSkillsModal();
+  });
+  skillSearchInput?.addEventListener('input', renderSkillsList);
 }
 
 // Init
@@ -1729,6 +1948,8 @@ function init() {
   renderMessages();
   renderModelSelect();
   renderSettingsForm();
+  renderActiveSkillPill();
+  autoSizeComposer();
   updateConnectionUi();
 
   // Register offline service worker and check for updates on load

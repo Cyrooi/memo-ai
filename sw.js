@@ -1,10 +1,11 @@
-const CACHE_NAME = 'memo-ai-shell-v7';
+const CACHE_NAME = 'memo-ai-shell-v8';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=7',
-  './app.js?v=7',
-  './manifest.webmanifest?v=7',
+  './styles.css?v=8',
+  './app.js?v=8',
+  './skills-data.js?v=8',
+  './manifest.webmanifest?v=8',
   './icons/apple-touch-icon.png?v=7',
   './icons/icon-192.png?v=7',
   './icons/icon-512.png?v=7',
@@ -55,6 +56,7 @@ self.addEventListener('fetch', (event) => {
   const isAppShell =
     request.mode === 'navigate' ||
     url.pathname.endsWith('/app.js') ||
+    url.pathname.endsWith('/skills-data.js') ||
     url.pathname.endsWith('/styles.css') ||
     url.pathname.endsWith('/index.html');
 
