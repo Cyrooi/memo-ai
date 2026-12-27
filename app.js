@@ -76,6 +76,12 @@ const INSTANT_PROVIDERS = [
     defaultModel: 'nvidia/nemotron-3.5-lightning:free'
   },
   {
+    id: 'ovh-qwen',
+    name: 'OVH Qwen 3.8 27B',
+    baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
+    defaultModel: 'Qwen3.8-27B'
+  },
+  {
     id: 'ovh-llama',
     name: 'OVH Llama 3.3 70B',
     baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
@@ -153,6 +159,7 @@ const sendBtn = el('sendBtn');
 
 const memoSearchInput = el('memoSearchInput');
 const newMemoBtn = el('newMemoBtn');
+const memoFabBtn = el('memoFabBtn');
 const emptyNewMemoBtn = el('emptyNewMemoBtn');
 const memosList = el('memosList');
 const memosEmpty = el('memosEmpty');
@@ -172,6 +179,7 @@ const nativeInstallBtn = el('nativeInstallBtn');
 const systemPromptInput = el('systemPromptInput');
 const exportDataBtn = el('exportDataBtn');
 const importDataInput = el('importDataInput');
+const resetCacheBtn = el('resetCacheBtn');
 const clearAllDataBtn = el('clearAllDataBtn');
 
 const memoModal = el('memoModal');
@@ -380,7 +388,7 @@ function renderMarkdown(raw) {
 function applyTheme(theme) {
   if (theme === 'light' || theme === 'dark') {
     document.documentElement.setAttribute('data-theme', theme);
-    const color = theme === 'dark' ? '#0F1419' : '#F9F9F7';
+    const color = theme === 'dark' ? '#0A0C10' : '#F4F6FA';
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
       m.setAttribute('content', color);
     });
@@ -951,6 +959,26 @@ function createMessageNode(msg) {
     return wrapper;
   }
 
+  const head = document.createElement('div');
+  head.className = 'msg-assistant-head';
+  const avatar = document.createElement('img');
+  avatar.src = './icons/icon-192.png?v=7';
+  avatar.alt = '';
+  avatar.className = 'msg-avatar';
+  avatar.width = 22;
+  avatar.height = 22;
+  const label = document.createElement('span');
+  label.textContent = 'Memo Ai';
+  head.appendChild(avatar);
+  head.appendChild(label);
+  if (msg.provider) {
+    const prov = document.createElement('span');
+    prov.className = 'msg-provider-inline';
+    prov.textContent = msg.provider;
+    head.appendChild(prov);
+  }
+  wrapper.appendChild(head);
+
   const content = document.createElement('div');
   content.className = 'msg-content';
   if (msg.pending && !msg.content) {
@@ -970,12 +998,6 @@ function createMessageNode(msg) {
   if (!msg.pending && msg.content) {
     const meta = document.createElement('div');
     meta.className = 'msg-meta';
-    if (msg.provider) {
-      const prov = document.createElement('span');
-      prov.className = 'msg-provider';
-      prov.textContent = msg.provider;
-      meta.appendChild(prov);
-    }
 
     const copyBtn = document.createElement('button');
     copyBtn.type = 'button';
@@ -1398,7 +1420,7 @@ function bindEvents() {
     }
   });
 
-  document.querySelectorAll('.starter-btn').forEach((btn) => {
+  document.querySelectorAll('.starter-chip').forEach((btn) => {
     btn.addEventListener('click', () => {
       const prompt = btn.dataset.prompt || '';
       if (prompt.endsWith(' ')) {
@@ -1428,6 +1450,7 @@ function bindEvents() {
 
   // Memos
   newMemoBtn.addEventListener('click', () => openMemoModal());
+  memoFabBtn.addEventListener('click', () => openMemoModal());
   emptyNewMemoBtn.addEventListener('click', () => openMemoModal());
   memoSearchInput.addEventListener('input', renderMemos);
   closeMemoModalBtn.addEventListener('click', closeMemoModal);
@@ -1646,6 +1669,23 @@ function bindEvents() {
       showToast(err?.message || 'Invalid backup JSON file');
     } finally {
       importDataInput.value = '';
+    }
+  });
+
+  resetCacheBtn.addEventListener('click', async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+      showToast('Refreshing app…');
+      setTimeout(() => location.replace(`${location.pathname}?r=${Date.now()}`), 300);
+    } catch {
+      location.reload();
     }
   });
 

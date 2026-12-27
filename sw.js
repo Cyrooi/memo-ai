@@ -1,14 +1,14 @@
-const CACHE_NAME = 'memo-ai-shell-v6';
+const CACHE_NAME = 'memo-ai-shell-v7';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=6',
-  './app.js?v=6',
-  './manifest.webmanifest?v=6',
-  './icons/apple-touch-icon.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/favicon-32.png'
+  './styles.css?v=7',
+  './app.js?v=7',
+  './manifest.webmanifest?v=7',
+  './icons/apple-touch-icon.png?v=7',
+  './icons/icon-192.png?v=7',
+  './icons/icon-512.png?v=7',
+  './icons/favicon-32.png?v=7'
 ];
 
 self.addEventListener('install', (event) => {
@@ -48,7 +48,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never cache API proxy calls or cross-origin requests
   if (url.origin !== self.location.origin || url.pathname.includes('/llm/')) {
     return;
   }
@@ -59,7 +58,6 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/styles.css') ||
     url.pathname.endsWith('/index.html');
 
-  // Network-first with ETag revalidation so updates always arrive cleanly
   if (isAppShell) {
     event.respondWith(
       fetch(request, { cache: 'no-cache' })
@@ -79,7 +77,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for icons/manifest
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
