@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Memo Ai — Personal Free AI &amp; Smart Memos</title>
+  <meta name="description" content="Memo Ai is a calm, mobile-first AI chat assistant and smart memo notebook powered by FreeLLMAPI and free-tier AI providers. Works on iOS, Android, and desktop.">
+
+  <!-- PWA & iOS Safari Home Screen support -->
+  <link rel="manifest" href="./manifest.webmanifest">
+  <meta name="theme-color" content="#F9F9F7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1419" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Memo Ai">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- Backdrop for mobile drawer -->
+    <div class="drawer-backdrop" id="drawerBackdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar / Mobile Drawer -->
+    <aside class="sidebar" id="sidebar" aria-label="Conversations and navigation">
+      <div class="sidebar-header">
+        <div class="brand">
+          <img src="./icons/icon-192.png" alt="Memo Ai icon" class="brand-icon" width="30" height="30">
+          <span class="brand-name">Memo Ai</span>
+        </div>
+        <button class="icon-btn mobile-only" id="closeDrawerBtn" type="button" aria-label="Close sidebar">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <button class="new-chat-btn" id="newChatBtn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span>New chat</span>
+      </button>
+
+      <nav class="sidebar-nav" aria-label="Primary views">
+        <button class="nav-item active" data-view="chat" id="navChat" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Chat</span>
+        </button>
+        <button class="nav-item" data-view="memos" id="navMemos" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Memos</span>
+          <span class="nav-count" id="memoCountBadge">0</span>
+        </button>
+        <button class="nav-item" data-view="settings" id="navSettings" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Setup</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-label-row">
+          <span class="sidebar-section-title">Recent chats</span>
+        </div>
+        <div class="chat-list" id="chatList" role="list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="status-pill" id="connectionStatusBtn" type="button">
+          <span class="status-dot" id="statusDot"></span>
+          <span class="status-text" id="statusText">Not connected</span>
+        </button>
+        <button class="icon-btn" id="themeToggleBtn" type="button" aria-label="Toggle color theme" title="Toggle theme">
+          <svg class="sun-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="moon-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" id="openDrawerBtn" type="button" aria-label="Open menu">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="14" y2="17"/></svg>
+          </button>
+          <h1 class="topbar-title" id="topbarTitle">Memo Ai</h1>
+        </div>
+        <div class="topbar-right">
+          <div class="model-picker-wrap" id="modelPickerWrap">
+            <select id="modelSelect" class="model-select" aria-label="Select AI model">
+              <option value="auto">Auto (best free)</option>
+            </select>
+          </div>
+          <button class="icon-btn" id="headerActionBtn" type="button" aria-label="New chat" title="New chat">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="view-host">
+      <!-- VIEW: CHAT -->
+      <section class="view active" id="viewChat" aria-label="Chat">
+        <div class="chat-scroll" id="chatScroll">
+          <div class="chat-inner" id="chatInner">
+            <!-- Empty state -->
+            <section class="empty-state" id="chatEmptyState">
+              <img src="./icons/icon-192.png" alt="Memo Ai" class="empty-icon" width="60" height="60">
+              <h2 class="empty-title">What are you thinking about?</h2>
+              <p class="empty-subtitle">Ask anything, draft notes, or turn ideas into structured memos. Replies stream from your connected free AI engine.</p>
+
+              <div class="setup-banner" id="setupBanner" hidden>
+                <div class="setup-banner-text">
+                  <strong>Connect a free AI source</strong>
+                  <span>Point Memo Ai at FreeLLMAPI or add a free Gemini, Groq, or OpenRouter key.</span>
+                </div>
+                <button class="btn-secondary" id="bannerSetupBtn" type="button">Open setup</button>
+              </div>
+
+              <div class="starter-grid" id="starterGrid">
+                <button class="starter-btn" type="button" data-prompt="Help me organize my week into 3 clear priorities.">
+                  <span class="starter-label">Plan my week</span>
+                  <span class="starter-desc">Turn loose tasks into 3 priorities</span>
+                </button>
+                <button class="starter-btn" type="button" data-prompt="Summarize this concept simply with a short real-world example: ">
+                  <span class="starter-label">Explain simply</span>
+                  <span class="starter-desc">Break down a hard idea in plain words</span>
+                </button>
+                <button class="starter-btn" type="button" data-prompt="Draft a short, polite follow-up message asking for an update on ">
+                  <span class="starter-label">Write a message</span>
+                  <span class="starter-desc">Clear, natural email or WhatsApp reply</span>
+                </button>
+                <button class="starter-btn" type="button" data-prompt="Brainstorm 5 practical ideas for ">
+                  <span class="starter-label">Brainstorm ideas</span>
+                  <span class="starter-desc">Fast options without filler</span>
+                </button>
+              </div>
+            </section>
+
+            <!-- Active messages -->
+            <div class="messages" id="messages" role="log" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <!-- Sticky Composer -->
+        <div class="composer-wrap">
+          <form class="composer" id="composerForm">
+            <button class="composer-icon-btn" id="voiceInputBtn" type="button" aria-label="Voice dictation" title="Dictate message">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+            </button>
+            <textarea
+              id="messageInput"
+              class="composer-input"
+              rows="1"
+              placeholder="Message Memo Ai"
+              enterkeyhint="send"
+              autocomplete="off"
+              aria-label="Message Memo Ai"
+            ></textarea>
+            <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message">
+              <svg class="icon-send" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+              <svg class="icon-stop" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- VIEW: MEMOS -->
+      <section class="view" id="viewMemos" aria-label="Memos">
+        <div class="page-scroll">
+          <div class="page-inner">
+            <div class="memos-toolbar">
+              <div class="search-field">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input id="memoSearchInput" type="search" placeholder="Search memos" aria-label="Search memos">
+              </div>
+              <button class="btn-primary" id="newMemoBtn" type="button">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                <span>New memo</span>
+              </button>
+            </div>
+
+            <div class="memos-list" id="memosList"></div>
+
+            <div class="memos-empty" id="memosEmpty" hidden>
+              <p class="memos-empty-title">No memos yet</p>
+              <p class="memos-empty-sub">Save any AI reply in one tap, or jot down a quick thought to summarize and polish later.</p>
+              <button class="btn-secondary" id="emptyNewMemoBtn" type="button">Create your first memo</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: SETTINGS / SETUP -->
+      <section class="view" id="viewSettings" aria-label="Setup">
+        <div class="page-scroll">
+          <div class="page-inner settings-stack">
+            <section class="settings-group">
+              <h2 class="settings-heading">AI connection</h2>
+              <p class="settings-desc">Choose how Memo Ai connects to free models. All keys stay saved only on this device.</p>
+
+              <div class="mode-switch" role="radiogroup" aria-label="Connection mode">
+                <button class="mode-btn active" type="button" data-mode="freellmapi" id="modeFreellmapiBtn">FreeLLMAPI server</button>
+                <button class="mode-btn" type="button" data-mode="direct" id="modeDirectBtn">Direct free keys</button>
+              </div>
+
+              <!-- FreeLLMAPI Mode -->
+              <div class="mode-panel" id="panelFreellmapi">
+                <div class="field">
+                  <label for="gatewayUrlInput">Server base URL</label>
+                  <input id="gatewayUrlInput" type="url" inputmode="url" placeholder="https://your-freellmapi.example/v1" autocomplete="off">
+                  <span class="field-hint" id="gatewayHint">Use <code>/llm/v1</code> when running alongside the local FreeLLMAPI proxy, or your own HTTPS server URL.</span>
+                </div>
+                <div class="field">
+                  <label for="gatewayKeyInput">Unified API key</label>
+                  <div class="password-wrap">
+                    <input id="gatewayKeyInput" type="password" placeholder="Paste your FreeLLMAPI unified key" autocomplete="off">
+                    <button class="text-btn toggle-secret" type="button" data-target="gatewayKeyInput">Show</button>
+                  </div>
+                  <span class="field-hint">Found in the header of the FreeLLMAPI Keys page.</span>
+                </div>
+              </div>
+
+              <!-- Direct Free Keys Mode -->
+              <div class="mode-panel" id="panelDirect" hidden>
+                <p class="field-hint" style="margin-bottom: 12px;">No server or credit card required — Memo Ai calls free-tier APIs directly from your device and fails over when one hits a rate limit. Never attach a billing card to these accounts so usage stays strictly free.</p>
+                <div id="directProvidersList" class="direct-list"></div>
+              </div>
+
+              <div class="settings-actions">
+                <button class="btn-primary" id="saveConnectionBtn" type="button">Save &amp; test</button>
+                <span class="test-feedback" id="testFeedback" role="status" aria-live="polite"></span>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <h2 class="settings-heading">Install on your phone</h2>
+              <p class="settings-desc">Memo Ai runs as a full-screen app on both iPhone and Android.</p>
+
+              <div class="install-card" id="installCard">
+                <div class="install-steps">
+                  <div class="install-step">
+                    <strong>iPhone &amp; iPad (Safari)</strong>
+                    <p>Tap the Share button at the bottom of Safari, scroll down, and tap <strong>Add to Home Screen</strong>. Open Memo Ai from your home screen for full-screen mode.</p>
+                  </div>
+                  <div class="install-step">
+                    <strong>Android (Chrome)</strong>
+                    <p>Tap the menu icon (three dots) and choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</p>
+                  </div>
+                </div>
+                <button class="btn-secondary" id="nativeInstallBtn" type="button" hidden>Install Memo Ai</button>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <h2 class="settings-heading">Assistant instructions</h2>
+              <div class="field">
+                <label for="systemPromptInput">System prompt</label>
+                <textarea id="systemPromptInput" rows="3" placeholder="Helpful, concise, and clear."></textarea>
+              </div>
+            </section>
+
+            <section class="settings-group">
+              <h2 class="settings-heading">Your data</h2>
+              <p class="settings-desc">Chats and memos are stored privately on this device. Back them up anytime or move them to another phone.</p>
+              <div class="data-actions">
+                <button class="btn-secondary" id="exportDataBtn" type="button">Export backup (JSON)</button>
+                <label class="btn-secondary file-label" for="importDataInput">Import backup</label>
+                <input id="importDataInput" type="file" accept="application/json" hidden>
+                <button class="btn-danger-ghost" id="clearAllDataBtn" type="button">Delete all data</button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+      </main>
+
+      <!-- Bottom iOS-style Tab Bar (mobile only) -->
+      <nav class="tabbar mobile-only" aria-label="Bottom navigation">
+        <button class="tab-item active" data-view="chat" type="button">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Chat</span>
+        </button>
+        <button class="tab-item" data-view="memos" type="button">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Memos</span>
+        </button>
+        <button class="tab-item" data-view="settings" type="button">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Setup</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Memo Editor Modal -->
+  <dialog class="modal" id="memoModal" aria-labelledby="memoModalTitle">
+    <form class="modal-card" id="memoForm">
+      <div class="modal-header">
+        <h2 id="memoModalTitle">New memo</h2>
+        <button class="icon-btn" id="closeMemoModalBtn" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input id="memoTitleInput" class="memo-title-field" type="text" placeholder="Title" maxlength="120">
+        <textarea id="memoBodyInput" class="memo-body-field" rows="8" placeholder="Write or dictate your memo…"></textarea>
+        <div class="memo-ai-bar">
+          <button class="chip-btn" type="button" id="memoDictateBtn">Dictate</button>
+          <button class="chip-btn" type="button" data-memo-ai="summarize">Summarize</button>
+          <button class="chip-btn" type="button" data-memo-ai="actions">Action items</button>
+          <button class="chip-btn" type="button" data-memo-ai="polish">Polish</button>
+          <button class="chip-btn" type="button" id="memoAskAiBtn">Chat with AI</button>
+        </div>
+        <input id="memoTagsInput" class="memo-tags-field" type="text" placeholder="Tags (comma-separated, e.g. work, idea)">
+      </div>
+      <div class="modal-footer">
+        <button class="btn-danger-ghost" id="deleteMemoBtn" type="button" hidden>Delete</button>
+        <div class="modal-footer-right">
+          <button class="btn-secondary" id="cancelMemoBtn" type="button">Cancel</button>
+          <button class="btn-primary" id="saveMemoBtn" type="submit">Save memo</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Toast notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

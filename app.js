@@ -1,0 +1,1611 @@
+// Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
+
+const STORAGE_KEYS = {
+  chats: 'memo-ai:v1:chats',
+  memos: 'memo-ai:v1:memos',
+  settings: 'memo-ai:v1:settings',
+  theme: 'memo-ai:v1:theme'
+};
+
+const DIRECT_PROVIDERS = [
+  {
+    id: 'groq',
+    name: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    defaultModel: 'llama-3.3-70b-versatile',
+    docsUrl: 'https://console.groq.com/keys',
+    placeholder: 'gsk_...',
+    freeNote: 'Free tier (rate-limited) · Skip billing setup'
+  },
+  {
+    id: 'google',
+    name: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    defaultModel: 'gemini-2.5-flash',
+    docsUrl: 'https://aistudio.google.com/apikey',
+    placeholder: 'AIza...',
+    freeNote: 'Free tier in AI Studio · Keep Cloud Billing off'
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter (:free)',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    docsUrl: 'https://openrouter.ai/keys',
+    placeholder: 'sk-or-v1-...',
+    freeNote: 'Locked to :free models only ($0 enforced)'
+  },
+  {
+    id: 'cerebras',
+    name: 'Cerebras',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    defaultModel: 'llama-3.3-70b',
+    docsUrl: 'https://cloud.cerebras.ai/',
+    placeholder: 'csk-...',
+    freeNote: 'Free tier (rate-limited) · No card needed'
+  },
+  {
+    id: 'mistral',
+    name: 'Mistral (free plan)',
+    baseUrl: 'https://api.mistral.ai/v1',
+    defaultModel: 'mistral-small-latest',
+    docsUrl: 'https://console.mistral.ai/api-keys/',
+    placeholder: '...',
+    freeNote: 'Experiment/free plan only · Do not enable Pay-as-you-go'
+  }
+];
+
+const IS_LOCAL_PROXY_HOST =
+  location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+
+const DEFAULT_SETTINGS = {
+  mode: IS_LOCAL_PROXY_HOST ? 'freellmapi' : 'direct', // 'freellmapi' | 'direct'
+  gatewayUrl: IS_LOCAL_PROXY_HOST ? '/llm/v1' : '',
+  gatewayKey: '',
+  selectedModel: 'auto',
+  systemPrompt: 'You are Memo Ai, a calm, sharp, and concise personal assistant. Give clear, practical answers.',
+  directKeys: {}
+};
+
+// State
+let chats = loadJson(STORAGE_KEYS.chats, []);
+let memos = loadJson(STORAGE_KEYS.memos, []);
+let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
+if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
+
+let activeView = 'chat';
+let activeChatId = chats[0]?.id || null;
+let editingMemoId = null;
+let availableModels = [];
+let connectionState = 'idle'; // 'idle' | 'connected' | 'error'
+let activeAbortController = null;
+let memoAiAbortController = null;
+let deferredInstallPrompt = null;
+let activeSpeech = null;
+let toastTimer = null;
+
+// DOM cache
+const el = (id) => document.getElementById(id);
+
+const appShell = el('appShell');
+const drawerBackdrop = el('drawerBackdrop');
+const openDrawerBtn = el('openDrawerBtn');
+const closeDrawerBtn = el('closeDrawerBtn');
+const topbarTitle = el('topbarTitle');
+const headerActionBtn = el('headerActionBtn');
+const modelPickerWrap = el('modelPickerWrap');
+const modelSelect = el('modelSelect');
+
+const newChatBtn = el('newChatBtn');
+const chatList = el('chatList');
+const memoCountBadge = el('memoCountBadge');
+const connectionStatusBtn = el('connectionStatusBtn');
+const statusDot = el('statusDot');
+const statusText = el('statusText');
+const themeToggleBtn = el('themeToggleBtn');
+
+const viewChat = el('viewChat');
+const viewMemos = el('viewMemos');
+const viewSettings = el('viewSettings');
+
+const chatScroll = el('chatScroll');
+const chatEmptyState = el('chatEmptyState');
+const setupBanner = el('setupBanner');
+const bannerSetupBtn = el('bannerSetupBtn');
+const messagesEl = el('messages');
+const composerForm = el('composerForm');
+const messageInput = el('messageInput');
+const voiceInputBtn = el('voiceInputBtn');
+const sendBtn = el('sendBtn');
+
+const memoSearchInput = el('memoSearchInput');
+const newMemoBtn = el('newMemoBtn');
+const emptyNewMemoBtn = el('emptyNewMemoBtn');
+const memosList = el('memosList');
+const memosEmpty = el('memosEmpty');
+
+const modeFreellmapiBtn = el('modeFreellmapiBtn');
+const modeDirectBtn = el('modeDirectBtn');
+const panelFreellmapi = el('panelFreellmapi');
+const panelDirect = el('panelDirect');
+const gatewayUrlInput = el('gatewayUrlInput');
+const gatewayKeyInput = el('gatewayKeyInput');
+const directProvidersList = el('directProvidersList');
+const saveConnectionBtn = el('saveConnectionBtn');
+const testFeedback = el('testFeedback');
+const nativeInstallBtn = el('nativeInstallBtn');
+const systemPromptInput = el('systemPromptInput');
+const exportDataBtn = el('exportDataBtn');
+const importDataInput = el('importDataInput');
+const clearAllDataBtn = el('clearAllDataBtn');
+
+const memoModal = el('memoModal');
+const memoModalTitle = el('memoModalTitle');
+const memoForm = el('memoForm');
+const memoTitleInput = el('memoTitleInput');
+const memoBodyInput = el('memoBodyInput');
+const memoTagsInput = el('memoTagsInput');
+const memoDictateBtn = el('memoDictateBtn');
+const memoAskAiBtn = el('memoAskAiBtn');
+const deleteMemoBtn = el('deleteMemoBtn');
+const closeMemoModalBtn = el('closeMemoModalBtn');
+const cancelMemoBtn = el('cancelMemoBtn');
+const toastEl = el('toast');
+
+// Utils
+function uid(prefix = 'id') {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function loadJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    showToast('Storage is full on this device. Export a backup to clear old chats.');
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function showToast(message) {
+  toastEl.textContent = message;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+function normalizeBaseUrl(url) {
+  return String(url || '').trim().replace(/\/+$/, '');
+}
+
+function formatDate(ts) {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric'
+    }).format(new Date(ts));
+  } catch {
+    return '';
+  }
+}
+
+// Safe Markdown renderer (escapes HTML first, then formats blocks/inline)
+function renderMarkdown(raw) {
+  const codeBlocks = [];
+  const rawCodes = [];
+  let text = String(raw || '').replace(/\r\n/g, '\n');
+
+  // Extract fenced code blocks before escaping (handles unclosed block while streaming)
+  const fenceCount = (text.match(/```/g) || []).length;
+  if (fenceCount % 2 === 1) {
+    text += '\n```';
+  }
+  text = text.replace(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+    const idx = codeBlocks.length;
+    const token = `@@CODEBLOCK_${idx}@@`;
+    const cleanCode = code.replace(/\n$/, '');
+    const safeLang = escapeHtml(lang || 'code');
+    const safeCode = escapeHtml(cleanCode);
+    rawCodes.push(cleanCode);
+    codeBlocks.push(
+      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></div><pre><code>${safeCode}</code></pre></div>`
+    );
+    return token;
+  });
+
+  // Escape remaining text
+  text = escapeHtml(text);
+
+  const inlineFormat = (s) => {
+    const inlineCodes = [];
+    // Tokenize inline code spans first so **bold** / *italic* / links inside code aren't corrupted
+    let out = s.replace(/`([^`\n]+)`/g, (_, code) => {
+      const idx = inlineCodes.length;
+      inlineCodes.push(`<code>${code}</code>`);
+      return `@@INLINECODE_${idx}@@`;
+    });
+    out = out
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    return out.replace(/@@INLINECODE_(\d+)@@/g, (_, idx) => inlineCodes[Number(idx)] || '');
+  };
+
+  const lines = text.split('\n');
+  const out = [];
+  let listType = null;
+  let para = [];
+
+  const flushPara = () => {
+    if (para.length) {
+      out.push(`<p>${para.map(inlineFormat).join('<br>')}</p>`);
+      para = [];
+    }
+  };
+  const closeList = () => {
+    if (listType) {
+      out.push(`</${listType}>`);
+      listType = null;
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushPara();
+      closeList();
+      continue;
+    }
+
+    const cbMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
+    if (cbMatch) {
+      flushPara();
+      closeList();
+      out.push(codeBlocks[Number(cbMatch[1])]);
+      continue;
+    }
+
+    if (/^-{3,}$/.test(trimmed) || /^\*{3,}$/.test(trimmed)) {
+      flushPara();
+      closeList();
+      out.push('<hr style="border:0;border-top:1px solid var(--border);margin:0.9em 0;">');
+      continue;
+    }
+
+    const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    if (hMatch) {
+      flushPara();
+      closeList();
+      const lvl = hMatch[1].length;
+      out.push(`<h${lvl}>${inlineFormat(hMatch[2])}</h${lvl}>`);
+      continue;
+    }
+
+    if (trimmed.startsWith('&gt; ')) {
+      flushPara();
+      closeList();
+      out.push(`<blockquote>${inlineFormat(trimmed.slice(5))}</blockquote>`);
+      continue;
+    }
+
+    const ulMatch = trimmed.match(/^[-*]\s+(.+)$/);
+    if (ulMatch) {
+      flushPara();
+      if (listType !== 'ul') {
+        closeList();
+        out.push('<ul>');
+        listType = 'ul';
+      }
+      out.push(`<li>${inlineFormat(ulMatch[1])}</li>`);
+      continue;
+    }
+
+    const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+    if (olMatch) {
+      flushPara();
+      if (listType !== 'ol') {
+        closeList();
+        out.push('<ol>');
+        listType = 'ol';
+      }
+      out.push(`<li>${inlineFormat(olMatch[1])}</li>`);
+      continue;
+    }
+
+    closeList();
+    para.push(line);
+  }
+
+  flushPara();
+  closeList();
+
+  let html = out.join('');
+  // Restore any inline codeblock placeholders that landed inside a paragraph
+  html = html.replace(/@@CODEBLOCK_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)] || '');
+  return { html, rawCodes };
+}
+
+// Theme
+function applyTheme(theme) {
+  if (theme === 'light' || theme === 'dark') {
+    document.documentElement.setAttribute('data-theme', theme);
+    const color = theme === 'dark' ? '#0F1419' : '#F9F9F7';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      m.setAttribute('content', color);
+    });
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+}
+
+function toggleTheme() {
+  const currentAttr = document.documentElement.getAttribute('data-theme');
+  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const isDark = currentAttr ? currentAttr === 'dark' : systemDark;
+  const next = isDark ? 'light' : 'dark';
+  localStorage.setItem(STORAGE_KEYS.theme, next);
+  applyTheme(next);
+}
+
+// Navigation & Drawer
+function setDrawerOpen(open) {
+  appShell.classList.toggle('drawer-open', open);
+}
+
+function switchView(view) {
+  activeView = view;
+  setDrawerOpen(false);
+
+  viewChat.classList.toggle('active', view === 'chat');
+  viewMemos.classList.toggle('active', view === 'memos');
+  viewSettings.classList.toggle('active', view === 'settings');
+
+  document.querySelectorAll('[data-view]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.view === view);
+  });
+
+  if (view === 'chat') {
+    topbarTitle.textContent = 'Memo Ai';
+    modelPickerWrap.hidden = false;
+    headerActionBtn.hidden = false;
+    headerActionBtn.setAttribute('aria-label', 'New chat');
+    headerActionBtn.title = 'New chat';
+  } else if (view === 'memos') {
+    topbarTitle.textContent = 'Memos';
+    modelPickerWrap.hidden = true;
+    headerActionBtn.hidden = false;
+    headerActionBtn.setAttribute('aria-label', 'New memo');
+    headerActionBtn.title = 'New memo';
+    renderMemos();
+  } else {
+    topbarTitle.textContent = 'Setup';
+    modelPickerWrap.hidden = true;
+    headerActionBtn.hidden = true;
+    renderSettingsForm();
+  }
+}
+
+// Connection configuration checks
+function getConfiguredDirectProviders() {
+  return DIRECT_PROVIDERS.filter((p) => (settings.directKeys[p.id] || '').trim().length > 0);
+}
+
+function hasAnyConnectionConfig() {
+  if (settings.mode === 'freellmapi') {
+    return Boolean(normalizeBaseUrl(settings.gatewayUrl));
+  }
+  return getConfiguredDirectProviders().length > 0;
+}
+
+function updateConnectionUi() {
+  const configured = hasAnyConnectionConfig();
+  setupBanner.hidden = configured && (settings.mode === 'direct' || Boolean(settings.gatewayKey) || connectionState === 'connected');
+
+  statusDot.classList.remove('connected', 'error');
+  if (connectionState === 'connected') {
+    statusDot.classList.add('connected');
+    statusText.textContent =
+      settings.mode === 'freellmapi'
+        ? 'FreeLLMAPI ready'
+        : `${getConfiguredDirectProviders().length} free key(s) ready`;
+  } else if (connectionState === 'error') {
+    statusDot.classList.add('error');
+    statusText.textContent = 'Connection error';
+  } else if (settings.mode === 'direct' && getConfiguredDirectProviders().length > 0) {
+    statusDot.classList.add('connected');
+    statusText.textContent = `${getConfiguredDirectProviders().length} free key(s) saved`;
+  } else if (settings.mode === 'freellmapi' && settings.gatewayKey) {
+    statusText.textContent = 'FreeLLMAPI configured';
+  } else {
+    statusText.textContent = 'Setup required';
+  }
+}
+
+function renderModelSelect() {
+  const current = settings.selectedModel || 'auto';
+  const options = [];
+
+  if (settings.mode === 'freellmapi') {
+    options.push({ value: 'auto', label: 'Auto (best free)' });
+    for (const m of availableModels.slice(0, 60)) {
+      const id = m.id || m;
+      if (id === 'auto') continue;
+      options.push({ value: id, label: id.length > 26 ? `${id.slice(0, 24)}…` : id });
+    }
+  } else {
+    options.push({ value: 'auto', label: 'Auto failover' });
+    for (const p of getConfiguredDirectProviders()) {
+      options.push({ value: `${p.id}::${p.defaultModel}`, label: `${p.name}` });
+    }
+  }
+
+  modelSelect.innerHTML = options
+    .map((opt) => `<option value="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</option>`)
+    .join('');
+
+  if (options.some((o) => o.value === current)) {
+    modelSelect.value = current;
+  } else {
+    modelSelect.value = options[0].value;
+    settings.selectedModel = options[0].value;
+    saveJson(STORAGE_KEYS.settings, settings);
+  }
+}
+
+// Connection test
+function createTimeoutSignal(ms, externalSignal) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error(`Request timed out after ${ms / 1000}s`)), ms);
+  const onExternalAbort = () => controller.abort(externalSignal?.reason);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  };
+}
+
+async function testConnection({ silent = false } = {}) {
+  if (!silent) {
+    testFeedback.className = 'test-feedback';
+    testFeedback.textContent = 'Testing connection…';
+  }
+
+  try {
+    if (settings.mode === 'freellmapi') {
+      const base = normalizeBaseUrl(settings.gatewayUrl);
+      if (!base) throw new Error('Enter your FreeLLMAPI server base URL.');
+      const headers = {};
+      if (settings.gatewayKey.trim()) {
+        headers.Authorization = `Bearer ${settings.gatewayKey.trim()}`;
+      }
+      const { signal, cleanup } = createTimeoutSignal(10000);
+      let res;
+      try {
+        res = await fetch(`${base}/models`, { headers, signal });
+      } finally {
+        cleanup();
+      }
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const data = await res.json();
+          detail = data?.error?.message || detail;
+        } catch {
+          // ignore parse error
+        }
+        if (res.status === 401) {
+          throw new Error('Unified API key required (paste it from FreeLLMAPI → Keys).');
+        }
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      availableModels = Array.isArray(data?.data) ? data.data : [];
+      connectionState = 'connected';
+      renderModelSelect();
+      updateConnectionUi();
+      if (!silent) {
+        testFeedback.className = 'test-feedback ok';
+        testFeedback.textContent = `Connected (${availableModels.length || 'ready'} models).`;
+        showToast('Connected to FreeLLMAPI');
+      }
+      return true;
+    } else {
+      const providers = getConfiguredDirectProviders();
+      if (!providers.length) {
+        throw new Error('Add at least one free provider key below.');
+      }
+
+      const results = await Promise.all(
+        providers.map(async (p) => {
+          const { signal, cleanup } = createTimeoutSignal(10000);
+          try {
+            const res = await fetch(`${p.baseUrl}/models`, {
+              headers: { Authorization: `Bearer ${settings.directKeys[p.id].trim()}` },
+              signal
+            });
+            if (!res.ok) {
+              return { name: p.name, ok: false, reason: res.status === 401 || res.status === 403 ? 'invalid key' : `HTTP ${res.status}` };
+            }
+            return { name: p.name, ok: true };
+          } catch (err) {
+            return { name: p.name, ok: false, reason: err?.message || 'network/CORS error' };
+          } finally {
+            cleanup();
+          }
+        })
+      );
+
+      const passing = results.filter((r) => r.ok);
+      const failing = results.filter((r) => !r.ok);
+      renderModelSelect();
+
+      if (passing.length === 0) {
+        throw new Error(failing.map((f) => `${f.name}: ${f.reason}`).join(' · '));
+      }
+
+      connectionState = 'connected';
+      updateConnectionUi();
+      if (!silent) {
+        testFeedback.className = failing.length ? 'test-feedback' : 'test-feedback ok';
+        testFeedback.textContent = failing.length
+          ? `${passing.length} ready (${passing.map((r) => r.name).join(', ')}) · Issues: ${failing.map((f) => `${f.name} (${f.reason})`).join(', ')}`
+          : `Verified ${passing.length} provider(s): ${passing.map((r) => r.name).join(', ')}.`;
+        showToast(failing.length ? 'Some keys need attention' : 'Free keys verified');
+      }
+      return true;
+    }
+  } catch (err) {
+    connectionState = 'error';
+    updateConnectionUi();
+    if (!silent) {
+      testFeedback.className = 'test-feedback error';
+      testFeedback.textContent = err?.message || 'Could not connect.';
+    }
+    return false;
+  }
+}
+
+// Build candidate targets for a completion request (supports automatic failover!)
+function getCompletionTargets() {
+  if (settings.mode === 'freellmapi') {
+    const base = normalizeBaseUrl(settings.gatewayUrl);
+    if (!base) {
+      throw new Error('Open Setup and enter your FreeLLMAPI server URL.');
+    }
+    const headers = { 'Content-Type': 'application/json' };
+    if (settings.gatewayKey.trim()) {
+      headers.Authorization = `Bearer ${settings.gatewayKey.trim()}`;
+    }
+    return [
+      {
+        label: 'FreeLLMAPI',
+        url: `${base}/chat/completions`,
+        model: settings.selectedModel || 'auto',
+        headers
+      }
+    ];
+  }
+
+  const configured = getConfiguredDirectProviders();
+  if (!configured.length) {
+    throw new Error('Open Setup and add at least one free API key (Groq, Gemini, OpenRouter, etc.) or connect a FreeLLMAPI server.');
+  }
+
+  const chosen = settings.selectedModel || 'auto';
+  let ordered = configured;
+  if (chosen !== 'auto' && chosen.includes('::')) {
+    const [pid] = chosen.split('::');
+    const primary = configured.find((p) => p.id === pid);
+    if (primary) {
+      ordered = [primary, ...configured.filter((p) => p.id !== pid)];
+    }
+  }
+
+  return ordered.map((p) => {
+    if (p.id === 'openrouter' && !p.defaultModel.endsWith(':free')) {
+      throw new Error('Blocked non-free OpenRouter model to keep Memo Ai strictly free.');
+    }
+    return {
+      label: p.name,
+      url: `${p.baseUrl}/chat/completions`,
+      model: p.defaultModel,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${settings.directKeys[p.id].trim()}`
+      }
+    };
+  });
+}
+
+// Call AI with streaming SSE + automatic failover
+async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
+  const targets = getCompletionTargets();
+  const errors = [];
+
+  for (const target of targets) {
+    const { signal: timedSignal, cleanup } = createTimeoutSignal(90000, signal);
+    let reader = null;
+    try {
+      const res = await fetch(target.url, {
+        method: 'POST',
+        headers: target.headers,
+        signal: timedSignal,
+        body: JSON.stringify({
+          model: target.model,
+          messages,
+          stream: true
+        })
+      });
+
+      if (!res.ok) {
+        let msg = `HTTP ${res.status}`;
+        try {
+          const errJson = await res.json();
+          msg = errJson?.error?.message || msg;
+        } catch {
+          // ignore
+        }
+        throw new Error(`${target.label}: ${msg}`);
+      }
+
+      const routedVia = res.headers.get('x-routed-via');
+      const contentType = res.headers.get('content-type') || '';
+      onMeta(routedVia || `${target.label} · ${target.model}`);
+
+      // Non-streaming JSON fallback
+      if (!contentType.includes('text/event-stream') || !res.body) {
+        const data = await res.json();
+        const content = data?.choices?.[0]?.message?.content || '';
+        const servedModel = data?.model ? `${target.label} · ${data.model}` : routedVia || target.label;
+        onMeta(servedModel);
+        if (!content) throw new Error(`${target.label}: empty reply returned.`);
+        onToken(content);
+        return;
+      }
+
+      reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let emitted = false;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === '[DONE]') continue;
+          try {
+            const chunk = JSON.parse(payload);
+            const delta = chunk?.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              emitted = true;
+              onToken(delta);
+            }
+            if (!emitted && chunk?.choices?.[0]?.message?.content) {
+              emitted = true;
+              onToken(chunk.choices[0].message.content);
+            }
+          } catch {
+            // Skip malformed SSE heartbeat frames
+          }
+        }
+      }
+
+      // Process any trailing buffered SSE line
+      if (buffer.trim().startsWith('data:')) {
+        const payload = buffer.trim().slice(5).trim();
+        if (payload && payload !== '[DONE]') {
+          try {
+            const chunk = JSON.parse(payload);
+            const delta = chunk?.choices?.[0]?.delta?.content;
+            if (typeof delta === 'string' && delta.length > 0) {
+              emitted = true;
+              onToken(delta);
+            }
+          } catch {
+            // ignore trailing heartbeat
+          }
+        }
+      }
+
+      if (!emitted) {
+        throw new Error(`${target.label}: stream ended without returning text.`);
+      }
+
+      return;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      errors.push(err?.message || String(err));
+    } finally {
+      if (reader) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        try { reader.releaseLock(); } catch { /* ignore */ }
+      }
+      cleanup();
+    }
+  }
+
+  throw new Error(errors.join(' | ') || 'All free providers failed to respond.');
+}
+
+// Single-shot completion helper for Memo AI actions
+async function runQuickAiTask(systemPrompt, userText, signal = null) {
+  let result = '';
+  await streamChatCompletion({
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userText }
+    ],
+    onToken: (tok) => { result += tok; },
+    onMeta: () => {},
+    signal
+  });
+  return result.trim();
+}
+
+// Chats management
+function getActiveChat() {
+  return chats.find((c) => c.id === activeChatId) || null;
+}
+
+function createNewChat(initialTitle = 'New chat') {
+  const chat = {
+    id: uid('chat'),
+    title: initialTitle,
+    messages: [],
+    updatedAt: Date.now()
+  };
+  chats.unshift(chat);
+  activeChatId = chat.id;
+  persistChats();
+  renderChatList();
+  renderMessages();
+  switchView('chat');
+  messageInput.focus();
+  return chat;
+}
+
+function deleteChat(chatId) {
+  chats = chats.filter((c) => c.id !== chatId);
+  if (activeChatId === chatId) {
+    activeChatId = chats[0]?.id || null;
+  }
+  persistChats();
+  renderChatList();
+  renderMessages();
+}
+
+function persistChats() {
+  saveJson(STORAGE_KEYS.chats, chats);
+}
+
+function renderChatList() {
+  if (!chats.length) {
+    chatList.innerHTML = `<div style="padding:8px;font-size:0.84rem;color:var(--ink-subtle);">No conversations yet</div>`;
+    return;
+  }
+
+  chatList.innerHTML = chats
+    .map(
+      (c) => `
+      <div class="chat-list-item ${c.id === activeChatId ? 'active' : ''}" role="listitem" data-chat-id="${escapeHtml(c.id)}">
+        <span class="chat-list-title">${escapeHtml(c.title || 'New chat')}</span>
+        <button class="chat-del-btn" type="button" data-delete-chat="${escapeHtml(c.id)}" aria-label="Delete chat">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>`
+    )
+    .join('');
+}
+
+function renderMessages() {
+  const chat = getActiveChat();
+  const hasMsgs = chat && chat.messages.length > 0;
+  chatEmptyState.hidden = hasMsgs;
+  messagesEl.innerHTML = '';
+
+  if (!hasMsgs) return;
+
+  for (const msg of chat.messages) {
+    messagesEl.appendChild(createMessageNode(msg));
+  }
+  scrollToBottom();
+}
+
+function createMessageNode(msg) {
+  const wrapper = document.createElement('div');
+  wrapper.className = `msg msg-${msg.role}${msg.error ? ' error' : ''}`;
+  wrapper.dataset.msgId = msg.id;
+
+  if (msg.role === 'user') {
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble';
+    bubble.textContent = msg.content;
+    wrapper.appendChild(bubble);
+    return wrapper;
+  }
+
+  const content = document.createElement('div');
+  content.className = 'msg-content';
+  if (msg.pending && !msg.content) {
+    content.innerHTML = `<div class="typing-dots" aria-label="Thinking"><span></span><span></span><span></span></div>`;
+  } else {
+    const rendered = renderMarkdown(msg.content);
+    content.innerHTML = rendered.html;
+    content.querySelectorAll('[data-copy-code]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.copyCode);
+        copyText(rendered.rawCodes[idx] || '', 'Code copied');
+      });
+    });
+  }
+  wrapper.appendChild(content);
+
+  if (!msg.pending && msg.content) {
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta';
+    if (msg.provider) {
+      const prov = document.createElement('span');
+      prov.className = 'msg-provider';
+      prov.textContent = msg.provider;
+      meta.appendChild(prov);
+    }
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'msg-action-btn';
+    copyBtn.textContent = 'Copy';
+    copyBtn.addEventListener('click', () => copyText(msg.content, 'Reply copied'));
+    meta.appendChild(copyBtn);
+
+    if (!msg.error) {
+      const saveMemoBtn = document.createElement('button');
+      saveMemoBtn.type = 'button';
+      saveMemoBtn.className = 'msg-action-btn';
+      saveMemoBtn.textContent = 'Save to Memos';
+      saveMemoBtn.addEventListener('click', () => saveReplyAsMemo(msg.content));
+      meta.appendChild(saveMemoBtn);
+    }
+
+    wrapper.appendChild(meta);
+  }
+
+  return wrapper;
+}
+
+function updateStreamingNode(msg) {
+  const node = messagesEl.querySelector(`[data-msg-id="${CSS.escape(msg.id)}"]`);
+  if (!node) return;
+  const replacement = createMessageNode(msg);
+  node.replaceWith(replacement);
+}
+
+function scrollToBottom() {
+  chatScroll.scrollTop = chatScroll.scrollHeight;
+}
+
+async function copyText(text, label = 'Copied') {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      showToast(label);
+      return;
+    }
+  } catch {
+    // fall through to execCommand fallback
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    showToast(ok ? label : 'Copy failed — select text manually');
+  } catch {
+    showToast('Copy failed — select text manually');
+  }
+}
+
+async function sendMessage(text) {
+  if (activeAbortController) {
+    activeAbortController.abort();
+    activeAbortController = null;
+    return;
+  }
+
+  const clean = text.trim();
+  if (!clean) return;
+
+  let chat = getActiveChat();
+  if (!chat) {
+    chat = createNewChat(clean.slice(0, 42));
+  } else if (chat.messages.length === 0) {
+    chat.title = clean.slice(0, 42);
+  }
+
+  const userMsg = { id: uid('m'), role: 'user', content: clean, createdAt: Date.now() };
+  const assistantMsg = {
+    id: uid('m'),
+    role: 'assistant',
+    content: '',
+    provider: '',
+    pending: true,
+    error: false,
+    createdAt: Date.now()
+  };
+
+  chat.messages.push(userMsg, assistantMsg);
+  chat.updatedAt = Date.now();
+  persistChats();
+  renderChatList();
+  renderMessages();
+
+  messageInput.value = '';
+  autoSizeComposer();
+  sendBtn.classList.add('streaming');
+  sendBtn.setAttribute('aria-label', 'Stop generating');
+
+  const controller = new AbortController();
+  activeAbortController = controller;
+
+  const apiMessages = [];
+  if (settings.systemPrompt?.trim()) {
+    apiMessages.push({ role: 'system', content: settings.systemPrompt.trim() });
+  }
+  // Keep recent context window lightweight on mobile
+  const history = chat.messages.filter((m) => !m.pending && !m.error).slice(-20);
+  for (const m of history) {
+    apiMessages.push({ role: m.role, content: m.content });
+  }
+
+  let rafPending = false;
+  const scheduleUpdate = () => {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      updateStreamingNode(assistantMsg);
+      scrollToBottom();
+    });
+  };
+
+  try {
+    await streamChatCompletion({
+      messages: apiMessages,
+      signal: controller.signal,
+      onMeta: (providerLabel) => {
+        assistantMsg.provider = providerLabel;
+      },
+      onToken: (tok) => {
+        assistantMsg.content += tok;
+        scheduleUpdate();
+      }
+    });
+    assistantMsg.pending = false;
+    connectionState = 'connected';
+    updateConnectionUi();
+  } catch (err) {
+    assistantMsg.pending = false;
+    if (controller.signal.aborted) {
+      if (!assistantMsg.content) assistantMsg.content = 'Stopped.';
+    } else {
+      assistantMsg.error = true;
+      assistantMsg.content = err.message || 'Could not reach an AI provider. Check your connection in Setup.';
+      connectionState = 'error';
+      updateConnectionUi();
+    }
+  } finally {
+    activeAbortController = null;
+    sendBtn.classList.remove('streaming');
+    sendBtn.setAttribute('aria-label', 'Send message');
+    persistChats();
+    updateStreamingNode(assistantMsg);
+    scrollToBottom();
+  }
+}
+
+// Memos management
+function persistMemos() {
+  saveJson(STORAGE_KEYS.memos, memos);
+  memoCountBadge.textContent = String(memos.length);
+}
+
+function saveReplyAsMemo(content) {
+  const firstLine = content.split('\n').find((l) => l.trim()) || 'AI Note';
+  const title = firstLine.replace(/^#+\s*/, '').replace(/\*\*/g, '').slice(0, 60);
+  const memo = {
+    id: uid('memo'),
+    title,
+    body: content,
+    tags: ['ai-reply'],
+    pinned: false,
+    updatedAt: Date.now()
+  };
+  memos.unshift(memo);
+  persistMemos();
+  showToast('Saved to Memos');
+  if (activeView === 'memos') renderMemos();
+}
+
+function openMemoModal(memoId = null) {
+  editingMemoId = memoId;
+  const memo = memos.find((m) => m.id === memoId);
+  memoModalTitle.textContent = memo ? 'Edit memo' : 'New memo';
+  memoTitleInput.value = memo?.title || '';
+  memoBodyInput.value = memo?.body || '';
+  memoTagsInput.value = memo?.tags?.join(', ') || '';
+  deleteMemoBtn.hidden = !memo;
+  memoModal.showModal();
+  setTimeout(() => memoTitleInput.focus(), 40);
+}
+
+function closeMemoModal() {
+  if (memoAiAbortController) {
+    memoAiAbortController.abort();
+    memoAiAbortController = null;
+  }
+  if (activeSpeech) {
+    try { activeSpeech.stop(); } catch { /* ignore */ }
+    activeSpeech = null;
+    memoDictateBtn.classList.remove('recording');
+  }
+  memoModal.close();
+  editingMemoId = null;
+}
+
+function renderMemos() {
+  const q = memoSearchInput.value.trim().toLowerCase();
+  const filtered = [...memos]
+    .filter((m) => {
+      if (!q) return true;
+      return (
+        (m.title || '').toLowerCase().includes(q) ||
+        (m.body || '').toLowerCase().includes(q) ||
+        (m.tags || []).some((t) => t.toLowerCase().includes(q))
+      );
+    })
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt);
+
+  memoCountBadge.textContent = String(memos.length);
+  memosEmpty.hidden = filtered.length > 0;
+
+  if (!filtered.length) {
+    memosList.innerHTML = '';
+    return;
+  }
+
+  memosList.innerHTML = filtered
+    .map(
+      (m) => `
+      <article class="memo-card" data-memo-id="${escapeHtml(m.id)}">
+        <div class="memo-card-head">
+          <h3 class="memo-card-title"><button class="memo-card-open" type="button" data-open-memo="${escapeHtml(m.id)}" style="text-align:left;width:100%;font:inherit;color:inherit;">${escapeHtml(m.title || 'Untitled memo')}</button></h3>
+          <button class="memo-pin-btn ${m.pinned ? 'pinned' : ''}" type="button" data-pin-memo="${escapeHtml(m.id)}" aria-label="${m.pinned ? 'Unpin memo' : 'Pin memo'}" title="${m.pinned ? 'Pinned' : 'Pin memo'}">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="${m.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z"/></svg>
+          </button>
+        </div>
+        <p class="memo-card-body">${escapeHtml(m.body || '')}</p>
+        <div class="memo-card-foot">
+          <span>${escapeHtml(formatDate(m.updatedAt))}</span>
+          ${(m.tags || []).map((t) => `<span class="memo-tag">${escapeHtml(t)}</span>`).join('')}
+        </div>
+      </article>`
+    )
+    .join('');
+}
+
+async function runMemoAiAction(action) {
+  if (memoAiAbortController) return;
+  const body = memoBodyInput.value.trim();
+  if (!body) {
+    showToast('Write something in the memo first');
+    return;
+  }
+
+  const prompts = {
+    summarize: 'Summarize the following note into 3-5 clear, crisp bullet points.',
+    actions: 'Extract concrete action items and next steps from the following note as a short checklist.',
+    polish: 'Rewrite the following note clearly and concisely without losing any facts or meaning.'
+  };
+
+  const targetMemoId = editingMemoId;
+  const allAiBtns = Array.from(document.querySelectorAll('[data-memo-ai]'));
+  const btn = document.querySelector(`[data-memo-ai="${action}"]`);
+  const originalLabel = btn?.textContent || '';
+  allAiBtns.forEach((b) => { b.disabled = true; });
+  if (btn) btn.textContent = 'Working…';
+
+  const controller = new AbortController();
+  memoAiAbortController = controller;
+
+  try {
+    const out = await runQuickAiTask(prompts[action], body, controller.signal);
+    if (controller.signal.aborted || editingMemoId !== targetMemoId || !memoModal.open) return;
+    if (!out) throw new Error('Empty response from model');
+    if (action === 'polish') {
+      memoBodyInput.value = out;
+    } else {
+      const heading = action === 'summarize' ? 'Summary' : 'Action items';
+      memoBodyInput.value = `${body}\n\n--- ${heading} ---\n${out}`;
+    }
+    showToast('Memo updated');
+  } catch (err) {
+    if (!controller.signal.aborted) {
+      showToast(err.message || 'Connect an AI source in Setup first');
+    }
+  } finally {
+    if (memoAiAbortController === controller) memoAiAbortController = null;
+    allAiBtns.forEach((b) => { b.disabled = false; });
+    if (btn) btn.textContent = originalLabel;
+  }
+}
+
+// Voice Dictation (graceful on iOS Safari / Android Chrome)
+function toggleDictation(targetTextarea, btn) {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    showToast('Use your keyboard mic button to dictate on this browser.');
+    return;
+  }
+
+  if (activeSpeech) {
+    activeSpeech.stop();
+    activeSpeech = null;
+    btn.classList.remove('recording');
+    return;
+  }
+
+  const recognition = new SpeechRecognition();
+  recognition.lang = navigator.language || 'en-US';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+  recognition.onstart = () => {
+    btn.classList.add('recording');
+    showToast('Listening…');
+  };
+  recognition.onresult = (event) => {
+    const transcript = event.results?.[0]?.[0]?.transcript || '';
+    if (transcript) {
+      const sep = targetTextarea.value.trim() ? ' ' : '';
+      targetTextarea.value += `${sep}${transcript}`;
+      targetTextarea.dispatchEvent(new Event('input'));
+    }
+  };
+  recognition.onerror = () => {
+    showToast('Voice input unavailable — try your keyboard microphone.');
+  };
+  recognition.onend = () => {
+    activeSpeech = null;
+    btn.classList.remove('recording');
+  };
+
+  activeSpeech = recognition;
+  try {
+    recognition.start();
+  } catch {
+    activeSpeech = null;
+    btn.classList.remove('recording');
+  }
+}
+
+// Settings UI
+function renderSettingsForm() {
+  const isGateway = settings.mode === 'freellmapi';
+  modeFreellmapiBtn.classList.toggle('active', isGateway);
+  modeDirectBtn.classList.toggle('active', !isGateway);
+  panelFreellmapi.hidden = !isGateway;
+  panelDirect.hidden = isGateway;
+
+  gatewayUrlInput.value = settings.gatewayUrl || '';
+  gatewayKeyInput.value = settings.gatewayKey || '';
+  systemPromptInput.value = settings.systemPrompt || '';
+
+  directProvidersList.innerHTML = DIRECT_PROVIDERS.map(
+    (p) => `
+      <div class="direct-provider-row">
+        <div class="direct-provider-head">
+          <span class="direct-provider-title">${escapeHtml(p.name)}</span>
+          <a class="direct-provider-link" href="${escapeHtml(p.docsUrl)}" target="_blank" rel="noopener noreferrer">Get free key</a>
+        </div>
+        <input
+          type="password"
+          data-direct-key="${escapeHtml(p.id)}"
+          value="${escapeHtml(settings.directKeys[p.id] || '')}"
+          placeholder="${escapeHtml(p.placeholder)}"
+          autocomplete="off"
+        >
+        ${p.freeNote ? `<span class="field-hint">${escapeHtml(p.freeNote)}</span>` : ''}
+      </div>`
+  ).join('');
+}
+
+function autoSizeComposer() {
+  messageInput.style.height = 'auto';
+  messageInput.style.height = `${Math.min(messageInput.scrollHeight, 150)}px`;
+}
+
+// Event bindings
+function bindEvents() {
+  openDrawerBtn.addEventListener('click', () => setDrawerOpen(true));
+  closeDrawerBtn.addEventListener('click', () => setDrawerOpen(false));
+  drawerBackdrop.addEventListener('click', () => setDrawerOpen(false));
+
+  document.querySelectorAll('[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  });
+
+  newChatBtn.addEventListener('click', () => createNewChat());
+  headerActionBtn.addEventListener('click', () => {
+    if (activeView === 'memos') openMemoModal();
+    else createNewChat();
+  });
+  bannerSetupBtn.addEventListener('click', () => switchView('settings'));
+  connectionStatusBtn.addEventListener('click', () => switchView('settings'));
+  themeToggleBtn.addEventListener('click', toggleTheme);
+
+  modelSelect.addEventListener('change', () => {
+    settings.selectedModel = modelSelect.value;
+    saveJson(STORAGE_KEYS.settings, settings);
+  });
+
+  chatList.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-delete-chat]');
+    if (delBtn) {
+      e.stopPropagation();
+      deleteChat(delBtn.dataset.deleteChat);
+      return;
+    }
+    const item = e.target.closest('[data-chat-id]');
+    if (item) {
+      activeChatId = item.dataset.chatId;
+      renderChatList();
+      renderMessages();
+      switchView('chat');
+    }
+  });
+
+  document.querySelectorAll('.starter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const prompt = btn.dataset.prompt || '';
+      if (prompt.endsWith(' ')) {
+        messageInput.value = prompt;
+        autoSizeComposer();
+        messageInput.focus();
+      } else {
+        sendMessage(prompt);
+      }
+    });
+  });
+
+  messageInput.addEventListener('input', autoSizeComposer);
+  messageInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage(messageInput.value);
+    }
+  });
+
+  composerForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    sendMessage(messageInput.value);
+  });
+
+  voiceInputBtn.addEventListener('click', () => toggleDictation(messageInput, voiceInputBtn));
+
+  // Memos
+  newMemoBtn.addEventListener('click', () => openMemoModal());
+  emptyNewMemoBtn.addEventListener('click', () => openMemoModal());
+  memoSearchInput.addEventListener('input', renderMemos);
+  closeMemoModalBtn.addEventListener('click', closeMemoModal);
+  cancelMemoBtn.addEventListener('click', closeMemoModal);
+  memoModal.addEventListener('click', (e) => {
+    if (e.target === memoModal) closeMemoModal();
+  });
+
+  memosList.addEventListener('click', (e) => {
+    const pinBtn = e.target.closest('[data-pin-memo]');
+    if (pinBtn) {
+      e.stopPropagation();
+      const memo = memos.find((m) => m.id === pinBtn.dataset.pinMemo);
+      if (memo) {
+        memo.pinned = !memo.pinned;
+        persistMemos();
+        renderMemos();
+      }
+      return;
+    }
+    const card = e.target.closest('[data-memo-id]');
+    if (card) openMemoModal(card.dataset.memoId);
+  });
+
+  memosList.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const card = e.target.closest('[data-memo-id]');
+    if (card && e.target === card) {
+      e.preventDefault();
+      openMemoModal(card.dataset.memoId);
+    }
+  });
+
+  memoForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const title = memoTitleInput.value.trim() || 'Untitled memo';
+    const body = memoBodyInput.value.trim();
+    const tags = memoTagsInput.value
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    if (editingMemoId) {
+      const existing = memos.find((m) => m.id === editingMemoId);
+      if (existing) {
+        existing.title = title;
+        existing.body = body;
+        existing.tags = tags;
+        existing.updatedAt = Date.now();
+      }
+    } else {
+      memos.unshift({
+        id: uid('memo'),
+        title,
+        body,
+        tags,
+        pinned: false,
+        updatedAt: Date.now()
+      });
+    }
+
+    persistMemos();
+    renderMemos();
+    closeMemoModal();
+    showToast('Memo saved');
+  });
+
+  deleteMemoBtn.addEventListener('click', () => {
+    if (!editingMemoId) return;
+    memos = memos.filter((m) => m.id !== editingMemoId);
+    persistMemos();
+    renderMemos();
+    closeMemoModal();
+    showToast('Memo deleted');
+  });
+
+  memoDictateBtn.addEventListener('click', () => toggleDictation(memoBodyInput, memoDictateBtn));
+
+  document.querySelectorAll('[data-memo-ai]').forEach((btn) => {
+    btn.addEventListener('click', () => runMemoAiAction(btn.dataset.memoAi));
+  });
+
+  memoAskAiBtn.addEventListener('click', () => {
+    const title = memoTitleInput.value.trim() || 'Memo';
+    const body = memoBodyInput.value.trim();
+    if (!body) {
+      showToast('Add memo text first');
+      return;
+    }
+    closeMemoModal();
+    createNewChat(title.slice(0, 42));
+    messageInput.value = `Here is my memo titled "${title}":\n\n${body}\n\nWhat should I focus on next?`;
+    autoSizeComposer();
+    messageInput.focus();
+  });
+
+  const persistDraftInputs = () => {
+    if (settings.mode === 'freellmapi') {
+      settings.gatewayUrl = normalizeBaseUrl(gatewayUrlInput.value);
+      settings.gatewayKey = gatewayKeyInput.value.trim();
+    } else {
+      directProvidersList.querySelectorAll('[data-direct-key]').forEach((input) => {
+        settings.directKeys[input.dataset.directKey] = input.value.trim();
+      });
+    }
+    saveJson(STORAGE_KEYS.settings, settings);
+  };
+
+  // Settings
+  modeFreellmapiBtn.addEventListener('click', () => {
+    persistDraftInputs();
+    settings.mode = 'freellmapi';
+    saveJson(STORAGE_KEYS.settings, settings);
+    renderSettingsForm();
+    renderModelSelect();
+    updateConnectionUi();
+  });
+
+  modeDirectBtn.addEventListener('click', () => {
+    persistDraftInputs();
+    settings.mode = 'direct';
+    saveJson(STORAGE_KEYS.settings, settings);
+    renderSettingsForm();
+    renderModelSelect();
+    updateConnectionUi();
+  });
+
+  document.querySelectorAll('.toggle-secret').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = el(btn.dataset.target);
+      if (!target) return;
+      const reveal = target.type === 'password';
+      target.type = reveal ? 'text' : 'password';
+      btn.textContent = reveal ? 'Hide' : 'Show';
+    });
+  });
+
+  saveConnectionBtn.addEventListener('click', async () => {
+    persistDraftInputs();
+    saveConnectionBtn.disabled = true;
+    const orig = saveConnectionBtn.textContent;
+    saveConnectionBtn.textContent = 'Testing…';
+    try {
+      await testConnection({ silent: false });
+    } finally {
+      saveConnectionBtn.disabled = false;
+      saveConnectionBtn.textContent = orig;
+    }
+  });
+
+  systemPromptInput.addEventListener('change', () => {
+    settings.systemPrompt = systemPromptInput.value.trim();
+    saveJson(STORAGE_KEYS.settings, settings);
+    showToast('Instructions saved');
+  });
+
+  exportDataBtn.addEventListener('click', () => {
+    const payload = {
+      app: 'Memo Ai',
+      exportedAt: new Date().toISOString(),
+      chats,
+      memos
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `memo-ai-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // Delay revoke so iOS Safari finishes starting the download
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast('Backup exported');
+  });
+
+  importDataInput.addEventListener('change', async () => {
+    const file = importDataInput.files?.[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!data || typeof data !== 'object') throw new Error('Invalid backup');
+      const validChats = Array.isArray(data.chats)
+        ? data.chats.filter(
+            (c) => c && typeof c.id === 'string' && typeof c.title === 'string' && Array.isArray(c.messages)
+          ).map((c) => ({
+            ...c,
+            messages: c.messages.filter(
+              (m) => m && typeof m.id === 'string' && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'
+            )
+          }))
+        : null;
+      const validMemos = Array.isArray(data.memos)
+        ? data.memos.filter(
+            (m) => m && typeof m.id === 'string' && typeof m.title === 'string'
+          ).map((m) => ({
+            id: m.id,
+            title: m.title,
+            body: typeof m.body === 'string' ? m.body : '',
+            tags: Array.isArray(m.tags) ? m.tags.filter((t) => typeof t === 'string') : [],
+            pinned: Boolean(m.pinned),
+            updatedAt: typeof m.updatedAt === 'number' ? m.updatedAt : Date.now()
+          }))
+        : null;
+
+      if (!validChats && !validMemos) {
+        throw new Error('No valid chats or memos found in file.');
+      }
+      if (validChats) chats = validChats;
+      if (validMemos) memos = validMemos;
+      activeChatId = chats[0]?.id || null;
+      persistChats();
+      persistMemos();
+      renderChatList();
+      renderMessages();
+      renderMemos();
+      showToast('Backup imported');
+    } catch (err) {
+      showToast(err?.message || 'Invalid backup JSON file');
+    } finally {
+      importDataInput.value = '';
+    }
+  });
+
+  clearAllDataBtn.addEventListener('click', () => {
+    if (!window.confirm('Delete all chats and memos saved on this device?')) return;
+    chats = [];
+    memos = [];
+    activeChatId = null;
+    persistChats();
+    persistMemos();
+    renderChatList();
+    renderMessages();
+    renderMemos();
+    showToast('All local data cleared');
+  });
+
+  // PWA install prompt (Android / Desktop Chrome)
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    nativeInstallBtn.hidden = false;
+  });
+
+  nativeInstallBtn.addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    nativeInstallBtn.hidden = true;
+  });
+}
+
+// Init
+function init() {
+  const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
+  if (savedTheme) applyTheme(savedTheme);
+
+  bindEvents();
+  persistMemos();
+  renderChatList();
+  renderMessages();
+  renderModelSelect();
+  renderSettingsForm();
+  updateConnectionUi();
+
+  // Register offline service worker
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  // Silently probe if a key is already saved
+  if ((settings.mode === 'freellmapi' && settings.gatewayKey) || (settings.mode === 'direct' && getConfiguredDirectProviders().length > 0)) {
+    testConnection({ silent: true });
+  }
+}
+
+init();
