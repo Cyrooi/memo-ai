@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=8';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=9';
 
 const STORAGE_KEYS = {
   chats: 'memo-ai:v1:chats',
@@ -1006,7 +1006,7 @@ function createMessageNode(msg) {
   const head = document.createElement('div');
   head.className = 'msg-assistant-head';
   const avatar = document.createElement('img');
-  avatar.src = './icons/icon-192.png?v=7';
+  avatar.src = './icons/icon-192.png?v=9';
   avatar.alt = '';
   avatar.className = 'msg-avatar';
   avatar.width = 22;
@@ -1952,11 +1952,31 @@ function init() {
   autoSizeComposer();
   updateConnectionUi();
 
-  // Register offline service worker and check for updates on load
+  // Register offline service worker & auto-update installed Home Screen apps seamlessly
   if ('serviceWorker' in navigator) {
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    let reloadingForUpdate = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
+      if (reloadingForUpdate || activeAbortController) return;
+      reloadingForUpdate = true;
+      showToast('Updating Memo Ai…');
+      setTimeout(() => location.reload(), 450);
+    });
+
     navigator.serviceWorker
       .register('./sw.js', { updateViaCache: 'none' })
-      .then((reg) => reg.update().catch(() => {}))
+      .then((reg) => {
+        reg.update().catch(() => {});
+        // Installed iOS/Android PWAs stay suspended — re-check whenever user returns
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) reg.update().catch(() => {});
+        });
+        setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+      })
       .catch(() => {});
   }
 
