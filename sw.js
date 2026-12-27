@@ -1,8 +1,8 @@
-const CACHE_NAME = 'memo-ai-shell-v9';
+const CACHE_NAME = 'memo-ai-shell-v10';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=9',
+  './styles.css?v=10',
   './app.js?v=9',
   './skills-data.js?v=9',
   './manifest.webmanifest?v=9',
