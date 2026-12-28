@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=9';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=11';
 
 const STORAGE_KEYS = {
   chats: 'memo-ai:v1:chats',
@@ -134,6 +134,8 @@ const el = (id) => document.getElementById(id);
 const appShell = el('appShell');
 const drawerBackdrop = el('drawerBackdrop');
 const openDrawerBtn = el('openDrawerBtn');
+const backToChatBtn = el('backToChatBtn');
+const topbarIcon = el('topbarIcon');
 const closeDrawerBtn = el('closeDrawerBtn');
 const topbarTitle = el('topbarTitle');
 const headerActionBtn = el('headerActionBtn');
@@ -145,6 +147,8 @@ const chatList = el('chatList');
 const memoCountBadge = el('memoCountBadge');
 const skillsCountBadge = el('skillsCountBadge');
 const openSkillsNavBtn = el('openSkillsNavBtn');
+const openSkillsSettingsBtn = el('openSkillsSettingsBtn');
+const themeSettingsBtn = el('themeSettingsBtn');
 const openSkillsBtn = el('openSkillsBtn');
 const activeSkillBar = el('activeSkillBar');
 const activeSkillBtn = el('activeSkillBtn');
@@ -442,19 +446,28 @@ function switchView(view) {
 
   if (view === 'chat') {
     topbarTitle.textContent = 'Memo Ai';
+    if (openDrawerBtn) openDrawerBtn.hidden = false;
+    if (backToChatBtn) backToChatBtn.hidden = true;
+    if (topbarIcon) topbarIcon.hidden = false;
     modelPickerWrap.hidden = false;
     headerActionBtn.hidden = false;
     headerActionBtn.setAttribute('aria-label', 'New chat');
     headerActionBtn.title = 'New chat';
   } else if (view === 'memos') {
     topbarTitle.textContent = 'Memos';
+    if (openDrawerBtn) openDrawerBtn.hidden = true;
+    if (backToChatBtn) backToChatBtn.hidden = false;
+    if (topbarIcon) topbarIcon.hidden = true;
     modelPickerWrap.hidden = true;
     headerActionBtn.hidden = false;
     headerActionBtn.setAttribute('aria-label', 'New memo');
     headerActionBtn.title = 'New memo';
     renderMemos();
   } else {
-    topbarTitle.textContent = 'Setup';
+    topbarTitle.textContent = 'Settings';
+    if (openDrawerBtn) openDrawerBtn.hidden = true;
+    if (backToChatBtn) backToChatBtn.hidden = false;
+    if (topbarIcon) topbarIcon.hidden = true;
     modelPickerWrap.hidden = true;
     headerActionBtn.hidden = true;
     renderSettingsForm();
@@ -1006,7 +1019,7 @@ function createMessageNode(msg) {
   const head = document.createElement('div');
   head.className = 'msg-assistant-head';
   const avatar = document.createElement('img');
-  avatar.src = './icons/icon-192.png?v=9';
+  avatar.src = './icons/icon-192.png?v=11';
   avatar.alt = '';
   avatar.className = 'msg-avatar';
   avatar.width = 22;
@@ -1588,6 +1601,7 @@ function autoSizeComposer() {
 // Event bindings
 function bindEvents() {
   openDrawerBtn.addEventListener('click', () => setDrawerOpen(true));
+  backToChatBtn?.addEventListener('click', () => switchView('chat'));
   closeDrawerBtn.addEventListener('click', () => setDrawerOpen(false));
   drawerBackdrop.addEventListener('click', () => setDrawerOpen(false));
 
@@ -1928,6 +1942,8 @@ function bindEvents() {
     setDrawerOpen(false);
     openSkillsModal();
   });
+  openSkillsSettingsBtn?.addEventListener('click', openSkillsModal);
+  themeSettingsBtn?.addEventListener('click', toggleTheme);
   activeSkillBtn?.addEventListener('click', openSkillsModal);
   clearSkillBtn?.addEventListener('click', () => setActiveSkill(null));
   closeSkillsModalBtn?.addEventListener('click', closeSkillsModal);

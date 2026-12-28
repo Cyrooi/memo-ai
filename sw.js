@@ -1,15 +1,15 @@
-const CACHE_NAME = 'memo-ai-shell-v10';
+const CACHE_NAME = 'memo-ai-shell-v11';
 const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=10',
-  './app.js?v=9',
-  './skills-data.js?v=9',
-  './manifest.webmanifest?v=9',
-  './icons/apple-touch-icon.png?v=9',
-  './icons/icon-192.png?v=9',
-  './icons/icon-512.png?v=9',
-  './icons/favicon-32.png?v=9'
+  './styles.css?v=11',
+  './app.js?v=11',
+  './skills-data.js?v=11',
+  './manifest.webmanifest?v=11',
+  './icons/apple-touch-icon.png?v=11',
+  './icons/icon-192.png?v=11',
+  './icons/icon-512.png?v=11',
+  './icons/favicon-32.png?v=11'
 ];
 
 self.addEventListener('install', (event) => {
