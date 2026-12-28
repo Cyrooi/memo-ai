@@ -1,7 +1,7 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=12';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=13';
 
-const APP_VERSION = 'v12';
+const APP_VERSION = 'v13';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -422,19 +422,21 @@ function renderMarkdown(raw) {
 function applyTheme(theme) {
   if (theme === 'light' || theme === 'dark') {
     document.documentElement.setAttribute('data-theme', theme);
-    const color = theme === 'dark' ? '#0A0C10' : '#F4F6FA';
+    const color = theme === 'dark' ? '#0B0C10' : '#FFFFFF';
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
       m.setAttribute('content', color);
     });
   } else {
     document.documentElement.removeAttribute('data-theme');
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      m.setAttribute('content', '#FFFFFF');
+    });
   }
 }
 
 function toggleTheme() {
   const currentAttr = document.documentElement.getAttribute('data-theme');
-  const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const isDark = currentAttr ? currentAttr === 'dark' : systemDark;
+  const isDark = currentAttr === 'dark';
   const next = isDark ? 'light' : 'dark';
   localStorage.setItem(STORAGE_KEYS.theme, next);
   applyTheme(next);
@@ -1087,12 +1089,10 @@ function createMessageNode(msg) {
 
   const head = document.createElement('div');
   head.className = 'msg-assistant-head';
-  const avatar = document.createElement('img');
-  avatar.src = './icons/icon-192.png?v=12';
-  avatar.alt = '';
-  avatar.className = 'msg-avatar';
-  avatar.width = 22;
-  avatar.height = 22;
+  const avatar = document.createElement('span');
+  avatar.className = 'msg-avatar twinkle-tile';
+  avatar.setAttribute('aria-hidden', 'true');
+  avatar.innerHTML = `<svg class="twinkle-logo" viewBox="0 0 100 100" width="15" height="15"><path class="star-main" d="M46 18 C48 40 58 50 80 52 C58 54 48 64 46 86 C44 64 34 54 12 52 C34 50 44 40 46 18 Z"/><path class="star-core" d="M46 42 C46.7 49 49 51.3 56 52 C49 52.7 46.7 55 46 62 C45.3 55 43 52.7 36 52 C43 51.3 45.3 49 46 42 Z"/><path class="star-glint" d="M76 14 C76.9 21.6 79.4 24.1 87 25 C79.4 25.9 76.9 28.4 76 36 C75.1 28.4 72.6 25.9 65 25 C72.6 24.1 75.1 21.6 76 14 Z"/><circle class="star-spark" cx="22" cy="77" r="3.2"/></svg>`;
   const label = document.createElement('span');
   label.textContent = 'Memo Ai';
   head.appendChild(avatar);
