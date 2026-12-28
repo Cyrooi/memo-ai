@@ -273,21 +273,39 @@ export function shouldSearchWeb(text, mode = 'auto', previousUserMessages = []) 
   if (mode === 'always') return true;
 
   const lower = clean.toLowerCase();
-  if (/^(hi|hey|hello|yo|sup|thanks|thank you|thx|ok|okay|cool|great|nice|bye|good (morning|afternoon|evening|night))[!.?\s]*$/.test(lower)) {
-    return false;
-  }
-  if (/^(rewrite|rephrase|proofread|fix grammar|shorten|polish|humanize|translate)\b/.test(lower) && !/\b(latest|news|202\d|today|current|price|search|look up)\b/.test(lower)) {
-    return false;
-  }
+  // Small talk / self-contained work never needs the web (fast path).
+  if (/^(hi|hey|hello|yo|sup|thanks|thank you|thx|ok|okay|cool|great|nice|bye|good (morning|afternoon|evening|night))[!.?\s]*$/.test(lower)) return false;
+  if (/^(who are you|what is your name|what can you do|why no internet|do you have internet|can you search)\b[?.!\s]*$/.test(lower)) return false;
+  // Pure arithmetic / unit maths
+  if (/^[\d\s+\-*/().,%x×÷=]+$/.test(lower)) return false;
+  if (/\b(what is|calculate|how much is)\s+[\d(]/.test(lower) && /[+\-*/x×÷]/.test(lower)) return false;
+  if (/^(reply|respond|answer) with (only|just)\b/.test(lower)) return false;
+  // Writing, coding, planning, explaining stable concepts: model-only.
+  if (/^(rewrite|rephrase|proofread|fix grammar|shorten|polish|humanize|translate|summari[sz]e|draft|write|compose|brainstorm|plan|organize|organise|explain|teach me|help me (write|plan|draft|brainstorm|understand)|give me (ideas|a list of ideas)|code|debug|fix (this|the) (code|bug|error))\b/.test(lower)
+      && !/\b(latest|news|today|current|price|search|look up|online|202[5-9])\b/.test(lower)) return false;
+
+  // Retry/follow-up: search only if the original topic needed live data.
   if (isMetaOrRetryMessage(clean)) {
-    return Boolean(findLastSubstantiveUserMessage(previousUserMessages));
-  }
-  // Meta question about Memo Ai itself when no external topic is asked
-  if (/^(who are you|what is your name|what can you do|why no internet|do you have internet|can you search)\b[?.!\s]*$/.test(lower)) {
-    return false;
+    const prev = findLastSubstantiveUserMessage(previousUserMessages);
+    return prev ? shouldSearchWeb(prev, 'auto', []) : false;
   }
 
-  return true;
+  // Explicit request for the web / sources.
+  if (/\b(search( the web| online| for)?|look ?up|browse|google|check online|find online|on the internet|with sources|cite|citations?)\b/.test(lower)) return true;
+
+  // Time-sensitive / live-data signals.
+  if (/\b(latest|today|tonight|tomorrow|yesterday|now|current(ly)?|live|news|recent(ly)?|update[sd]?|this (week|month|year)|breaking|trending)\b/.test(lower)) return true;
+  if (/\b(weather|forecast|temperature|rain|humidity|traffic|score|scores|match result|who won|election|stock|share price|crypto|bitcoin|exchange rate|currency rate)\b/.test(lower)) return true;
+  if (/\b(usd|inr|eur|gbp|jpy|aed|sgd|aud|cad|dollars?|rupees?|euros?|pounds?|dirhams?)\b[^.]{0,24}\b(to|in|into|vs|versus)\b[^.]{0,24}\b(usd|inr|eur|gbp|jpy|aed|sgd|aud|cad|dollars?|rupees?|euros?|pounds?|dirhams?)\b/.test(lower)) return true;
+  if (/\b(price|prices|cost|fare|fares|ticket|tickets|flight|flights|hotel|hotels|train|bus|availability|available|in stock|opening hours|open now|schedule|timings?|release date|launched|version)\b/.test(lower)
+      && /\b(how much|price|cost|fare|book|booking|available|when|where|latest|today|tomorrow|near|in|to|from|for)\b/.test(lower)) return true;
+  if (/\b(near me|nearby|closest|best .* (in|near)|where (can i|to) (buy|find|get))\b/.test(lower)) return true;
+  if (/\b(who is the (current|new)|current (ceo|president|prime minister|pm|chief minister|cm)|when (is|was|will)|how much (is|does|are))\b/.test(lower)) return true;
+  if (/\b202[5-9]\b/.test(lower) && /\b(when|who|what|where|price|news|release|event|match|election|result)\b/.test(lower)) return true;
+
+  // Everything else (general knowledge, capitals, history, concepts,
+  // advice, creative work) answers directly — no slow, noisy search.
+  return false;
 }
 
 export function buildSearchQuery(text, previousUserMessages = '') {

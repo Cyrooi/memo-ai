@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=18';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=20';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,9 +15,9 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=18';
+} from './web-tools.js?v=20';
 
-const APP_VERSION = 'v18';
+const APP_VERSION = 'v20';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -27,6 +27,8 @@ const STORAGE_KEYS = {
   theme: 'memo-ai:v1:theme',
   activeSkill: 'memo-ai:v1:activeSkill',
   lastGoodProvider: 'memo-ai:v1:lastGoodProvider',
+  memories: 'memo-ai:v1:memories',
+  providerStats: 'memo-ai:v1:providerStats',
   poolStats: 'memo-ai:v1:poolStats',
   poolCooldowns: 'memo-ai:v1:poolCooldowns',
   poolHealth: 'memo-ai:v1:poolHealth'
@@ -158,6 +160,10 @@ const DEFAULT_SETTINGS = {
 // State
 let chats = loadJson(STORAGE_KEYS.chats, []);
 let memos = loadJson(STORAGE_KEYS.memos, []);
+// Muse-style long-term memory: explicit facts/preferences, stored only on this device
+let memories = loadJson(STORAGE_KEYS.memories, []);
+if (!Array.isArray(memories)) memories = [];
+memories = memories.filter((m) => m && typeof m.text === 'string' && m.text.trim()).slice(0, 100);
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
 if (!settings.directModels || typeof settings.directModels !== 'object') settings.directModels = {};
@@ -269,6 +275,11 @@ const viewSettings = el('viewSettings');
 
 const chatScroll = el('chatScroll');
 const chatEmptyState = el('chatEmptyState');
+const emptyTitle = el('emptyTitle');
+const emptySubtitle = el('emptySubtitle');
+const starterGrid = el('starterGrid');
+const memoryListEl = el('memoryList');
+const memoryEmptyEl = el('memoryEmpty');
 const setupBanner = el('setupBanner');
 const bannerSetupBtn = el('bannerSetupBtn');
 const messagesEl = el('messages');
@@ -359,6 +370,106 @@ function showToast(message) {
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+
+// ---------- Long-term memory (on-device only, Muse-style) ----------
+function persistMemories() {
+  saveJson(STORAGE_KEYS.memories, memories);
+  renderMemorySettings();
+}
+
+function addMemory(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim().replace(/\.+$/, '');
+  if (clean.length < 3 || clean.length > 240) return null;
+  const key = clean.toLowerCase();
+  const existing = memories.find((m) => m.text.toLowerCase() === key);
+  if (existing) { existing.updatedAt = Date.now(); persistMemories(); return existing; }
+  const item = { id: uid('mem'), text: clean, createdAt: Date.now(), updatedAt: Date.now() };
+  memories.unshift(item);
+  memories = memories.slice(0, 100);
+  persistMemories();
+  return item;
+}
+
+function forgetMemories(query) {
+  const q = String(query || '').toLowerCase().trim();
+  if (!q) return [];
+  const words = q.split(/\W+/).filter((w) => w.length > 2);
+  const removed = memories.filter((m) => {
+    const t = m.text.toLowerCase();
+    return t.includes(q) || (words.length && words.every((w) => t.includes(w)));
+  });
+  if (removed.length) {
+    const ids = new Set(removed.map((m) => m.id));
+    memories = memories.filter((m) => !ids.has(m.id));
+    persistMemories();
+  }
+  return removed;
+}
+
+function relevantMemories(query, limit = 14) {
+  if (memories.length <= limit) return memories;
+  const words = new Set(String(query || '').toLowerCase().split(/\W+/).filter((w) => w.length > 2));
+  return [...memories]
+    .map((m) => {
+      const t = m.text.toLowerCase();
+      let score = /name is|prefer|like|work|live/.test(t) ? 2 : 0;
+      for (const w of words) if (t.includes(w)) score += 3;
+      return { m, score };
+    })
+    .sort((a, b) => b.score - a.score || b.m.updatedAt - a.m.updatedAt)
+    .slice(0, limit)
+    .map((x) => x.m);
+}
+
+function memoryPromptBlock(query) {
+  const rel = relevantMemories(query);
+  if (!rel.length) return '';
+  return `What you remember about the user (saved on their device; use naturally, never recite unprompted, and let newer messages override it):\n${rel.map((m) => `- ${m.text}`).join('\n')}`;
+}
+
+// Returns {reply} for commands answered locally with no AI call (instant + free),
+// {saved} for implicit preference capture that still goes to the AI, or null.
+function parseMemoryCommand(raw) {
+  const text = String(raw || '').trim();
+  const lower = text.toLowerCase();
+  if (/^(what do you remember( about me)?|show( my)? memories|list memories)\??$/.test(lower)) {
+    return { reply: memories.length
+      ? `Here's what I remember (saved only on this device):\n${memories.map((m) => `- ${m.text}`).join('\n')}\n\nSay "forget …" to remove one, or manage them in Settings → Memory.`
+      : 'I don\'t remember anything yet. Say "remember that …" and I\'ll keep it on this device.' };
+  }
+  let m = text.match(/^(?:please\s+)?(?:remember|note)(?:\s+that)?\s*[:,-]?\s+(.+)$/i);
+  if (m && !text.endsWith('?')) {
+    const item = addMemory(m[1]);
+    return { reply: item ? `Saved to memory: **${item.text}**` : 'That was too long to save as a memory — keep it under 240 characters.' };
+  }
+  m = text.match(/^(?:please\s+)?forget(?:\s+about)?\s+(.+)$/i);
+  if (m) {
+    const removed = forgetMemories(m[1].replace(/\?$/, ''));
+    return { reply: removed.length
+      ? `Forgotten: ${removed.map((r) => `**${r.text}**`).join(', ')}`
+      : 'I don\'t have a memory matching that.' };
+  }
+  // Implicit capture of short personal facts/preferences (still answered by the AI)
+  if (text.length <= 160 && !text.endsWith('?')) {
+    m = text.match(/^my name is\s+([A-Za-z][\w' -]{0,40})\.?$/i);
+    if (m) return { saved: addMemory(`User's name is ${m[1].trim()}`) };
+    if (/^i (?:really )?(?:prefer|like|love|hate|don't like|do not like|work as|work at|live in|am from)\b/i.test(text)) {
+      return { saved: addMemory(text) };
+    }
+  }
+  return null;
+}
+
+function renderMemorySettings() {
+  if (!memoryListEl) return;
+  memoryListEl.innerHTML = memories.map((m) => `
+    <div class="memory-row">
+      <span class="memory-text">${escapeHtml(m.text)}</span>
+      <button type="button" class="memory-del-btn" data-delete-memory="${escapeHtml(m.id)}" aria-label="Forget this">×</button>
+    </div>`).join('');
+  if (memoryEmptyEl) memoryEmptyEl.hidden = memories.length > 0;
 }
 
 function normalizeBaseUrl(url) {
@@ -1055,16 +1166,20 @@ function buildInstantTargets(chosen = 'auto', isBackup = false) {
     const primary = ordered.find((p) => p.id === pid);
     if (primary) ordered = [primary, ...ordered.filter((p) => p.id !== pid)];
   } else {
+    // Order by measured time-to-first-token on this device (learned each turn),
+    // with rate-limited (429) providers pushed to the back until cooldown expires.
+    const stats = loadProviderStats();
     const lastGood = localStorage.getItem(STORAGE_KEYS.lastGoodProvider);
-    if (lastGood) {
-      const hit = ordered.find((p) => p.id === lastGood);
-      if (hit) ordered = [hit, ...ordered.filter((p) => p.id !== lastGood)];
-    }
-    ordered.sort((a, b) => {
-      const aCool = (providerCooldowns.get(a.id) || 0) > now ? 1 : 0;
-      const bCool = (providerCooldowns.get(b.id) || 0) > now ? 1 : 0;
-      return aCool - bCool;
-    });
+    const score = (p, idx) => {
+      const cool = (providerCooldowns.get(p.id) || 0) > now ? 60000 : 0;
+      const ema = stats[p.id]?.emaMs;
+      const base = typeof ema === 'number' ? ema : 3500 + idx * 400;
+      return cool + base - (p.id === lastGood ? 600 : 0);
+    };
+    ordered = ordered
+      .map((p, idx) => ({ p, s: score(p, idx) }))
+      .sort((a, b) => a.s - b.s)
+      .map((x) => x.p);
   }
   return ordered.map((p) => ({
     id: p.id,
@@ -1075,6 +1190,24 @@ function buildInstantTargets(chosen = 'auto', isBackup = false) {
     isBackup,
     headers: { 'Content-Type': 'application/json' }
   }));
+}
+
+// Learned per-provider time-to-first-token (EMA), persisted on-device
+function loadProviderStats() {
+  const v = loadJson(STORAGE_KEYS.providerStats, {});
+  return v && typeof v === 'object' ? v : {};
+}
+function recordProviderLatency(id, ms, ok) {
+  if (!id || settings.mode !== 'instant') return;
+  const stats = loadProviderStats();
+  const prev = stats[id] || {};
+  stats[id] = {
+    emaMs: ok ? Math.round(typeof prev.emaMs === 'number' ? prev.emaMs * 0.6 + ms * 0.4 : ms) : prev.emaMs,
+    ok: (prev.ok || 0) + (ok ? 1 : 0),
+    fail: (prev.fail || 0) + (ok ? 0 : 1),
+    lastAt: Date.now()
+  };
+  saveJson(STORAGE_KEYS.providerStats, stats);
 }
 
 function getCompletionTargets() {
@@ -1159,206 +1292,230 @@ function getCompletionTargets() {
   return poolTargets;
 }
 
-// Call AI with streaming SSE + automatic fast failover
-const STREAM_TTFB_TIMEOUT_MS = 14000;
+// Call AI with streaming SSE + automatic fast failover.
+// Free Instant (keyless) auto mode uses a hedged race: if the fastest provider
+// has not produced a first token within HEDGE_DELAY_MS, the next provider is
+// started in parallel and the first to stream wins (losers are aborted).
+// Direct-key / FreeLLMAPI modes stay sequential so user quota is never doubled.
+const STREAM_TTFB_TIMEOUT_MS = 10000;
 const STREAM_IDLE_TIMEOUT_MS = 30000;
+const HEDGE_DELAY_MS = 2800;
+const MAX_RACE_ATTEMPTS = 3;
 
 async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
   const targets = getCompletionTargets();
-  const errors = [];
+  // Hedge only keyless Free Instant auto mode; Key Pool / FreeLLMAPI stay
+  // sequential so the user's own key quota is never doubled.
+  const race = settings.mode === 'instant' && (settings.selectedModel || 'auto') === 'auto' && targets.length > 1;
 
-  for (const target of targets) {
-    const attemptController = new AbortController();
-    let timeoutTimer = 0;
-    const armTimeout = (ms, reason) => {
-      if (timeoutTimer) clearTimeout(timeoutTimer);
-      timeoutTimer = setTimeout(() => attemptController.abort(new Error(reason)), ms);
+  return new Promise((resolve, reject) => {
+    const errors = [];
+    const attempts = new Map(); // attemptKey -> {controller, emitted, abortedByRace, pendingMeta}
+    let nextIdx = 0;
+    let active = 0;
+    let winnerKey = null;
+    let settled = false;
+    let hedgeTimer = 0;
+
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      if (hedgeTimer) clearTimeout(hedgeTimer);
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
+      for (const [key, a] of attempts) if (key !== winnerKey) { try { a.controller.abort(); } catch { /* ignore */ } }
+      fn(arg);
     };
-    const clearAttemptTimeout = () => {
-      if (timeoutTimer) {
-        clearTimeout(timeoutTimer);
-        timeoutTimer = 0;
-      }
+    const onExternalAbort = () => {
+      for (const a of attempts.values()) { try { a.controller.abort(signal?.reason); } catch { /* ignore */ } }
+      finish(reject, signal?.reason || new DOMException('Aborted', 'AbortError'));
     };
-    const onExternalAbort = () => attemptController.abort(signal?.reason);
     if (signal) {
-      if (signal.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
+      if (signal.aborted) { reject(signal.reason || new DOMException('Aborted', 'AbortError')); return; }
       signal.addEventListener('abort', onExternalAbort, { once: true });
     }
 
-    let reader = null;
-    let streamDone = false;
-    let failureRecorded = false;
-    try {
-      armTimeout(STREAM_TTFB_TIMEOUT_MS, `Request timed out after ${STREAM_TTFB_TIMEOUT_MS / 1000}s`);
-      const res = await fetch(target.url, {
-        method: 'POST',
-        headers: target.headers,
-        signal: attemptController.signal,
-        body: JSON.stringify({
-          model: target.model,
-          messages,
-          stream: true
-        })
-      });
-
-      if (!res.ok) {
-        clearAttemptTimeout();
-        const coolKey = target.cooldownKey || target.id;
-        let coolMs = 0;
-        let shortReason = `HTTP ${res.status}`;
-        if (res.status === 429) {
-          const retryHeader = Number(res.headers.get('retry-after') || '');
-          coolMs = Number.isFinite(retryHeader) && retryHeader > 0
-            ? Math.min(Math.max(retryHeader * 1000, 30000), 900000)
-            : 180000;
-          shortReason = 'Rate limit (429)';
-        } else if (res.status === 401 || res.status === 403) {
-          coolMs = 600000;
-          shortReason = 'Invalid key';
-        } else if (res.status >= 500) {
-          coolMs = 45000;
-          shortReason = `Server ${res.status}`;
-        }
-        if (coolKey && coolMs > 0) {
-          setSlotCooldown(coolKey, coolMs, target.isPool ? shortReason : '');
-        }
-        if (target.isPool) {
-          recordPoolUsage(target.id, false, shortReason);
-          failureRecorded = true;
-        }
-        let msg = `HTTP ${res.status}`;
-        try {
-          const errJson = await res.json();
-          msg = errJson?.error?.message || errJson?.message || msg;
-        } catch {
-          // ignore
-        }
-        throw new Error(`${target.label}: ${msg}`);
-      }
-
-      if (target.id && settings.mode === 'instant' && !target.isBackup) {
-        localStorage.setItem(STORAGE_KEYS.lastGoodProvider, target.id);
-      }
-
-      const routedVia = res.headers.get('x-routed-via');
-      const contentType = res.headers.get('content-type') || '';
-      onMeta(routedVia || `${target.label} · ${target.model}`);
-
-      // Non-streaming JSON fallback (guarded by idle timeout)
-      if (!contentType.includes('text/event-stream') || !res.body) {
-        armTimeout(STREAM_IDLE_TIMEOUT_MS, `Response timed out after ${STREAM_IDLE_TIMEOUT_MS / 1000}s`);
-        const data = await res.json();
-        clearAttemptTimeout();
-        const content = data?.choices?.[0]?.message?.content || '';
-        const servedModel = data?.model ? `${target.label} · ${data.model}` : routedVia || target.label;
-        onMeta(servedModel);
-        if (!content) throw new Error(`${target.label}: empty reply returned.`);
-        const coolKey = target.cooldownKey || target.id;
-        if (coolKey && providerCooldowns.has(coolKey)) {
-          providerCooldowns.delete(coolKey);
-          saveCooldowns();
-        }
-        if (target.isPool) recordPoolUsage(target.id, true);
-        onToken(content);
-        streamDone = true;
+    const maybeLaunchMore = () => {
+      if (settled || winnerKey) return;
+      if (active === 0 && nextIdx >= targets.length) {
+        finish(reject, new Error(errors.join(' | ') || 'All free providers failed to respond.'));
         return;
       }
+      if (race && active > 0 && active < MAX_RACE_ATTEMPTS && nextIdx < targets.length && !hedgeTimer) {
+        hedgeTimer = setTimeout(() => { hedgeTimer = 0; launch(); }, HEDGE_DELAY_MS);
+      }
+    };
 
-      reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let emitted = false;
-      let reportedModel = false;
+    const launch = () => {
+      if (settled || winnerKey || nextIdx >= targets.length) return;
+      const idx = nextIdx++;
+      const target = targets[idx];
+      const key = `${target.cooldownKey || target.id}#${idx}`;
+      active++;
+      runAttempt(target, key)
+        .then(() => { if (winnerKey === key) finish(resolve); })
+        .catch((err) => {
+          if (settled) return;
+          if (signal?.aborted) { onExternalAbort(); return; }
+          const att = attempts.get(key);
+          if (winnerKey === key) { finish(reject, err); return; }
+          if (!att?.abortedByRace) errors.push(err?.message || String(err));
+        })
+        .finally(() => {
+          active--;
+          if (!settled && !winnerKey) {
+            if (nextIdx < targets.length && (active === 0 || race)) launch();
+            maybeLaunchMore();
+          }
+        });
+      maybeLaunchMore();
+    };
 
-      while (true) {
-        armTimeout(STREAM_IDLE_TIMEOUT_MS, `Stream stalled for ${STREAM_IDLE_TIMEOUT_MS / 1000}s`);
-        const { done, value } = await reader.read();
-        if (done) {
-          streamDone = true;
-          break;
+    async function runAttempt(target, key) {
+      const attemptController = new AbortController();
+      const att = { controller: attemptController, emitted: false, abortedByRace: false, pendingMeta: '' };
+      attempts.set(key, att);
+      const startedAt = performance.now();
+      const coolKey = target.cooldownKey || target.id;
+      let timeoutTimer = 0;
+      let failureRecorded = false;
+      const armTimeout = (ms, reason) => {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+        timeoutTimer = setTimeout(() => attemptController.abort(new Error(reason)), ms);
+      };
+      const clearAttemptTimeout = () => {
+        if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = 0; }
+      };
+      let reader = null;
+      let streamDone = false;
+
+      const emitToken = (tok) => {
+        if (!winnerKey) {
+          winnerKey = key;
+          if (hedgeTimer) { clearTimeout(hedgeTimer); hedgeTimer = 0; }
+          recordProviderLatency(target.id, performance.now() - startedAt, true);
+          if (settings.mode === 'instant' && !target.isBackup) {
+            localStorage.setItem(STORAGE_KEYS.lastGoodProvider, target.id);
+          }
+          if (coolKey && providerCooldowns.has(coolKey)) {
+            providerCooldowns.delete(coolKey);
+            saveCooldowns();
+          }
+          if (target.isPool) recordPoolUsage(target.id, true);
+          for (const [k, a] of attempts) {
+            if (k !== key) { a.abortedByRace = true; try { a.controller.abort(); } catch { /* ignore */ } }
+          }
+          if (att.pendingMeta) onMeta(att.pendingMeta);
         }
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
+        if (winnerKey === key) { att.emitted = true; onToken(tok); }
+      };
+      const emitMeta = (label) => { att.pendingMeta = label; if (winnerKey === key) onMeta(label); };
 
-        for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line.startsWith('data:')) continue;
-          const payload = line.slice(5).trim();
-          if (!payload || payload === '[DONE]') continue;
+      try {
+        armTimeout(STREAM_TTFB_TIMEOUT_MS, `Request timed out after ${STREAM_TTFB_TIMEOUT_MS / 1000}s`);
+        const res = await fetch(target.url, {
+          method: 'POST',
+          headers: target.headers,
+          signal: attemptController.signal,
+          body: JSON.stringify({ model: target.model, messages, stream: true })
+        });
+
+        if (!res.ok) {
+          clearAttemptTimeout();
+          let coolMs = 0;
+          let shortReason = `HTTP ${res.status}`;
+          if (res.status === 429) {
+            const retryHeader = Number(res.headers.get('retry-after') || '');
+            coolMs = Number.isFinite(retryHeader) && retryHeader > 0
+              ? Math.min(Math.max(retryHeader * 1000, 30000), 900000)
+              : 180000;
+            shortReason = 'Rate limit (429)';
+          } else if (res.status === 401 || res.status === 403) {
+            coolMs = 600000;
+            shortReason = 'Invalid key';
+          } else if (res.status >= 500) {
+            coolMs = 45000;
+            shortReason = `Server ${res.status}`;
+          }
+          if (coolKey && coolMs > 0) setSlotCooldown(coolKey, coolMs, target.isPool ? shortReason : '');
+          if (target.isPool) { recordPoolUsage(target.id, false, shortReason); failureRecorded = true; }
+          let msg = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            msg = errJson?.error?.message || errJson?.message || msg;
+          } catch { /* ignore */ }
+          throw new Error(`${target.label}: ${msg}`);
+        }
+
+        const routedVia = res.headers.get('x-routed-via');
+        const contentType = res.headers.get('content-type') || '';
+        emitMeta(routedVia || `${target.label} · ${target.model}`);
+
+        if (!contentType.includes('text/event-stream') || !res.body) {
+          armTimeout(STREAM_IDLE_TIMEOUT_MS, `Response timed out after ${STREAM_IDLE_TIMEOUT_MS / 1000}s`);
+          const data = await res.json();
+          clearAttemptTimeout();
+          const content = data?.choices?.[0]?.message?.content || '';
+          if (!content) throw new Error(`${target.label}: empty reply returned.`);
+          emitMeta(data?.model ? `${target.label} · ${data.model}` : routedVia || target.label);
+          emitToken(content);
+          streamDone = true;
+          return;
+        }
+
+        reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let reportedModel = false;
+        const handlePayload = (payload) => {
+          if (!payload || payload === '[DONE]') return;
           try {
             const chunk = JSON.parse(payload);
             if (!reportedModel && !routedVia && chunk?.model) {
               reportedModel = true;
-              onMeta(`${target.label} · ${chunk.model}`);
+              emitMeta(`${target.label} · ${chunk.model}`);
             }
             const delta = chunk?.choices?.[0]?.delta?.content;
-            if (typeof delta === 'string' && delta.length > 0) {
-              emitted = true;
-              onToken(delta);
-            }
-            if (!emitted && chunk?.choices?.[0]?.message?.content) {
-              emitted = true;
-              onToken(chunk.choices[0].message.content);
-            }
-          } catch {
-            // Skip malformed SSE heartbeat frames
+            if (!delta && chunk?.choices?.[0]?.delta?.reasoning && !winnerKey) onMeta('Thinking…');
+            if (typeof delta === 'string' && delta.length > 0) emitToken(delta);
+            else if (!att.emitted && chunk?.choices?.[0]?.message?.content) emitToken(chunk.choices[0].message.content);
+          } catch { /* skip malformed SSE heartbeat */ }
+        };
+
+        while (true) {
+          armTimeout(STREAM_IDLE_TIMEOUT_MS, `Stream stalled for ${STREAM_IDLE_TIMEOUT_MS / 1000}s`);
+          const { done, value } = await reader.read();
+          if (done) { streamDone = true; break; }
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (line.startsWith('data:')) handlePayload(line.slice(5).trim());
           }
         }
-      }
-
-      clearAttemptTimeout();
-
-      // Process any trailing buffered SSE line
-      if (buffer.trim().startsWith('data:')) {
-        const payload = buffer.trim().slice(5).trim();
-        if (payload && payload !== '[DONE]') {
-          try {
-            const chunk = JSON.parse(payload);
-            const delta = chunk?.choices?.[0]?.delta?.content;
-            if (typeof delta === 'string' && delta.length > 0) {
-              emitted = true;
-              onToken(delta);
-            }
-          } catch {
-            // ignore trailing heartbeat
+        clearAttemptTimeout();
+        if (buffer.trim().startsWith('data:')) handlePayload(buffer.trim().slice(5).trim());
+        if (!att.emitted) throw new Error(`${target.label}: stream ended without returning text.`);
+      } catch (err) {
+        if (!att.emitted && !att.abortedByRace && !signal?.aborted) {
+          recordProviderLatency(target.id, performance.now() - startedAt, false);
+          if (target.isPool && coolKey && !failureRecorded) {
+            setSlotCooldown(coolKey, 45000, 'Timeout/network');
+            recordPoolUsage(target.id, false, 'Timeout/network');
           }
         }
-      }
-
-      if (!emitted) {
-        throw new Error(`${target.label}: stream ended without returning text.`);
-      }
-
-      const coolKey = target.cooldownKey || target.id;
-      if (coolKey && providerCooldowns.has(coolKey)) {
-        providerCooldowns.delete(coolKey);
-        saveCooldowns();
-      }
-      if (target.isPool) recordPoolUsage(target.id, true);
-      return;
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      const coolKey = target.cooldownKey || target.id;
-      if (target.isPool && coolKey && !failureRecorded) {
-        setSlotCooldown(coolKey, 45000, 'Timeout/network');
-        recordPoolUsage(target.id, false, 'Timeout/network');
-      }
-      errors.push(err?.message || String(err));
-    } finally {
-      clearAttemptTimeout();
-      if (signal) signal.removeEventListener('abort', onExternalAbort);
-      if (reader) {
-        if (!streamDone) {
-          try { await reader.cancel(); } catch { /* ignore */ }
+        throw err;
+      } finally {
+        clearAttemptTimeout();
+        if (reader) {
+          if (!streamDone) { try { await reader.cancel(); } catch { /* ignore */ } }
+          try { reader.releaseLock(); } catch { /* ignore */ }
         }
-        try { reader.releaseLock(); } catch { /* ignore */ }
       }
     }
-  }
 
-  throw new Error(errors.join(' | ') || 'All free providers failed to respond.');
+    launch();
+  });
 }
 
 // Single-shot completion helper for Memo AI actions
@@ -1519,10 +1676,45 @@ function renderChatList() {
     .join('');
 }
 
+// Proactive home: time-aware greeting + suggestions from the user's own
+// chats/memos/memory. Fully local — no AI call, instant, free.
+function renderProactiveHome() {
+  if (!emptyTitle || !starterGrid) return;
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const nameMem = memories.find((m) => /^user's name is\s+(.+)$/i.test(m.text));
+  const name = nameMem ? nameMem.text.replace(/^user's name is\s+/i, '').split(' ')[0] : '';
+  emptyTitle.textContent = name ? `${greet}, ${name}` : 'Ask Memo Ai anything';
+  if (emptySubtitle) {
+    emptySubtitle.textContent = memories.length
+      ? `I remember ${memories.length} thing${memories.length === 1 ? '' : 's'} about you — ask anything, or tap a suggestion.`
+      : 'Instant answers, clean writing, and saved memos right on your phone. Tip: say "remember that …" and I will keep it.';
+  }
+  const chips = [];
+  const recentChat = chats.find((c) => c.id !== activeChatId && c.messages?.length);
+  if (recentChat?.title && recentChat.title !== 'New chat') {
+    chips.push({ label: `Continue: ${recentChat.title.slice(0, 34)}`, prompt: `Continue helping me with: ${recentChat.title}` });
+  }
+  const pinned = memos.find((m) => m.pinned) || memos[0];
+  if (pinned?.title) {
+    chips.push({ label: `Act on memo: ${pinned.title.slice(0, 30)}`, prompt: `Help me act on this memo titled "${pinned.title}": ${(pinned.body || '').slice(0, 500)}` });
+  }
+  chips.push(
+    { label: hour < 12 ? 'Plan my day' : 'Plan tomorrow', prompt: `Help me ${hour < 12 ? 'plan today' : 'plan tomorrow'} into 3 clear priorities.` },
+    { label: 'Explain simply', prompt: 'Summarize this concept simply with a short real-world example: ' },
+    { label: 'Draft a reply', prompt: 'Draft a short, polite follow-up message asking for an update on ' },
+    { label: 'Brainstorm ideas', prompt: 'Brainstorm 5 practical ideas for ' }
+  );
+  starterGrid.innerHTML = chips.slice(0, 5).map((c) =>
+    `<button class="starter-chip" type="button" data-prompt="${escapeHtml(c.prompt)}"><span>${escapeHtml(c.label)}</span></button>`
+  ).join('');
+}
+
 function renderMessages() {
   const chat = getActiveChat();
   const hasMsgs = chat && chat.messages.length > 0;
   chatEmptyState.hidden = hasMsgs;
+  if (!hasMsgs) renderProactiveHome();
   messagesEl.innerHTML = '';
 
   if (!hasMsgs) return;
@@ -1532,6 +1724,19 @@ function renderMessages() {
   }
   shouldAutoScroll = true;
   scrollToBottom();
+}
+
+
+// Short provider label for the message header; full label stays in title.
+function displayProviderLabel(label) {
+  const full = String(label || '').trim();
+  if (!full) return '';
+  const parts = full.split(' · ').map((x) => x.trim()).filter(Boolean);
+  if (parts.length < 2) return full;
+  const [provider, ...rest] = parts;
+  const model = rest.join(' · ');
+  const shortModel = model.split('/').pop().replace(/:free$/, '');
+  return shortModel && shortModel.length <= 26 ? `${provider} · ${shortModel}` : provider;
 }
 
 function createMessageNode(msg) {
@@ -1561,7 +1766,8 @@ function createMessageNode(msg) {
     const prov = document.createElement('span');
     prov.className = 'msg-provider-inline';
     const srcCount = Array.isArray(msg.sources) ? msg.sources.length : 0;
-    prov.textContent = !msg.pending && srcCount > 0 ? `${msg.provider} · ${srcCount} sources` : msg.provider;
+    prov.title = msg.provider;
+    prov.textContent = !msg.pending && srcCount > 0 ? `${displayProviderLabel(msg.provider)} · ${srcCount} sources` : displayProviderLabel(msg.provider);
     head.appendChild(prov);
   }
   wrapper.appendChild(head);
@@ -1757,13 +1963,16 @@ function updateStreamingNode(msg) {
   const provEl = node.querySelector('.msg-provider-inline');
   if (msg.provider) {
     if (provEl) {
-      if (provEl.textContent !== msg.provider) provEl.textContent = msg.provider;
+      const shortProv = displayProviderLabel(msg.provider);
+      provEl.title = msg.provider;
+      if (provEl.textContent !== shortProv) provEl.textContent = shortProv;
     } else {
       const head = node.querySelector('.msg-assistant-head');
       if (head) {
         const span = document.createElement('span');
         span.className = 'msg-provider-inline';
-        span.textContent = msg.provider;
+        span.title = msg.provider;
+        span.textContent = displayProviderLabel(msg.provider);
         head.appendChild(span);
       }
     }
@@ -1883,6 +2092,16 @@ async function sendMessage(text, { allowStop = false } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
+    // Memory commands are answered instantly on-device — no AI call, no waiting
+    const memCmd = parseMemoryCommand(clean);
+    if (memCmd?.reply) {
+      assistantMsg.provider = 'Memory · on this device';
+      assistantMsg.content = memCmd.reply;
+      assistantMsg.pending = false;
+      return;
+    }
+    if (memCmd?.saved) showToast('Saved to memory');
+
     // Direct zero-key image generation (including "try again" right after an image request)
     const directImageReq = isImageGenerationRequest(clean);
     const retryImagePrompt = !directImageReq && isRetryMessage(clean) ? findLastImagePrompt(prevUserTexts) : '';
@@ -1963,7 +2182,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
           })
           .catch(() => {})
       );
-      if (wantSearch && searchQuery) {
+      const pureLiveLookup = /\b(weather|forecast|temperature|humidity)\b/i.test(clean) || /\b(usd|inr|eur|gbp|aed|dollars?|rupees?|euros?)\b.*\b(to|in|into|vs)\b.*\b(usd|inr|eur|gbp|aed|dollars?|rupees?|euros?)\b/i.test(clean);
+      if (wantSearch && searchQuery && !(pureLiveLookup && !/\b(search|look ?up|news|latest)\b/i.test(clean))) {
         tasks.push(
           searchWeb(searchQuery, { maxResults: 6, signal: controller.signal })
             .then(({ results }) => {
@@ -2015,14 +2235,27 @@ async function sendMessage(text, { allowStop = false } = {}) {
         'A live web search returned no results for this query (possible temporary network limit). Do not say Memo Ai lacks internet access — answer with what you know and suggest retrying or checking the connection.'
       );
     }
+    const memBlock = memoryPromptBlock(clean);
+    if (memBlock) sysParts.push(memBlock);
     if (activeSkill) sysParts.push(`[Active Skill: ${activeSkill.name} — ${activeSkill.repo}]\n${activeSkill.prompt}`);
     apiMessages.push({ role: 'system', content: sysParts.join('\n\n') });
 
     // Keep recent context window lightweight on mobile and strip stale refusal replies so models never parrot them
-    const history = chat.messages
+    const historyAll = chat.messages
       .filter((m) => m.id !== userMsg.id && !m.pending && !m.error && !m.stopped)
       .filter((m) => !(m.role === 'assistant' && isStaleRefusal(m.content)))
       .slice(-15);
+    // Cap total context chars (newest first) — smaller prompts = faster first token on free models
+    const history = [];
+    let historyChars = 0;
+    for (let i = historyAll.length - 1; i >= 0; i--) {
+      const len = Math.min(historyAll[i].content.length, 4000);
+      if (history.length && historyChars + len > 14000) break;
+      historyChars += len;
+      history.unshift(historyAll[i].content.length > 4000
+        ? { ...historyAll[i], content: `${historyAll[i].content.slice(0, 4000)}…` }
+        : historyAll[i]);
+    }
 
     for (const m of history) {
       const apiContent =
@@ -2072,7 +2305,9 @@ async function sendMessage(text, { allowStop = false } = {}) {
       }
     } else {
       assistantMsg.error = true;
-      assistantMsg.content = err.message || 'Could not reach an AI provider. Check your connection in Setup.';
+      assistantMsg.content = assistantMsg.content
+        ? `${assistantMsg.content}\n\n_Reply cut off: ${err.message || 'connection lost'}_`
+        : err.message || 'Could not reach an AI provider. Check your connection in Setup.';
       connectionState = 'error';
       updateConnectionUi();
     }
@@ -2284,6 +2519,7 @@ function toggleDictation(targetTextarea, btn) {
 
 // Settings UI
 function renderSettingsForm() {
+  renderMemorySettings();
   const mode = settings.mode || 'instant';
   const modeMap = [
     [modeInstantBtn, mode === 'instant'],
@@ -2424,7 +2660,7 @@ function renderWebSearchUi() {
     webSearchBtn.classList.toggle('active', enabled);
     webSearchBtn.setAttribute('aria-pressed', String(enabled));
     webSearchBtn.title = enabled
-      ? `Live web search: ${mode === 'always' ? 'ALWAYS' : 'ON'}`
+      ? `Smart web search: ${mode === 'always' ? 'ALWAYS' : 'AUTO (only when needed)'}`
       : 'Live web search: OFF';
   }
   document.querySelectorAll('.web-mode-btn').forEach((btn) => {
@@ -2603,17 +2839,25 @@ function bindEvents() {
     }
   });
 
-  document.querySelectorAll('.starter-chip').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const prompt = btn.dataset.prompt || '';
-      if (prompt.endsWith(' ')) {
-        messageInput.value = prompt;
-        autoSizeComposer();
-        messageInput.focus();
-      } else {
-        sendMessage(prompt);
-      }
-    });
+  starterGrid?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.starter-chip');
+    if (!btn) return;
+    const prompt = btn.dataset.prompt || '';
+    if (prompt.endsWith(' ')) {
+      messageInput.value = prompt;
+      autoSizeComposer();
+      messageInput.focus();
+    } else {
+      sendMessage(prompt);
+    }
+  });
+
+  memoryListEl?.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-delete-memory]');
+    if (!del) return;
+    memories = memories.filter((m) => m.id !== del.dataset.deleteMemory);
+    persistMemories();
+    showToast('Forgotten');
   });
 
   chatScroll.addEventListener('scroll', () => {
@@ -2851,7 +3095,7 @@ function bindEvents() {
     settings.webSearchMode = settings.webSearchMode === 'off' ? 'auto' : 'off';
     saveJson(STORAGE_KEYS.settings, settings);
     renderWebSearchUi();
-    showToast(settings.webSearchMode === 'off' ? 'Live web search off' : 'Live web search on');
+    showToast(settings.webSearchMode === 'off' ? 'Web search off' : 'Smart web search auto — only when needed');
   });
 
   document.querySelectorAll('.web-mode-btn').forEach((btn) => {
@@ -2899,7 +3143,8 @@ function bindEvents() {
       app: 'Memo Ai',
       exportedAt: new Date().toISOString(),
       chats,
-      memos
+      memos,
+      memories
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -2943,7 +3188,12 @@ function bindEvents() {
           }))
         : null;
 
-      if (!validChats && !validMemos) {
+      const validMemories = Array.isArray(data.memories)
+        ? data.memories.filter((m) => m && typeof m.text === 'string' && m.text.trim())
+            .map((m) => ({ id: typeof m.id === 'string' ? m.id : uid('mem'), text: m.text.slice(0, 240), createdAt: m.createdAt || Date.now(), updatedAt: m.updatedAt || Date.now() }))
+            .slice(0, 100)
+        : null;
+      if (!validChats && !validMemos && !validMemories) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -2956,6 +3206,7 @@ function bindEvents() {
       }
       if (validChats) chats = validChats;
       if (validMemos) memos = validMemos;
+      if (validMemories) { memories = validMemories; persistMemories(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -3013,9 +3264,11 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats and memos saved on this device?')) return;
+    if (!window.confirm('Delete all chats, memos and memories saved on this device?')) return;
     chats = [];
     memos = [];
+    memories = [];
+    persistMemories();
     activeChatId = null;
     persistChats();
     persistMemos();

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v18';
+const CACHE_VERSION = 'v20';
 const CACHE_NAME = `memo-ai-shell-${CACHE_VERSION}`;
 const CRITICAL_ASSETS = [
   './index.html',
@@ -101,8 +101,11 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/index.html');
 
   if (isAppShell) {
+    // Stale-while-revalidate: open instantly from cache, refresh in background.
+    // The version check in app.js still prompts/reloads when a new build lands.
     event.respondWith(
-      fetch(request, { cache: 'no-cache' })
+      caches.match(request.mode === 'navigate' ? './index.html' : request).then((cached) => {
+        const network = fetch(request, { cache: 'no-cache' })
         .then((res) => {
           if (res && res.ok) {
             const clone = res.clone();
@@ -112,14 +115,15 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(async () => {
-          const fallback = await caches.match(request.mode === 'navigate' ? './index.html' : request);
-          if (fallback) return fallback;
+          if (cached) return cached;
           if (request.mode === 'navigate') {
             const rootFallback = await caches.match('./');
             if (rootFallback) return rootFallback;
           }
           return new Response('Offline', { status: 503, statusText: 'Offline' });
-        })
+        });
+        return cached || network;
+      })
     );
     return;
   }
