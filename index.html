@@ -7,23 +7,23 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=17">
+  <link rel="manifest" href="./manifest.webmanifest?v=18">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=17">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=17">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=17">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=18">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=18">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=18">
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=17">
+  <link rel="stylesheet" href="./styles.css?v=18">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -285,7 +285,7 @@
 
                 <div class="mode-switch" role="radiogroup" aria-label="Connection mode">
                   <button class="mode-btn active" type="button" role="radio" aria-checked="true" data-mode="instant" id="modeInstantBtn">Free Instant</button>
-                  <button class="mode-btn" type="button" role="radio" aria-checked="false" data-mode="direct" id="modeDirectBtn">Direct keys</button>
+                  <button class="mode-btn" type="button" role="radio" aria-checked="false" data-mode="direct" id="modeDirectBtn">Key Pool</button>
                   <button class="mode-btn" type="button" role="radio" aria-checked="false" data-mode="freellmapi" id="modeFreellmapiBtn">FreeLLMAPI</button>
                 </div>
 
@@ -294,7 +294,7 @@
                   <div class="instant-card">
                     <strong>Ready out of the box — $0, no key needed</strong>
                     <p>Routes directly to anonymous public gateways with automatic failover: <strong>Kilo Auto Free</strong>, <strong>Kilo Free Router</strong>, <strong>Nemotron Lightning</strong>, <strong>Pollinations Free</strong>, <strong>OVH Qwen 3.8 27B</strong>, and <strong>OVH Llama 3.3 70B</strong>. Also includes live web search and free image generation.</p>
-                    <p class="field-hint">Want higher personal limits? Add a free no-card key under <strong>Direct keys</strong>.</p>
+                    <p class="field-hint">Want higher personal limits? Stack free no-card keys in <strong>Key Pool</strong> — no PC or VPN needed.</p>
                   </div>
                 </div>
 
@@ -315,9 +315,9 @@
                   </div>
                 </div>
 
-                <!-- Direct Free Keys Mode -->
+                <!-- Built-in Key Pool (Mini FreeLLMAPI) Mode -->
                 <div class="mode-panel" id="panelDirect" hidden>
-                  <p class="field-hint" style="margin-bottom: 4px;">No server or credit card required. Never attach a billing card to these accounts so usage stays strictly free.</p>
+                  <p class="field-hint" style="margin-bottom: 8px;">Built-in <strong>Mini FreeLLMAPI</strong> — stack free no-card keys with rotation, priority order, cooldowns &amp; Free Instant backup. No PC or VPN needed. Keep cards off provider accounts so usage stays $0.</p>
                   <div id="directProvidersList" class="direct-list"></div>
                 </div>
 
@@ -371,7 +371,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v17</span>
+                  <span class="version-pill" id="appVersionBadge">v18</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened.</p>
                 <div class="data-actions">
@@ -447,6 +447,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=17"></script>
+  <script type="module" src="./app.js?v=18"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=17';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=18';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,9 +15,9 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=17';
+} from './web-tools.js?v=18';
 
-const APP_VERSION = 'v17';
+const APP_VERSION = 'v18';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -26,9 +26,13 @@ const STORAGE_KEYS = {
   settings: 'memo-ai:v1:settings',
   theme: 'memo-ai:v1:theme',
   activeSkill: 'memo-ai:v1:activeSkill',
-  lastGoodProvider: 'memo-ai:v1:lastGoodProvider'
+  lastGoodProvider: 'memo-ai:v1:lastGoodProvider',
+  poolStats: 'memo-ai:v1:poolStats',
+  poolCooldowns: 'memo-ai:v1:poolCooldowns',
+  poolHealth: 'memo-ai:v1:poolHealth'
 };
 
+// Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
 const DIRECT_PROVIDERS = [
   {
     id: 'groq',
@@ -37,7 +41,7 @@ const DIRECT_PROVIDERS = [
     defaultModel: 'llama-3.3-70b-versatile',
     docsUrl: 'https://console.groq.com/keys',
     placeholder: 'gsk_...',
-    freeNote: 'Free tier (rate-limited) · Skip billing setup'
+    freeNote: 'Very fast · Free tier (~1,000 req/day) · Skip billing'
   },
   {
     id: 'google',
@@ -64,7 +68,7 @@ const DIRECT_PROVIDERS = [
     defaultModel: 'llama-3.3-70b',
     docsUrl: 'https://cloud.cerebras.ai/',
     placeholder: 'csk-...',
-    freeNote: 'Free tier (rate-limited) · No card needed'
+    freeNote: 'Ultra-fast free tier · No card needed'
   },
   {
     id: 'mistral',
@@ -74,6 +78,24 @@ const DIRECT_PROVIDERS = [
     docsUrl: 'https://console.mistral.ai/api-keys/',
     placeholder: '...',
     freeNote: 'Experiment/free plan only · Do not enable Pay-as-you-go'
+  },
+  {
+    id: 'cohere',
+    name: 'Cohere (Trial)',
+    baseUrl: 'https://api.cohere.com/compatibility/v1',
+    defaultModel: 'command-a-plus-05-2026',
+    docsUrl: 'https://dashboard.cohere.com/api-keys',
+    placeholder: '...',
+    freeNote: 'Free Trial key (~1,000 req/month) · No card needed'
+  },
+  {
+    id: 'llm7',
+    name: 'LLM7 (free models)',
+    baseUrl: 'https://api.llm7.io/v1',
+    defaultModel: 'gemma4:31b',
+    docsUrl: 'https://dash.llm7.io/',
+    placeholder: '...',
+    freeNote: 'Free token boosts limits on turbo models · Skip billing'
   }
 ];
 
@@ -127,7 +149,10 @@ const DEFAULT_SETTINGS = {
   gatewayKey: '',
   selectedModel: 'auto',
   systemPrompt: 'You are Memo Ai, a calm, sharp, and concise personal assistant. Give clear, practical answers.',
-  directKeys: {}
+  directKeys: {},
+  directOrder: DIRECT_PROVIDERS.map((p) => p.id),
+  directModels: {},
+  fallbackToInstant: true
 };
 
 // State
@@ -135,8 +160,51 @@ let chats = loadJson(STORAGE_KEYS.chats, []);
 let memos = loadJson(STORAGE_KEYS.memos, []);
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
+if (!settings.directModels || typeof settings.directModels !== 'object') settings.directModels = {};
+if (typeof settings.fallbackToInstant !== 'boolean') settings.fallbackToInstant = true;
+// Normalize provider priority order to include any newly added providers
+{
+  const validIds = new Set(DIRECT_PROVIDERS.map((p) => p.id));
+  const savedOrder = Array.isArray(settings.directOrder) ? settings.directOrder.filter((id) => validIds.has(id)) : [];
+  for (const p of DIRECT_PROVIDERS) {
+    if (!savedOrder.includes(p.id)) savedOrder.push(p.id);
+  }
+  settings.directOrder = savedOrder;
+}
+
+function parseKeyList(raw) {
+  if (Array.isArray(raw)) {
+    return raw.map((k) => String(k || '').trim()).filter(Boolean);
+  }
+  const str = String(raw || '').trim();
+  if (!str) return [];
+  // Support newline or comma pasting of multiple backup keys in one go
+  return str.split(/[\n,;]+/).map((k) => k.trim()).filter(Boolean);
+}
+
+function getProviderKeys(providerId) {
+  const seen = new Set();
+  return parseKeyList(settings.directKeys[providerId]).filter((k) => {
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+function getOrderedDirectProviders() {
+  const byId = new Map(DIRECT_PROVIDERS.map((p) => [p.id, p]));
+  return settings.directOrder.map((id) => byId.get(id)).filter(Boolean);
+}
+
+function getProviderModel(p) {
+  const override = String(settings.directModels[p.id] || '').trim();
+  if (!override) return p.defaultModel;
+  if (p.id === 'openrouter' && !override.endsWith(':free')) return p.defaultModel;
+  return override;
+}
+
 // Upgrade unconfigured installs to zero-setup Free Instant automatically
-const _hasSavedDirect = Object.values(settings.directKeys).some((k) => String(k || '').trim().length > 0);
+const _hasSavedDirect = DIRECT_PROVIDERS.some((p) => getProviderKeys(p.id).length > 0);
 const _hasSavedGateway = Boolean((settings.gatewayKey || '').trim());
 if (settings.mode === 'direct' && !_hasSavedDirect) settings.mode = 'instant';
 if (settings.mode === 'freellmapi' && !_hasSavedGateway) settings.mode = 'instant';
@@ -550,9 +618,36 @@ function persistDraftInputs() {
     settings.gatewayUrl = normalizeBaseUrl(gatewayUrlInput.value);
     settings.gatewayKey = gatewayKeyInput.value.trim();
   } else if (settings.mode === 'direct') {
-    directProvidersList.querySelectorAll('[data-direct-key]').forEach((input) => {
-      settings.directKeys[input.dataset.directKey] = input.value.trim();
+    const nextKeys = { ...settings.directKeys };
+    DIRECT_PROVIDERS.forEach((p) => {
+      const inputs = directProvidersList.querySelectorAll(`[data-direct-key="${CSS.escape(p.id)}"]`);
+      if (!inputs.length) return;
+      const seen = new Set();
+      const collected = [];
+      inputs.forEach((inp) => {
+        parseKeyList(inp.value).forEach((k) => {
+          if (!seen.has(k)) {
+            seen.add(k);
+            collected.push(k);
+          }
+        });
+      });
+      nextKeys[p.id] = collected.length <= 1 ? (collected[0] || '') : collected;
     });
+    settings.directKeys = nextKeys;
+    directProvidersList.querySelectorAll('[data-direct-model]').forEach((inp) => {
+      const pid = inp.dataset.directModel;
+      const val = inp.value.trim();
+      if (pid === 'openrouter' && val && !val.endsWith(':free')) {
+        showToast('OpenRouter models must end with :free to stay $0.');
+        settings.directModels[pid] = '';
+        inp.value = '';
+      } else {
+        settings.directModels[pid] = val;
+      }
+    });
+    const fallbackToggle = el('fallbackToInstantToggle');
+    if (fallbackToggle) settings.fallbackToInstant = Boolean(fallbackToggle.checked);
   }
   settings.systemPrompt = systemPromptInput.value.trim();
   saveJson(STORAGE_KEYS.settings, settings);
@@ -607,9 +702,91 @@ function switchView(view) {
   }
 }
 
-// Connection configuration checks
+// Mini FreeLLMAPI Router state (persisted per device)
+function getTodayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function loadPoolStats() {
+  const saved = loadJson(STORAGE_KEYS.poolStats, null);
+  const today = getTodayKey();
+  if (!saved || saved.date !== today || typeof saved.byProvider !== 'object') {
+    return { date: today, ok: 0, err: 0, byProvider: {} };
+  }
+  return saved;
+}
+
+let poolStats = loadPoolStats();
+let poolHealth = loadJson(STORAGE_KEYS.poolHealth, {});
+if (!poolHealth || typeof poolHealth !== 'object') poolHealth = {};
+const providerCooldowns = new Map(Object.entries(loadJson(STORAGE_KEYS.poolCooldowns, {}) || {}).filter(([, ts]) => Number(ts) > Date.now()));
+
+function saveCooldowns() {
+  const now = Date.now();
+  const obj = {};
+  for (const [k, ts] of providerCooldowns.entries()) {
+    if (Number(ts) > now) obj[k] = ts;
+    else providerCooldowns.delete(k);
+  }
+  saveJson(STORAGE_KEYS.poolCooldowns, obj);
+}
+
+function setSlotCooldown(slotKey, ms, reason = '') {
+  providerCooldowns.set(slotKey, Date.now() + ms);
+  saveCooldowns();
+  if (reason) {
+    const pid = slotKey.split('#')[0];
+    poolHealth[pid] = { ok: false, reason, at: Date.now() };
+    saveJson(STORAGE_KEYS.poolHealth, poolHealth);
+  }
+}
+
+function clearAllCooldowns() {
+  providerCooldowns.clear();
+  saveJson(STORAGE_KEYS.poolCooldowns, {});
+}
+
+function recordPoolUsage(providerId, ok, reason = '') {
+  const today = getTodayKey();
+  if (poolStats.date !== today) {
+    poolStats = { date: today, ok: 0, err: 0, byProvider: {} };
+  }
+  if (!poolStats.byProvider[providerId]) {
+    poolStats.byProvider[providerId] = { ok: 0, err: 0 };
+  }
+  if (ok) {
+    poolStats.ok += 1;
+    poolStats.byProvider[providerId].ok += 1;
+    poolHealth[providerId] = { ok: true, reason: '', at: Date.now() };
+  } else {
+    poolStats.err += 1;
+    poolStats.byProvider[providerId].err += 1;
+    if (reason) poolHealth[providerId] = { ok: false, reason, at: Date.now() };
+  }
+  saveJson(STORAGE_KEYS.poolStats, poolStats);
+  saveJson(STORAGE_KEYS.poolHealth, poolHealth);
+}
+
+function getProviderCooldownLeftSec(providerId) {
+  const keys = getProviderKeys(providerId);
+  if (!keys.length) return 0;
+  const now = Date.now();
+  let minLeft = Infinity;
+  keys.forEach((_, idx) => {
+    const until = Number(providerCooldowns.get(`${providerId}#${idx}`) || 0);
+    if (until <= now) minLeft = 0;
+    else minLeft = Math.min(minLeft, Math.ceil((until - now) / 1000));
+  });
+  return minLeft === Infinity ? 0 : minLeft;
+}
+
 function getConfiguredDirectProviders() {
-  return DIRECT_PROVIDERS.filter((p) => (settings.directKeys[p.id] || '').trim().length > 0);
+  return getOrderedDirectProviders().filter((p) => getProviderKeys(p.id).length > 0);
+}
+
+function getTotalPooledKeys() {
+  return getConfiguredDirectProviders().reduce((sum, p) => sum + getProviderKeys(p.id).length, 0);
 }
 
 function hasAnyConnectionConfig() {
@@ -627,6 +804,7 @@ function updateConnectionUi() {
     (configured && (settings.mode === 'direct' || Boolean(settings.gatewayKey) || connectionState === 'connected'));
 
   statusDot.classList.remove('connected', 'error');
+  const totalKeys = getTotalPooledKeys();
   if (connectionState === 'error') {
     statusDot.classList.add('error');
     statusText.textContent = 'Connection error';
@@ -638,10 +816,10 @@ function updateConnectionUi() {
     statusText.textContent =
       settings.mode === 'freellmapi'
         ? 'FreeLLMAPI ready'
-        : `${getConfiguredDirectProviders().length} free key(s) ready`;
-  } else if (settings.mode === 'direct' && getConfiguredDirectProviders().length > 0) {
+        : `Pool ready (${totalKeys} ${totalKeys === 1 ? 'key' : 'keys'})`;
+  } else if (settings.mode === 'direct' && totalKeys > 0) {
     statusDot.classList.add('connected');
-    statusText.textContent = `${getConfiguredDirectProviders().length} free key(s) saved`;
+    statusText.textContent = `Key Pool (${totalKeys} ${totalKeys === 1 ? 'key' : 'keys'})`;
   } else if (settings.mode === 'freellmapi' && settings.gatewayKey) {
     statusText.textContent = 'FreeLLMAPI configured';
   } else {
@@ -666,9 +844,17 @@ function renderModelSelect() {
       options.push({ value: id, label: id.length > 26 ? `${id.slice(0, 24)}…` : id });
     }
   } else {
-    options.push({ value: 'auto', label: 'Auto failover' });
+    options.push({ value: 'auto', label: 'Pool Auto' });
     for (const p of getConfiguredDirectProviders()) {
-      options.push({ value: `${p.id}::${p.defaultModel}`, label: `${p.name}` });
+      const count = getProviderKeys(p.id).length;
+      const model = getProviderModel(p);
+      options.push({
+        value: `${p.id}::${model}`,
+        label: count > 1 ? `${p.name} (${count} keys)` : p.name
+      });
+    }
+    if (settings.fallbackToInstant !== false) {
+      options.push({ value: 'instant::kilo-auto', label: 'Free Instant (backup)' });
     }
   }
 
@@ -783,42 +969,69 @@ async function testConnection({ silent = false } = {}) {
         throw new Error('Add at least one free provider key below.');
       }
 
+      const keyChecks = [];
+      providers.forEach((p) => {
+        getProviderKeys(p.id).forEach((apiKey, idx) => {
+          keyChecks.push({ p, apiKey, idx });
+        });
+      });
+
       const results = await Promise.all(
-        providers.map(async (p) => {
+        keyChecks.map(async ({ p, apiKey, idx }) => {
           const { signal, cleanup } = createTimeoutSignal(10000);
           try {
             const res = await fetch(`${p.baseUrl}/models`, {
-              headers: { Authorization: `Bearer ${settings.directKeys[p.id].trim()}` },
+              headers: { Authorization: `Bearer ${apiKey}` },
               signal
             });
             if (!res.ok) {
-              return { name: p.name, ok: false, reason: res.status === 401 || res.status === 403 ? 'invalid key' : `HTTP ${res.status}` };
+              const reason = res.status === 401 || res.status === 403 ? 'invalid key' : `HTTP ${res.status}`;
+              if (res.status === 401 || res.status === 403) {
+                setSlotCooldown(`${p.id}#${idx}`, 600000, reason);
+              }
+              return { pid: p.id, name: keyChecks.filter((c) => c.p.id === p.id).length > 1 ? `${p.name} #${idx + 1}` : p.name, ok: false, reason };
             }
-            return { name: p.name, ok: true };
+            providerCooldowns.delete(`${p.id}#${idx}`);
+            return { pid: p.id, name: keyChecks.filter((c) => c.p.id === p.id).length > 1 ? `${p.name} #${idx + 1}` : p.name, ok: true };
           } catch (err) {
-            return { name: p.name, ok: false, reason: err?.message || 'network/CORS error' };
+            return { pid: p.id, name: keyChecks.filter((c) => c.p.id === p.id).length > 1 ? `${p.name} #${idx + 1}` : p.name, ok: false, reason: err?.message || 'network/CORS error' };
           } finally {
             cleanup();
           }
         })
       );
+      saveCooldowns();
+
+      // Update per-provider health summary
+      providers.forEach((p) => {
+        const pRes = results.filter((r) => r.pid === p.id);
+        const anyOk = pRes.some((r) => r.ok);
+        poolHealth[p.id] = {
+          ok: anyOk,
+          reason: anyOk ? '' : (pRes[0]?.reason || 'error'),
+          at: Date.now()
+        };
+      });
+      saveJson(STORAGE_KEYS.poolHealth, poolHealth);
 
       const passing = results.filter((r) => r.ok);
       const failing = results.filter((r) => !r.ok);
       renderModelSelect();
 
       if (passing.length === 0) {
+        if (activeView === 'settings') renderSettingsForm();
         throw new Error(failing.map((f) => `${f.name}: ${f.reason}`).join(' · '));
       }
 
       connectionState = 'connected';
       updateConnectionUi();
+      if (activeView === 'settings') renderSettingsForm();
       if (!silent) {
         testFeedback.className = failing.length ? 'test-feedback' : 'test-feedback ok';
         testFeedback.textContent = failing.length
-          ? `${passing.length} ready (${passing.map((r) => r.name).join(', ')}) · Issues: ${failing.map((f) => `${f.name} (${f.reason})`).join(', ')}`
-          : `Verified ${passing.length} provider(s): ${passing.map((r) => r.name).join(', ')}.`;
-        showToast(failing.length ? 'Some keys need attention' : 'Free keys verified');
+          ? `${passing.length}/${results.length} keys ready (${passing.map((r) => r.name).join(', ')}) · Issues: ${failing.map((f) => `${f.name} (${f.reason})`).join(', ')}`
+          : `All ${passing.length} key(s) verified & ready!`;
+        showToast(failing.length ? 'Some keys need attention' : 'Key Pool verified');
       }
       return true;
     }
@@ -833,39 +1046,41 @@ async function testConnection({ silent = false } = {}) {
   }
 }
 
-// Build candidate targets for a completion request (supports automatic failover!)
-const providerCooldowns = new Map();
+// Build candidate targets for a completion request (supports multi-key rotation & automatic failover)
+function buildInstantTargets(chosen = 'auto', isBackup = false) {
+  const now = Date.now();
+  let ordered = [...INSTANT_PROVIDERS];
+  if (chosen !== 'auto' && chosen.startsWith('instant::')) {
+    const pid = chosen.slice('instant::'.length);
+    const primary = ordered.find((p) => p.id === pid);
+    if (primary) ordered = [primary, ...ordered.filter((p) => p.id !== pid)];
+  } else {
+    const lastGood = localStorage.getItem(STORAGE_KEYS.lastGoodProvider);
+    if (lastGood) {
+      const hit = ordered.find((p) => p.id === lastGood);
+      if (hit) ordered = [hit, ...ordered.filter((p) => p.id !== lastGood)];
+    }
+    ordered.sort((a, b) => {
+      const aCool = (providerCooldowns.get(a.id) || 0) > now ? 1 : 0;
+      const bCool = (providerCooldowns.get(b.id) || 0) > now ? 1 : 0;
+      return aCool - bCool;
+    });
+  }
+  return ordered.map((p) => ({
+    id: p.id,
+    cooldownKey: p.id,
+    label: isBackup ? `${p.name} (backup)` : p.name,
+    url: `${p.baseUrl}/chat/completions`,
+    model: p.defaultModel,
+    isBackup,
+    headers: { 'Content-Type': 'application/json' }
+  }));
+}
 
 function getCompletionTargets() {
+  const chosen = settings.selectedModel || 'auto';
   if (settings.mode === 'instant') {
-    const chosen = settings.selectedModel || 'auto';
-    const now = Date.now();
-    let ordered = [...INSTANT_PROVIDERS];
-    if (chosen !== 'auto' && chosen.startsWith('instant::')) {
-      const pid = chosen.slice('instant::'.length);
-      const primary = ordered.find((p) => p.id === pid);
-      if (primary) ordered = [primary, ...ordered.filter((p) => p.id !== pid)];
-    } else {
-      // Remember the fastest working provider from the previous turn
-      const lastGood = localStorage.getItem(STORAGE_KEYS.lastGoodProvider);
-      if (lastGood) {
-        const hit = ordered.find((p) => p.id === lastGood);
-        if (hit) ordered = [hit, ...ordered.filter((p) => p.id !== lastGood)];
-      }
-      // Push rate-limited (429) providers to the back until cooldown expires
-      ordered.sort((a, b) => {
-        const aCool = (providerCooldowns.get(a.id) || 0) > now ? 1 : 0;
-        const bCool = (providerCooldowns.get(b.id) || 0) > now ? 1 : 0;
-        return aCool - bCool;
-      });
-    }
-    return ordered.map((p) => ({
-      id: p.id,
-      label: p.name,
-      url: `${p.baseUrl}/chat/completions`,
-      model: p.defaultModel,
-      headers: { 'Content-Type': 'application/json' }
-    }));
+    return buildInstantTargets(chosen, false);
   }
 
   if (settings.mode === 'freellmapi') {
@@ -880,44 +1095,68 @@ function getCompletionTargets() {
     return [
       {
         id: 'freellmapi',
+        cooldownKey: 'freellmapi',
         label: 'FreeLLMAPI',
         url: `${base}/chat/completions`,
-        model: settings.selectedModel || 'auto',
+        model: chosen || 'auto',
         headers
       }
     ];
   }
 
+  // Mini FreeLLMAPI (Key Pool mode): rotate keys per provider + priority chain + cooldown sorting + optional Free Instant backup
+  if (chosen.startsWith('instant::')) {
+    return buildInstantTargets(chosen, false);
+  }
+
   const configured = getConfiguredDirectProviders();
   if (!configured.length) {
-    throw new Error('Open Setup and add at least one free API key (Groq, Gemini, OpenRouter, etc.) or switch to Free Instant.');
+    if (settings.fallbackToInstant !== false) {
+      return buildInstantTargets('auto', true);
+    }
+    throw new Error('Open Setup and add at least one free API key in Key Pool, or switch to Free Instant.');
   }
 
-  const chosen = settings.selectedModel || 'auto';
-  let ordered = configured;
+  let ordered = [...configured];
   if (chosen !== 'auto' && chosen.includes('::')) {
     const [pid] = chosen.split('::');
-    const primary = configured.find((p) => p.id === pid);
-    if (primary) {
-      ordered = [primary, ...configured.filter((p) => p.id !== pid)];
-    }
+    const primary = ordered.find((p) => p.id === pid);
+    if (primary) ordered = [primary, ...ordered.filter((p) => p.id !== pid)];
   }
 
-  return ordered.map((p) => {
-    if (p.id === 'openrouter' && !p.defaultModel.endsWith(':free')) {
+  const now = Date.now();
+  const poolTargets = [];
+  for (const p of ordered) {
+    const model = getProviderModel(p);
+    if (p.id === 'openrouter' && !model.endsWith(':free')) {
       throw new Error('Blocked non-free OpenRouter model to keep Memo Ai strictly free.');
     }
-    return {
-      id: p.id,
-      label: p.name,
-      url: `${p.baseUrl}/chat/completions`,
-      model: p.defaultModel,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${settings.directKeys[p.id].trim()}`
-      }
-    };
-  });
+    const keys = getProviderKeys(p.id);
+    keys.forEach((apiKey, idx) => {
+      const slotKey = `${p.id}#${idx}`;
+      poolTargets.push({
+        id: p.id,
+        cooldownKey: slotKey,
+        label: keys.length > 1 ? `${p.name} #${idx + 1}` : p.name,
+        url: `${p.baseUrl}/chat/completions`,
+        model,
+        isPool: true,
+        cooling: (providerCooldowns.get(slotKey) || 0) > now ? 1 : 0,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`
+        }
+      });
+    });
+  }
+
+  // Stable sort: healthy keys first (preserving your exact priority order), cooled-down keys pushed behind
+  poolTargets.sort((a, b) => a.cooling - b.cooling);
+
+  if (settings.fallbackToInstant !== false) {
+    return [...poolTargets, ...buildInstantTargets('auto', true)];
+  }
+  return poolTargets;
 }
 
 // Call AI with streaming SSE + automatic fast failover
@@ -949,6 +1188,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
 
     let reader = null;
     let streamDone = false;
+    let failureRecorded = false;
     try {
       armTimeout(STREAM_TTFB_TIMEOUT_MS, `Request timed out after ${STREAM_TTFB_TIMEOUT_MS / 1000}s`);
       const res = await fetch(target.url, {
@@ -964,9 +1204,28 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
 
       if (!res.ok) {
         clearAttemptTimeout();
-        if (res.status === 429 && target.id) {
-          // Cool down rate-limited free gateway for 3 minutes so next replies stay instant
-          providerCooldowns.set(target.id, Date.now() + 180000);
+        const coolKey = target.cooldownKey || target.id;
+        let coolMs = 0;
+        let shortReason = `HTTP ${res.status}`;
+        if (res.status === 429) {
+          const retryHeader = Number(res.headers.get('retry-after') || '');
+          coolMs = Number.isFinite(retryHeader) && retryHeader > 0
+            ? Math.min(Math.max(retryHeader * 1000, 30000), 900000)
+            : 180000;
+          shortReason = 'Rate limit (429)';
+        } else if (res.status === 401 || res.status === 403) {
+          coolMs = 600000;
+          shortReason = 'Invalid key';
+        } else if (res.status >= 500) {
+          coolMs = 45000;
+          shortReason = `Server ${res.status}`;
+        }
+        if (coolKey && coolMs > 0) {
+          setSlotCooldown(coolKey, coolMs, target.isPool ? shortReason : '');
+        }
+        if (target.isPool) {
+          recordPoolUsage(target.id, false, shortReason);
+          failureRecorded = true;
         }
         let msg = `HTTP ${res.status}`;
         try {
@@ -978,7 +1237,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
         throw new Error(`${target.label}: ${msg}`);
       }
 
-      if (target.id && settings.mode === 'instant') {
+      if (target.id && settings.mode === 'instant' && !target.isBackup) {
         localStorage.setItem(STORAGE_KEYS.lastGoodProvider, target.id);
       }
 
@@ -995,6 +1254,12 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
         const servedModel = data?.model ? `${target.label} · ${data.model}` : routedVia || target.label;
         onMeta(servedModel);
         if (!content) throw new Error(`${target.label}: empty reply returned.`);
+        const coolKey = target.cooldownKey || target.id;
+        if (coolKey && providerCooldowns.has(coolKey)) {
+          providerCooldowns.delete(coolKey);
+          saveCooldowns();
+        }
+        if (target.isPool) recordPoolUsage(target.id, true);
         onToken(content);
         streamDone = true;
         return;
@@ -1066,9 +1331,20 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
         throw new Error(`${target.label}: stream ended without returning text.`);
       }
 
+      const coolKey = target.cooldownKey || target.id;
+      if (coolKey && providerCooldowns.has(coolKey)) {
+        providerCooldowns.delete(coolKey);
+        saveCooldowns();
+      }
+      if (target.isPool) recordPoolUsage(target.id, true);
       return;
     } catch (err) {
       if (signal?.aborted) throw err;
+      const coolKey = target.cooldownKey || target.id;
+      if (target.isPool && coolKey && !failureRecorded) {
+        setSlotCooldown(coolKey, 45000, 'Timeout/network');
+        recordPoolUsage(target.id, false, 'Timeout/network');
+      }
       errors.push(err?.message || String(err));
     } finally {
       clearAttemptTimeout();
@@ -2027,28 +2303,116 @@ function renderSettingsForm() {
   gatewayKeyInput.value = settings.gatewayKey || '';
   systemPromptInput.value = settings.systemPrompt || '';
 
-  directProvidersList.innerHTML = DIRECT_PROVIDERS.map((p) => {
-    const inputId = `directKey_${escapeHtml(p.id)}`;
-    return `
-      <div class="direct-provider-row">
-        <div class="direct-provider-head">
-          <label class="direct-provider-title" for="${inputId}">${escapeHtml(p.name)}</label>
-          <a class="direct-provider-link" href="${escapeHtml(p.docsUrl)}" target="_blank" rel="noopener noreferrer">Get free key</a>
-        </div>
-        <div class="password-wrap">
+  const orderedProviders = getOrderedDirectProviders();
+  const totalKeys = getTotalPooledKeys();
+  const todayStats = poolStats.date === getTodayKey() ? poolStats : { ok: 0, err: 0, byProvider: {} };
+  const readyCount = orderedProviders.filter((p) => {
+    const keys = getProviderKeys(p.id);
+    if (!keys.length) return false;
+    return getProviderCooldownLeftSec(p.id) === 0 && poolHealth[p.id]?.ok !== false;
+  }).length;
+  const activeCooldownCount = [...providerCooldowns.values()].filter((ts) => Number(ts) > Date.now()).length;
+
+  const summaryHtml = `
+    <div class="pool-summary">
+      <div class="pool-summary-main">
+        <span class="pool-summary-dot ${totalKeys > 0 ? 'ready' : ''}"></span>
+        <span class="pool-summary-text">${totalKeys} ${totalKeys === 1 ? 'key' : 'keys'} pooled · ${readyCount} ready · ${todayStats.ok || 0} replies today</span>
+      </div>
+      ${activeCooldownCount > 0 ? `<button class="pool-reset-btn" type="button" data-pool-reset>Reset cooldowns</button>` : ''}
+    </div>
+    <label class="pool-toggle-row" for="fallbackToInstantToggle">
+      <input id="fallbackToInstantToggle" type="checkbox" ${settings.fallbackToInstant !== false ? 'checked' : ''}>
+      <span>Auto-fallback to <strong>Free Instant</strong> if all keys hit limits</span>
+    </label>`;
+
+  const rowsHtml = orderedProviders.map((p, idx) => {
+    const keys = getProviderKeys(p.id);
+    const displayKeys = keys.length ? keys : [''];
+    const coolSec = getProviderCooldownLeftSec(p.id);
+    const health = poolHealth[p.id];
+    const pStat = todayStats.byProvider?.[p.id]?.ok || 0;
+    const savedModel = String(settings.directModels[p.id] || '').trim();
+
+    let statusClass = 'idle';
+    let statusLabel = 'No key';
+    if (keys.length > 0) {
+      if (health && health.ok === false && /invalid/i.test(health.reason || '')) {
+        statusClass = 'error';
+        statusLabel = 'Invalid key';
+      } else if (coolSec > 0) {
+        statusClass = 'cooling';
+        statusLabel = `Cooldown ${coolSec >= 60 ? `${Math.ceil(coolSec / 60)}m` : `${coolSec}s`}`;
+      } else if (health && health.ok === true) {
+        statusClass = 'ready';
+        statusLabel = pStat > 0 ? `Ready · ${pStat} today` : 'Ready';
+      } else if (health && health.ok === false) {
+        statusClass = 'error';
+        statusLabel = health.reason || 'Issue';
+      } else {
+        statusClass = 'saved';
+        statusLabel = pStat > 0 ? `${pStat} today` : 'Saved';
+      }
+    }
+
+    const keyInputsHtml = displayKeys.map((val, kIdx) => {
+      const inputId = `directKey_${escapeHtml(p.id)}_${kIdx}`;
+      return `
+        <div class="password-wrap pool-key-row">
           <input
             id="${inputId}"
             type="password"
             data-direct-key="${escapeHtml(p.id)}"
-            value="${escapeHtml(settings.directKeys[p.id] || '')}"
-            placeholder="${escapeHtml(p.placeholder)}"
+            data-key-index="${kIdx}"
+            value="${escapeHtml(val)}"
+            placeholder="${kIdx === 0 ? escapeHtml(p.placeholder) : 'Backup key'}"
             autocomplete="off"
           >
           <button class="text-btn toggle-secret" type="button" data-target="${inputId}">Show</button>
+          ${displayKeys.length > 1 ? `<button class="pool-remove-key" type="button" data-remove-key="${escapeHtml(p.id)}" data-remove-idx="${kIdx}" aria-label="Remove backup key">×</button>` : ''}
+        </div>`;
+    }).join('');
+
+    return `
+      <div class="direct-provider-row pool-card" data-provider-card="${escapeHtml(p.id)}">
+        <div class="direct-provider-head">
+          <div class="pool-title-wrap">
+            <span class="pool-order-num">${idx + 1}</span>
+            <label class="direct-provider-title" for="directKey_${escapeHtml(p.id)}_0">${escapeHtml(p.name)}</label>
+            <span class="pool-status-badge ${statusClass}">${escapeHtml(statusLabel)}</span>
+          </div>
+          <div class="pool-head-actions">
+            <button class="pool-move-btn" type="button" data-move-provider="${escapeHtml(p.id)}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''} aria-label="Move ${escapeHtml(p.name)} up">↑</button>
+            <button class="pool-move-btn" type="button" data-move-provider="${escapeHtml(p.id)}" data-move-dir="1" ${idx === orderedProviders.length - 1 ? 'disabled' : ''} aria-label="Move ${escapeHtml(p.name)} down">↓</button>
+          </div>
         </div>
-        ${p.freeNote ? `<span class="field-hint">${escapeHtml(p.freeNote)}</span>` : ''}
+        ${keyInputsHtml}
+        <div class="pool-card-foot">
+          <span class="field-hint">${escapeHtml(p.freeNote || '')}</span>
+          <div class="pool-foot-links">
+            <button class="pool-link-btn" type="button" data-add-key="${escapeHtml(p.id)}">+ Backup key</button>
+            <a class="direct-provider-link" href="${escapeHtml(p.docsUrl)}" target="_blank" rel="noopener noreferrer">Get free key</a>
+          </div>
+        </div>
+        <details class="pool-advanced"${savedModel ? ' open' : ''}>
+          <summary>Advanced · model: ${escapeHtml(savedModel || p.defaultModel)}</summary>
+          <div class="pool-model-field">
+            <input
+              type="text"
+              data-direct-model="${escapeHtml(p.id)}"
+              value="${escapeHtml(savedModel)}"
+              placeholder="${escapeHtml(p.defaultModel)}"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+            >
+            ${p.id === 'openrouter' ? `<span class="field-hint">Must end with <code>:free</code> ($0 lock).</span>` : `<span class="field-hint">Leave blank for default (${escapeHtml(p.defaultModel)}).</span>`}
+          </div>
+        </details>
       </div>`;
   }).join('');
+
+  directProvidersList.innerHTML = summaryHtml + rowsHtml;
 
   renderWebSearchUi();
 }
@@ -2380,13 +2744,90 @@ function bindEvents() {
   modeDirectBtn.addEventListener('click', () => switchConnectionMode('direct'));
 
   viewSettings.addEventListener('click', (e) => {
-    const btn = e.target.closest('.toggle-secret');
-    if (!btn) return;
-    const target = el(btn.dataset.target);
-    if (!target) return;
-    const reveal = target.type === 'password';
-    target.type = reveal ? 'text' : 'password';
-    btn.textContent = reveal ? 'Hide' : 'Show';
+    const toggleBtn = e.target.closest('.toggle-secret');
+    if (toggleBtn) {
+      const target = el(toggleBtn.dataset.target);
+      if (!target) return;
+      const reveal = target.type === 'password';
+      target.type = reveal ? 'text' : 'password';
+      toggleBtn.textContent = reveal ? 'Hide' : 'Show';
+      return;
+    }
+
+    const resetBtn = e.target.closest('[data-pool-reset]');
+    if (resetBtn) {
+      persistDraftInputs();
+      clearAllCooldowns();
+      renderSettingsForm();
+      showToast('Cooldowns cleared');
+      return;
+    }
+
+    const moveBtn = e.target.closest('[data-move-provider]');
+    if (moveBtn) {
+      persistDraftInputs();
+      const pid = moveBtn.dataset.moveProvider;
+      const dir = Number(moveBtn.dataset.moveDir);
+      const idx = settings.directOrder.indexOf(pid);
+      const nextIdx = idx + dir;
+      if (idx >= 0 && nextIdx >= 0 && nextIdx < settings.directOrder.length) {
+        const copy = [...settings.directOrder];
+        [copy[idx], copy[nextIdx]] = [copy[nextIdx], copy[idx]];
+        settings.directOrder = copy;
+        saveJson(STORAGE_KEYS.settings, settings);
+        renderSettingsForm();
+        renderModelSelect();
+      }
+      return;
+    }
+
+    const addBtn = e.target.closest('[data-add-key]');
+    if (addBtn) {
+      const pid = addBtn.dataset.addKey;
+      const card = addBtn.closest('[data-provider-card]');
+      if (!card) return;
+      const rows = card.querySelectorAll('.pool-key-row');
+      const kIdx = rows.length;
+      if (kIdx >= 8) {
+        showToast('Up to 8 keys per provider.');
+        return;
+      }
+      const inputId = `directKey_${pid}_${kIdx}`;
+      const row = document.createElement('div');
+      row.className = 'password-wrap pool-key-row';
+      row.innerHTML = `
+        <input id="${escapeHtml(inputId)}" type="password" data-direct-key="${escapeHtml(pid)}" data-key-index="${kIdx}" value="" placeholder="Backup key" autocomplete="off">
+        <button class="text-btn toggle-secret" type="button" data-target="${escapeHtml(inputId)}">Show</button>
+        <button class="pool-remove-key" type="button" data-remove-key="${escapeHtml(pid)}" data-remove-idx="${kIdx}" aria-label="Remove backup key">×</button>
+      `;
+      rows[rows.length - 1].after(row);
+      row.querySelector('input')?.focus();
+      return;
+    }
+
+    const removeBtn = e.target.closest('[data-remove-key]');
+    if (removeBtn) {
+      const pid = removeBtn.dataset.removeKey;
+      const card = removeBtn.closest('[data-provider-card]');
+      const row = removeBtn.closest('.pool-key-row');
+      if (card && row && card.querySelectorAll('.pool-key-row').length > 1) {
+        row.remove();
+        persistDraftInputs();
+        renderSettingsForm();
+        renderModelSelect();
+        updateConnectionUi();
+      }
+      return;
+    }
+  });
+
+  viewSettings.addEventListener('change', (e) => {
+    if (e.target.id === 'fallbackToInstantToggle') {
+      settings.fallbackToInstant = Boolean(e.target.checked);
+      saveJson(STORAGE_KEYS.settings, settings);
+      renderModelSelect();
+      showToast(settings.fallbackToInstant ? 'Free Instant backup enabled' : 'Free Instant backup disabled');
+    }
   });
 
   window.addEventListener('pagehide', () => {
