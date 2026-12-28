@@ -1,0 +1,19 @@
+name = "memo-ai-backend"
+main = "src/index.js"
+compatibility_date = "2026-12-28"
+workers_dev = true
+
+# Free plan friendly. Cron is UTC: every 15 min checks due reminders;
+# 03:00 UTC = 08:30 Asia/Kolkata daily briefing refresh.
+[triggers]
+crons = ["*/15 * * * *", "0 3 * * *"]
+
+[vars]
+ALLOWED_ORIGIN = "https://cyrooi.github.io"
+TIMEZONE = "Asia/Kolkata"
+
+# Create first: npx wrangler kv namespace create MEMO_KV
+# Then replace the placeholder below with the id Wrangler prints. It is not a secret.
+[[kv_namespaces]]
+binding = "MEMO_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
