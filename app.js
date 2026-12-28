@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=16';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=17';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -8,10 +8,16 @@ import {
   fetchWebPages,
   fetchLiveWeatherIfRelevant,
   fetchLiveCurrencyIfRelevant,
-  formatSourcesForPrompt
-} from './web-tools.js?v=16';
+  formatSourcesForPrompt,
+  isImageGenerationRequest,
+  extractImagePrompt,
+  fetchGeneratedImage,
+  isStaleRefusal,
+  isRetryMessage,
+  findLastImagePrompt
+} from './web-tools.js?v=17';
 
-const APP_VERSION = 'v16';
+const APP_VERSION = 'v17';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -90,6 +96,12 @@ const INSTANT_PROVIDERS = [
     name: 'Nemotron Lightning (Free)',
     baseUrl: 'https://api.kilo.ai/api/gateway/v1',
     defaultModel: 'nvidia/nemotron-3.5-lightning:free'
+  },
+  {
+    id: 'pollinations',
+    name: 'Pollinations Free',
+    baseUrl: 'https://text.pollinations.ai/openai',
+    defaultModel: 'openai'
   },
   {
     id: 'ovh-qwen',
@@ -1120,8 +1132,94 @@ function deleteChat(chatId) {
   renderMessages();
 }
 
+const sessionImageUrls = new Map();
+
+function trimOldestImageDataUrls() {
+  let trimmed = false;
+  for (let ci = chats.length - 1; ci >= 0; ci--) {
+    const msgs = chats[ci]?.messages;
+    if (!Array.isArray(msgs)) continue;
+    for (let mi = 0; mi < msgs.length; mi++) {
+      const imgs = msgs[mi]?.images;
+      if (!Array.isArray(imgs)) continue;
+      for (const img of imgs) {
+        if (img && img.dataUrl) {
+          delete img.dataUrl;
+          trimmed = true;
+        }
+      }
+      if (trimmed) return true;
+    }
+  }
+  return false;
+}
+
 function persistChats() {
-  saveJson(STORAGE_KEYS.chats, chats);
+  try {
+    localStorage.setItem(STORAGE_KEYS.chats, JSON.stringify(chats));
+    return;
+  } catch {
+    // Try freeing space from oldest cached generated images while keeping chat text & reload buttons
+    while (trimOldestImageDataUrls()) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.chats, JSON.stringify(chats));
+        return;
+      } catch {
+        // continue trimming older cached images
+      }
+    }
+    showToast('Storage is full on this device. Export a backup to clear old chats.');
+  }
+}
+
+async function blobToCompactDataUrl(blob, maxDim = 512, quality = 0.78) {
+  try {
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = objectUrl;
+      });
+      const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || maxDim, img.naturalHeight || maxDim));
+      const w = Math.max(1, Math.round((img.naturalWidth || maxDim) * scale));
+      const h = Math.max(1, Math.round((img.naturalHeight || maxDim) * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      return canvas.toDataURL('image/jpeg', quality);
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return '';
+  }
+}
+
+function downloadGeneratedImage(src, prompt = 'memo-ai-image') {
+  if (!src) {
+    showToast('Image is not loaded yet — tap Reload first.');
+    return;
+  }
+  const slug = String(prompt || 'memo-ai-image')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'memo-ai-image';
+  const a = document.createElement('a');
+  a.href = src;
+  a.download = `${slug}.jpg`;
+  a.rel = 'noopener noreferrer';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast('Image saved');
 }
 
 function renderChatList() {
@@ -1213,6 +1311,94 @@ function createMessageNode(msg) {
     });
   }
   wrapper.appendChild(content);
+
+  if (Array.isArray(msg.images) && msg.images.length > 0) {
+    const imagesEl = document.createElement('div');
+    imagesEl.className = 'msg-images';
+    msg.images.forEach((imgMeta, idx) => {
+      if (!imgMeta) return;
+      const cacheKey = `${msg.id}:${idx}`;
+      const imgSrc = imgMeta.dataUrl || sessionImageUrls.get(cacheKey) || '';
+      const card = document.createElement('div');
+      card.className = 'gen-img-card';
+
+      if (imgSrc) {
+        const img = document.createElement('img');
+        img.className = 'gen-img';
+        img.src = imgSrc;
+        img.alt = imgMeta.prompt || 'Generated image';
+        img.loading = 'lazy';
+        card.appendChild(img);
+      } else {
+        const placeholder = document.createElement('div');
+        placeholder.className = 'gen-img-placeholder';
+        const pText = document.createElement('span');
+        pText.textContent = 'Image preview cleared from device storage';
+        const reloadBtn = document.createElement('button');
+        reloadBtn.type = 'button';
+        reloadBtn.className = 'gen-img-btn primary';
+        reloadBtn.textContent = 'Reload image';
+        reloadBtn.addEventListener('click', async () => {
+          reloadBtn.disabled = true;
+          reloadBtn.textContent = 'Loading…';
+          try {
+            const generated = await fetchGeneratedImage(imgMeta.prompt, { seed: imgMeta.seed });
+            const compact = await blobToCompactDataUrl(generated.blob);
+            if (compact) {
+              imgMeta.dataUrl = compact;
+              persistChats();
+            } else {
+              sessionImageUrls.set(cacheKey, URL.createObjectURL(generated.blob));
+            }
+            const nextNode = createMessageNode(msg);
+            wrapper.replaceWith(nextNode);
+          } catch (err) {
+            reloadBtn.disabled = false;
+            reloadBtn.textContent = 'Reload image';
+            showToast(err?.message || 'Could not reload image right now.');
+          }
+        });
+        placeholder.appendChild(pText);
+        placeholder.appendChild(reloadBtn);
+        card.appendChild(placeholder);
+      }
+
+      const foot = document.createElement('div');
+      foot.className = 'gen-img-foot';
+      const cap = document.createElement('span');
+      cap.className = 'gen-img-caption';
+      cap.textContent = imgMeta.prompt || 'Generated image';
+      cap.title = imgMeta.prompt || 'Generated image';
+      foot.appendChild(cap);
+
+      const actions = document.createElement('div');
+      actions.className = 'gen-img-actions';
+      if (imgSrc) {
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'gen-img-btn primary';
+        saveBtn.textContent = 'Save';
+        saveBtn.addEventListener('click', () => downloadGeneratedImage(imgSrc, imgMeta.prompt));
+        actions.appendChild(saveBtn);
+      }
+      const regenBtn = document.createElement('button');
+      regenBtn.type = 'button';
+      regenBtn.className = 'gen-img-btn';
+      regenBtn.textContent = 'New variation';
+      regenBtn.addEventListener('click', () => {
+        if (!activeAbortController && imgMeta.prompt) {
+          sendMessage(`Generate an image of ${imgMeta.prompt}`);
+        }
+      });
+      actions.appendChild(regenBtn);
+      foot.appendChild(actions);
+      card.appendChild(foot);
+      imagesEl.appendChild(card);
+    });
+    if (imagesEl.children.length > 0) {
+      wrapper.appendChild(imagesEl);
+    }
+  }
 
   if (!msg.pending && Array.isArray(msg.sources) && msg.sources.length > 0) {
     const sourcesEl = document.createElement('div');
@@ -1417,10 +1603,46 @@ async function sendMessage(text, { allowStop = false } = {}) {
   };
 
   try {
+    const prevUserTexts = chat.messages
+      .filter((m) => m.role === 'user' && m.id !== userMsg.id)
+      .map((m) => m.content);
+
+    // Direct zero-key image generation (including "try again" right after an image request)
+    const directImageReq = isImageGenerationRequest(clean);
+    const retryImagePrompt = !directImageReq && isRetryMessage(clean) ? findLastImagePrompt(prevUserTexts) : '';
+    if (directImageReq || retryImagePrompt) {
+      const imgPrompt = directImageReq ? extractImagePrompt(clean) : retryImagePrompt;
+      assistantMsg.provider = 'Generating image…';
+      if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
+
+      const generated = await fetchGeneratedImage(imgPrompt, { width: 512, height: 512, signal: controller.signal });
+      if (controller.signal.aborted) throw controller.signal.reason || new DOMException('Aborted', 'AbortError');
+
+      const compactDataUrl = await blobToCompactDataUrl(generated.blob);
+      const imageEntry = {
+        prompt: generated.prompt,
+        seed: generated.seed,
+        url: generated.url
+      };
+      if (compactDataUrl) {
+        imageEntry.dataUrl = compactDataUrl;
+      } else {
+        sessionImageUrls.set(`${assistantMsg.id}:0`, URL.createObjectURL(generated.blob));
+      }
+
+      assistantMsg.images = [imageEntry];
+      assistantMsg.provider = 'Pollinations Image · Free';
+      assistantMsg.content = `Here is your generated image for **${generated.prompt}**.`;
+      assistantMsg.pending = false;
+      connectionState = 'connected';
+      updateConnectionUi();
+      return;
+    }
+
     // Live Internet: read pasted URLs and/or run zero-key web search right from the user's connection
     const webMode = settings.webSearchMode || 'auto';
     const pastedUrls = webMode !== 'off' ? extractUrls(clean, 2) : [];
-    const wantSearch = shouldSearchWeb(clean, webMode);
+    const wantSearch = shouldSearchWeb(clean, webMode, prevUserTexts);
     let searchQuery = '';
     const webContextParts = [];
     const collectedSources = [];
@@ -1429,9 +1651,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.provider = pastedUrls.length && !wantSearch ? 'Reading link…' : 'Searching the web…';
       if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
 
-      const prevUsers = chat.messages.filter((m) => m.role === 'user' && m.id !== userMsg.id);
-      const prevUserText = prevUsers[prevUsers.length - 1]?.content || '';
-      searchQuery = wantSearch ? buildSearchQuery(clean, prevUserText) : '';
+      searchQuery = wantSearch ? buildSearchQuery(clean, prevUserTexts) : '';
+      const lookupText = searchQuery || clean;
 
       const tasks = [];
       if (pastedUrls.length) {
@@ -1447,7 +1668,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         );
       }
       tasks.push(
-        fetchLiveWeatherIfRelevant(clean, controller.signal)
+        fetchLiveWeatherIfRelevant(lookupText, controller.signal)
           .then((w) => {
             if (w) {
               collectedSources.unshift(w);
@@ -1457,7 +1678,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
           .catch(() => {})
       );
       tasks.push(
-        fetchLiveCurrencyIfRelevant(clean, controller.signal)
+        fetchLiveCurrencyIfRelevant(lookupText, controller.signal)
           .then((fx) => {
             if (fx) {
               collectedSources.unshift(fx);
@@ -1511,13 +1732,9 @@ async function sendMessage(text, { allowStop = false } = {}) {
     const sysParts = [];
     if (settings.systemPrompt?.trim()) sysParts.push(settings.systemPrompt.trim());
     sysParts.push(
-      `Current local date & time: ${nowLabel} (${userTz}). Memo Ai has built-in live internet search, news, weather, currency rates, and URL reading enabled (mode: ${webMode}) using the user's connection. Answer directly and accurately like a real-time search engine. When a user asks for Excel or spreadsheet files, output a clean Markdown table — Memo Ai automatically adds a one-tap CSV/Excel download button to every table.`
+      `Current local date & time: ${nowLabel} (${userTz}). Memo Ai has built-in live internet search, news, weather, currency rates, URL reading (mode: ${webMode}), and free image generation directly from the user's connection. Never say you lack internet access or cannot generate images (users can ask "Generate an image of ..." to create one). Answer directly and accurately like a real-time search engine. When a user asks for Excel or spreadsheet files, output a clean Markdown table — Memo Ai automatically adds a one-tap CSV/Excel download button to every table.`
     );
-    if (webContextParts.length) {
-      sysParts.push(
-        `Use the live internet results below to answer accurately and up to date. Cite sources inline as [Title](URL). Never claim you lack internet access. If a specific proprietary figure is not present in the public results, state what the public sources show and note only the missing detail.\n\n${webContextParts.join('\n\n')}`
-      );
-    } else if (webMode !== 'off' && wantSearch) {
+    if (webMode !== 'off' && wantSearch && !webContextParts.length) {
       sysParts.push(
         'A live web search returned no results for this query (possible temporary network limit). Do not say Memo Ai lacks internet access — answer with what you know and suggest retrying or checking the connection.'
       );
@@ -1525,10 +1742,35 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (activeSkill) sysParts.push(`[Active Skill: ${activeSkill.name} — ${activeSkill.repo}]\n${activeSkill.prompt}`);
     apiMessages.push({ role: 'system', content: sysParts.join('\n\n') });
 
-    // Keep recent context window lightweight on mobile for faster TTFB
-    const history = chat.messages.filter((m) => !m.pending && !m.error && !m.stopped).slice(-16);
+    // Keep recent context window lightweight on mobile and strip stale refusal replies so models never parrot them
+    const history = chat.messages
+      .filter((m) => m.id !== userMsg.id && !m.pending && !m.error && !m.stopped)
+      .filter((m) => !(m.role === 'assistant' && isStaleRefusal(m.content)))
+      .slice(-15);
+
     for (const m of history) {
-      apiMessages.push({ role: m.role, content: m.content });
+      const apiContent =
+        Array.isArray(m.images) && m.images.length > 0 && m.role === 'assistant'
+          ? `${m.content} (Displayed generated image in chat.)`
+          : m.content;
+      apiMessages.push({ role: m.role, content: apiContent });
+    }
+
+    // Attach freshly retrieved live web results directly to the final user turn sent to the model
+    if (webContextParts.length) {
+      const resolvedNote =
+        searchQuery && isRetryMessage(clean)
+          ? `\n(Note: User asked to re-check their earlier request about "${searchQuery}".)`
+          : '';
+      const groundedUserContent = `[Live internet results retrieved just now — use these to answer accurately, cite inline as [Title](URL), and never claim you lack internet access. If a specific proprietary figure is absent from the public results, report what the public sources show and note only that missing detail.]\n\n${webContextParts.join('\n\n')}${resolvedNote}\n\nUser message: ${clean}`;
+      apiMessages.push({ role: 'user', content: groundedUserContent });
+    } else if (isRetryMessage(clean) && searchQuery) {
+      apiMessages.push({
+        role: 'user',
+        content: `(User is asking to check again about: "${searchQuery}".)\n\n${clean}`
+      });
+    } else {
+      apiMessages.push({ role: 'user', content: clean });
     }
 
     await streamChatCompletion({

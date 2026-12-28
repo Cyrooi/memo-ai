@@ -89,19 +89,198 @@ export function extractUrls(text, maxCount = 2) {
   return out;
 }
 
-export function shouldSearchWeb(text, mode = 'auto') {
+const IMAGE_GEN_URL = 'https://image.pollinations.ai/prompt';
+
+function isMetaOrRetryMessage(text) {
+  const lower = String(text || '')
+    .toLowerCase()
+    .replace(/[.,!?]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!lower) return true;
+  if (/^(check again|try again|search again|look again|look it up again|retry|redo|recheck|refresh|reload|check now|try now|search now|now check|now try|please check|check please|check|again|same|same thing|do it|do it now|do that|fix it|fix that|let me fix that|go ahead|continue|proceed|show me|show it|send it|tell me|give me the data|show me the data|still not working|not working|try one more time|one more time|why no internet|do you have internet|you have internet now|can you check now|are you connected|nothing changed|it still says no)[!?.]*$/.test(lower)) {
+    return true;
+  }
+  return false;
+}
+
+export function isImageGenerationRequest(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return false;
+  const lower = clean.toLowerCase();
+
+  // Questions about image generation or requests to SEARCH existing images are not generation commands
+  if (/^(how (do|can|to)|why (can't|cannot|won't|don't)|can you\s+(explain|describe|tell)|what is|is there)\b/.test(lower) && !/^can you\s+(please\s+)?(generate|create|make|draw|paint|sketch|render|illustrate|design)\s+(me\s+)?(an?|the|some)?\s*(image|picture|photo|illustration|drawing|painting|sketch|art|artwork|logo|icon|poster|wallpaper|banner|portrait|avatar|sticker|meme|outfit|look|mockup|visual)/i.test(lower)) {
+    return false;
+  }
+  if (/\b(search|find|look up|google|browse|download|stock)\s+(for\s+)?(images?|photos?|pictures?|pics?|wallpapers?)\b/i.test(lower) && !/\b(generate|create|draw|paint|sketch|render)\b/i.test(lower)) {
+    return false;
+  }
+
+  // Direct visual creation verbs + visual nouns
+  if (/\b(generate|create|make|draw|paint|sketch|render|illustrate|design|produce|visualize)\b(?:\s+\w+){0,4}\s+\b(image|picture|pic|photo|photograph|illustration|drawing|painting|sketch|artwork|art|logo|icon|poster|wallpaper|banner|portrait|avatar|sticker|meme|mockup|scene|visual|outfit|look|fashion look)\b/i.test(lower)) {
+    // Avoid false positives like "create a table", "make a photo list", "design an icon spec"
+    if (/\b(table|spreadsheet|csv|excel|list|outline|plan|guide|prompt|prompts|caption|description|script|code|svg code|html|css|database|schedule|email|resume|essay)\b/i.test(lower) && !/\b(generate|draw|paint|render)\s+(an?|the)?\s*(image|picture|photo)\b/i.test(lower)) {
+      return false;
+    }
+    return true;
+  }
+
+  // Imperative "draw me ...", "paint me ...", "sketch ..."
+  if (/^(please\s+|can you\s+|could you\s+)?(draw|paint|sketch|illustrate|imagine)\s+(me\s+)?(an?|the|some|\w)/i.test(clean)) {
+    if (/\b(chart|diagram|table|flow|architecture|timeline|map route|conclusion|comparison)\b/i.test(lower)) {
+      return false;
+    }
+    return true;
+  }
+
+  return false;
+}
+
+export function extractImagePrompt(text) {
+  let p = String(text || '').replace(/\s+/g, ' ').trim();
+  p = p
+    .replace(/^(please\s+|can you\s+|could you\s+|would you\s+|hey\s+|hi\s+|memo ai\s*,?\s*)+/i, '')
+    .replace(/^(generate|create|make|draw|paint|sketch|render|illustrate|design|produce|visualize)\s+(for\s+)?(me\s+)?(an?|the|some)?\s*/i, '')
+    .replace(/^(new\s+|realistic\s+|high[- ]quality\s+|beautiful\s+|cute\s+|cool\s+|chic\s+|detailed\s+)?(image|picture|pic|photo|photograph|illustration|drawing|painting|sketch|artwork|art|portrait|wallpaper|visual|scene)\s+(of|showing|depicting|with|featuring)\s+(an?\s+|the\s+)?/i, (_, adj, _noun, _prep, art) => (adj ? `${adj.trim()} ` : (art || '')))
+    .replace(/^image\s+of\s+/i, '')
+    .trim();
+  // Preserve original text if stripping emptied it out
+  return (p || String(text || '').trim()).slice(0, 420);
+}
+
+export function generateImageUrl(prompt, { width = 512, height = 512, seed } = {}) {
+  const cleanPrompt = String(prompt || '').trim().slice(0, 420);
+  const finalSeed = Number.isFinite(seed) ? Math.floor(seed) : Math.floor(Math.random() * 1000000);
+  return {
+    url: `${IMAGE_GEN_URL}/${encodeURIComponent(cleanPrompt)}?width=${width}&height=${height}&nologo=true&seed=${finalSeed}`,
+    seed: finalSeed,
+    prompt: cleanPrompt
+  };
+}
+
+export async function fetchGeneratedImage(prompt, { width = 512, height = 512, seed, signal = null } = {}) {
+  const { url, seed: finalSeed, prompt: cleanPrompt } = generateImageUrl(prompt, { width, height, seed });
+  if (!cleanPrompt) throw new Error('Please describe the image you want to create.');
+
+  const runFetch = async () => {
+    const { signal: reqSignal, cleanup } = withTimeout(45000, signal);
+    try {
+      return await fetch(url, { signal: reqSignal });
+    } finally {
+      cleanup();
+    }
+  };
+
+  let res = await runFetch();
+  // Retry once on transient 503 queue busy (never retry 402 rate limit)
+  if (res.status === 503 && !signal?.aborted) {
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
+    res = await runFetch();
+  }
+
+  if (!res.ok) {
+    let errText = '';
+    try {
+      const json = await res.json();
+      errText = json?.error?.message || json?.message || '';
+    } catch {
+      try { errText = (await res.text()).slice(0, 200); } catch { /* ignore */ }
+    }
+    if (res.status === 402 || /FREE_LIMIT|rate limit|Retry after/i.test(errText)) {
+      const retryMatch = errText.match(/Retry after\s+(\d+s?)/i);
+      const waitLabel = retryMatch ? retryMatch[1] : '45s';
+      throw new Error(`Free image limit reached (1 image per 45 seconds). Please wait about ${waitLabel} and try again.`);
+    }
+    if (res.status === 503) {
+      throw new Error('The free image generator is busy right now. Please try again in a few seconds.');
+    }
+    throw new Error(errText || `Image generation failed (HTTP ${res.status}).`);
+  }
+
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.startsWith('image/')) {
+    throw new Error('The free image service did not return an image. Please try again.');
+  }
+  const blob = await res.blob();
+  if (!blob || blob.size < 200) {
+    throw new Error('Generated image was empty. Please try a different prompt.');
+  }
+  return { blob, url, prompt: cleanPrompt, seed: finalSeed, mimeType: blob.type || ct };
+}
+
+export function isStaleRefusal(content) {
+  const txt = String(content || '').trim();
+  if (!txt || txt.length > 900) return false;
+  const hasSelf = /\b(i|i'm|i am|sorry|unfortunately|as an ai|nothing has changed on my end)\b/i.test(txt);
+  if (!hasSelf) return false;
+  return /\b((still\s+)?(cannot|can't|can not|am unable to|unable to|do not have|don't have|lack)|no)\b.{0,70}\b(access\s+(the\s+)?(internet|web|live|real[- ]?time)|browse\s+(the\s+)?(internet|web)|internet\s+access|web\s+access|live\s+(web|data|internet|search)|real[- ]?time\s+(data|info|information|access|search)|retrieve\s+(live|aviation|flight|real[- ]?time)|generate\s+(or\s+edit\s+)?images?|create\s+images?|make\s+images?|draw\s+images?)\b/i.test(txt);
+}
+
+function normalizePrevUserMessages(previousUserMessages) {
+  if (Array.isArray(previousUserMessages)) {
+    return previousUserMessages.map((m) => String(m || '').trim()).filter(Boolean);
+  }
+  const single = String(previousUserMessages || '').trim();
+  return single ? [single] : [];
+}
+
+function findLastSubstantiveUserMessage(previousUserMessages) {
+  const list = normalizePrevUserMessages(previousUserMessages);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const candidate = list[i];
+    if (!candidate) continue;
+    if (isMetaOrRetryMessage(candidate)) continue;
+    if (isImageGenerationRequest(candidate)) continue;
+    const stripped = candidate.replace(/https?:\/\/\S+/gi, ' ').trim();
+    if (stripped.length < 4) continue;
+    if (/^(hi|hey|hello|yo|sup|thanks|thank you|thx|ok|okay|cool|great|nice|bye|good (morning|afternoon|evening|night))[!.?\s]*$/i.test(stripped)) continue;
+    return stripped;
+  }
+  return '';
+}
+
+export function findLastImagePrompt(previousUserMessages) {
+  const list = normalizePrevUserMessages(previousUserMessages);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const candidate = list[i];
+    if (isImageGenerationRequest(candidate)) return extractImagePrompt(candidate);
+    if (!isMetaOrRetryMessage(candidate)) return '';
+  }
+  return '';
+}
+
+export function isRetryMessage(text) {
+  return isMetaOrRetryMessage(text);
+}
+
+function stripQueryBoilerplate(text) {
+  return String(text || '')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(please\s+|can you\s+|could you\s+|would you\s+|hey\s+|hi\s+|memo ai\s*,?\s*)+/i, '')
+    .replace(/^(search( the web)?( for)?|look up|find( me)?|tell me|give me|show me|get me|check)\s+/i, '')
+    .trim();
+}
+
+export function shouldSearchWeb(text, mode = 'auto', previousUserMessages = []) {
   if (mode === 'off') return false;
   const clean = String(text || '').trim();
   if (!clean) return false;
+  if (isImageGenerationRequest(clean)) return false;
   if (mode === 'always') return true;
 
-  // Skip tiny casual greetings or pure editing instructions on existing pasted text
   const lower = clean.toLowerCase();
   if (/^(hi|hey|hello|yo|sup|thanks|thank you|thx|ok|okay|cool|great|nice|bye|good (morning|afternoon|evening|night))[!.?\s]*$/.test(lower)) {
     return false;
   }
   if (/^(rewrite|rephrase|proofread|fix grammar|shorten|polish|humanize|translate)\b/.test(lower) && !/\b(latest|news|202\d|today|current|price|search|look up)\b/.test(lower)) {
     return false;
+  }
+  if (isMetaOrRetryMessage(clean)) {
+    return Boolean(findLastSubstantiveUserMessage(previousUserMessages));
   }
   // Meta question about Memo Ai itself when no external topic is asked
   if (/^(who are you|what is your name|what can you do|why no internet|do you have internet|can you search)\b[?.!\s]*$/.test(lower)) {
@@ -111,22 +290,24 @@ export function shouldSearchWeb(text, mode = 'auto') {
   return true;
 }
 
-export function buildSearchQuery(text, previousUserMessage = '') {
-  let q = String(text || '')
-    .replace(/https?:\/\/\S+/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+export function buildSearchQuery(text, previousUserMessages = '') {
+  const cleanRaw = String(text || '').replace(/https?:\/\/\S+/gi, ' ').replace(/\s+/g, ' ').trim();
+  let q = stripQueryBoilerplate(cleanRaw);
+  const lastTopic = stripQueryBoilerplate(findLastSubstantiveUserMessage(previousUserMessages));
 
-  // Strip polite request boilerplate while keeping real topic terms intact
-  q = q
-    .replace(/^(please\s+|can you\s+|could you\s+|would you\s+|hey\s+|hi\s+|memo ai\s*,?\s*)+/i, '')
-    .replace(/^(search( the web)?( for)?|look up|find( me)?|tell me|give me|show me|get me|check)\s+/i, '')
-    .trim();
+  // Pure retry / filler ("Check again", "Try again", "Let me fix that", "again") -> reuse last real topic
+  const isPureRetry =
+    isMetaOrRetryMessage(cleanRaw) ||
+    !q ||
+    /^(again|now|it|that|this|please|data|results?|more|retry|redo|refresh)[?.!\s]*$/i.test(q);
+
+  if (isPureRetry && lastTopic) {
+    return lastTopic.slice(0, 220).trim();
+  }
 
   // Short follow-ups like "what about IndiGo?" benefit from prior user context
-  if (q.split(/\s+/).length <= 4 && previousUserMessage && /^(what about|how about|and |also |compare |more )/i.test(q)) {
-    const prevClean = String(previousUserMessage).replace(/https?:\/\/\S+/gi, ' ').trim().slice(0, 90);
-    q = `${prevClean} ${q}`.trim();
+  if (q.split(/\s+/).length <= 5 && lastTopic && /^(what about|how about|and |also |compare |more |what else|any other|which one|for |in |on |from |to )/i.test(q)) {
+    q = `${lastTopic.slice(0, 120)} ${q}`.trim();
   }
 
   return q.slice(0, 220).trim();

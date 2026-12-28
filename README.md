@@ -8,12 +8,14 @@ A calm, mobile-first AI chat assistant and smart memo notebook. Designed as an i
   1. **Kilo Auto Free** (`kilo-auto/free`)
   2. **Kilo Free Router** (`openrouter/free`)
   3. **Nemotron Lightning** (`nvidia/nemotron-3.5-lightning:free`)
-  4. **OVH Qwen 3.8 27B** (`Qwen3.8-27B`)
-  5. **OVH Llama 3.3 70B** (`Meta-Llama-3_3-70B-Instruct`)
+  4. **Pollinations Free** (`openai`)
+  5. **OVH Qwen 3.8 27B** (`Qwen3.8-27B`)
+  6. **OVH Llama 3.3 70B** (`Meta-Llama-3_3-70B-Instruct`)
 - **Optional Higher-Limit Free Modes:**
   - **Direct keys mode:** Add your own no-card free-tier keys for Groq, Google Gemini (AI Studio), OpenRouter (strictly locked to `:free` models), Cerebras, or Mistral (free Experiment plan).
   - **FreeLLMAPI server mode:** Connect to any self-hosted FreeLLMAPI endpoint (`/llm/v1` via local proxy, or your own HTTPS URL + unified key) to pool 87 free providers.
-- **Live Web Search & Link Reader (\$0, No Key Needed):** Built-in CORS-enabled internet search directly from your phone/browser connection with automatic failover (**Keenable Search** → **Firecrawl Search** → **Google News RSS** → **Wikipedia**), pasted URL reading, clickable source citations, and a one-tap **Globe** toggle in the composer.
+- **Live Web Search & Link Reader (\$0, No Key Needed):** Built-in CORS-enabled internet search directly from your phone/browser connection with automatic failover (**Keenable Search** → **Firecrawl Search** → **Google News RSS** → **Wikipedia**), multi-turn follow-up rewriting (e.g. `"Check again"`), live weather & currency rates, pasted URL reading, clickable source citations, and a one-tap **Globe** toggle in the composer.
+- **Free Image Generation (\$0, No Key Needed):** Ask `"Generate an image of ..."` right in chat to create images via Pollinations (`image.pollinations.ai`) with one-tap **Save** and **New variation** buttons. The anonymous free tier allows ~1 image every 45 seconds per network and may include a small corner watermark.
 - **One-Tap CSV / Excel Download:** Any Markdown table in an AI reply gets a **Download CSV** button that opens directly in Excel, Numbers, or Google Sheets.
 - **iOS & Android Home Screen App:** Full `manifest.webmanifest`, `apple-touch-icon`, safe-area insets for notch/Dynamic Island/Home Indicator, `visualViewport` keyboard sync, `16px+` inputs (no iOS zoom), and auto-updating offline service worker.
 - **Smart Memos:** Capture text or voice memos, pin/tag/search them, save any AI chat reply to Memos in one tap, and run AI actions (**Summarize**, **Action items**, **Polish**, **Chat with AI**).
