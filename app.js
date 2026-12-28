@@ -1,7 +1,7 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=14';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=15';
 
-const APP_VERSION = 'v14';
+const APP_VERSION = 'v15';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -2205,12 +2205,84 @@ async function checkForAppUpdate({ manual = false } = {}) {
   }
 }
 
+// Keep app shell flush against the mobile software keyboard (especially iOS Safari & Home Screen PWAs)
+function initVisualViewportSync() {
+  const vv = window.visualViewport;
+  const root = document.documentElement;
+  if (!vv) return;
+
+  let baselineHeight = Math.max(window.innerHeight, vv.height);
+  let rafId = 0;
+
+  const isTextInputFocused = () => {
+    const a = document.activeElement;
+    if (!a) return false;
+    const tag = a.tagName;
+    return tag === 'TEXTAREA' || (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file'].includes(a.type)) || a.isContentEditable;
+  };
+
+  const apply = () => {
+    rafId = 0;
+    const height = Math.round(vv.height);
+    const offsetTop = Math.max(0, Math.round(vv.offsetTop));
+    const focused = isTextInputFocused();
+
+    if (!focused && height > baselineHeight) {
+      baselineHeight = height;
+    } else if (!focused && Math.abs(window.innerHeight - height) < 40 && window.innerHeight > baselineHeight - 10) {
+      baselineHeight = Math.max(height, window.innerHeight);
+    }
+
+    root.style.setProperty('--vvh', `${height}px`);
+    root.style.setProperty('--vvt', `${offsetTop}px`);
+
+    const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+    const delta = baselineHeight - height;
+    const kbOpen = isCoarse && ((focused && delta > 60) || delta > 160);
+    const wasOpen = root.getAttribute('data-keyboard') === 'open';
+
+    if (kbOpen) {
+      root.setAttribute('data-keyboard', 'open');
+      if (!wasOpen && activeView === 'chat' && shouldAutoScroll) {
+        scrollToBottom();
+      }
+    } else {
+      root.removeAttribute('data-keyboard');
+    }
+  };
+
+  const schedule = () => {
+    if (!rafId) rafId = requestAnimationFrame(apply);
+  };
+
+  const scheduleSettle = () => {
+    schedule();
+    setTimeout(schedule, 120);
+    setTimeout(schedule, 320);
+  };
+
+  vv.addEventListener('resize', schedule);
+  vv.addEventListener('scroll', schedule);
+  window.addEventListener('resize', schedule);
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => {
+      baselineHeight = Math.max(window.innerHeight, vv.height);
+      schedule();
+    }, 250);
+  });
+  document.addEventListener('focusin', scheduleSettle);
+  document.addEventListener('focusout', scheduleSettle);
+
+  apply();
+}
+
 // Init
 function init() {
   const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
   if (savedTheme) applyTheme(savedTheme);
   if (appVersionBadge) appVersionBadge.textContent = APP_VERSION;
 
+  initVisualViewportSync();
   bindEvents();
   persistMemos();
   renderChatList();

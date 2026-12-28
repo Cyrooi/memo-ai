@@ -79,7 +79,9 @@
 html, body {
   margin: 0;
   padding: 0;
+  width: 100%;
   height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -119,11 +121,15 @@ a:focus-visible {
 /* App Shell */
 .app-shell {
   display: flex;
+  position: fixed;
+  top: var(--vvt, 0px);
+  left: 0;
+  right: 0;
   height: 100vh;
   height: 100dvh;
+  height: var(--vvh, 100dvh);
   width: 100%;
   overflow: hidden;
-  position: relative;
   background: var(--bg-glow), var(--bg);
 }
 
@@ -1785,10 +1791,26 @@ a:focus-visible {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
 }
 
-/* ===== v11: Bottom-pinned pleasant composer, Settings quick-access & dock removal ===== */
+/* ===== v11/v15: Bottom-pinned composer, zero keyboard gap & Settings quick-access ===== */
 .composer-wrap {
-  padding: 10px calc(12px + var(--safe-right)) calc(10px + max(env(safe-area-inset-bottom, 0px), 6px)) calc(12px + var(--safe-left));
-  background: linear-gradient(to top, var(--bg) 72%, rgba(0, 0, 0, 0));
+  padding: 8px calc(12px + var(--safe-right)) max(env(safe-area-inset-bottom, 0px), 10px) calc(12px + var(--safe-left));
+  background: linear-gradient(to top, var(--bg) 78%, rgba(255, 255, 255, 0));
+}
+
+:root[data-theme="dark"] .composer-wrap {
+  background: linear-gradient(to top, var(--bg) 78%, rgba(11, 12, 16, 0));
+}
+
+:root[data-keyboard="open"] .composer-wrap {
+  padding-top: 6px;
+  padding-bottom: 4px;
+}
+
+@media (max-width: 899px) and (pointer: coarse) {
+  .composer-wrap:has(.composer-input:focus) {
+    padding-top: 6px;
+    padding-bottom: 4px;
+  }
 }
 
 .composer {
@@ -1840,7 +1862,11 @@ a:focus-visible {
 
 .chat-inner {
   padding-top: 16px;
-  padding-bottom: 18px;
+  padding-bottom: 12px;
+}
+
+:root[data-keyboard="open"] .chat-inner {
+  padding-bottom: 8px;
 }
 
 /* Settings Quick access grid */
@@ -1885,7 +1911,11 @@ a:focus-visible {
   }
 
   .toast {
-    bottom: calc(86px + max(env(safe-area-inset-bottom, 0px), 6px));
+    bottom: calc(82px + max(env(safe-area-inset-bottom, 0px), 6px));
+  }
+
+  :root[data-keyboard="open"] .toast {
+    bottom: 68px;
   }
 }
 
