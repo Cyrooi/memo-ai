@@ -1,41 +1,74 @@
-const CACHE_NAME = 'memo-ai-shell-v11';
-const SHELL_ASSETS = [
-  './',
+const CACHE_VERSION = 'v12';
+const CACHE_NAME = `memo-ai-shell-${CACHE_VERSION}`;
+const CRITICAL_ASSETS = [
   './index.html',
-  './styles.css?v=11',
-  './app.js?v=11',
-  './skills-data.js?v=11',
-  './manifest.webmanifest?v=11',
-  './icons/apple-touch-icon.png?v=11',
-  './icons/icon-192.png?v=11',
-  './icons/icon-512.png?v=11',
-  './icons/favicon-32.png?v=11'
+  `./styles.css?v=${CACHE_VERSION.slice(1)}`,
+  `./app.js?v=${CACHE_VERSION.slice(1)}`,
+  `./skills-data.js?v=${CACHE_VERSION.slice(1)}`,
+  `./manifest.webmanifest?v=${CACHE_VERSION.slice(1)}`
 ];
+const OPTIONAL_ASSETS = [
+  './',
+  `./icons/apple-touch-icon.png?v=${CACHE_VERSION.slice(1)}`,
+  `./icons/icon-192.png?v=${CACHE_VERSION.slice(1)}`,
+  `./icons/icon-512.png?v=${CACHE_VERSION.slice(1)}`,
+  `./icons/favicon-32.png?v=${CACHE_VERSION.slice(1)}`
+];
+
+async function cacheAsset(cache, asset, required) {
+  const res = await fetch(asset, { cache: 'no-cache' });
+  if (!res || !res.ok) {
+    if (required) throw new Error(`Failed to cache ${asset}: ${res ? res.status : 'network error'}`);
+    return;
+  }
+  await cache.put(asset, res);
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      Promise.all(
-        SHELL_ASSETS.map((asset) =>
-          fetch(asset, { cache: 'no-cache' })
-            .then((res) => (res && res.ok ? cache.put(asset, res) : null))
-            .catch(() => null)
-        )
-      )
-    )
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      // Fail install if core shell assets fail so a broken cache never replaces a working installed app
+      await Promise.all(CRITICAL_ASSETS.map((asset) => cacheAsset(cache, asset, true)));
+      await Promise.all(
+        OPTIONAL_ASSETS.map((asset) => cacheAsset(cache, asset, false).catch(() => null))
+      );
+      await self.skipWaiting();
+    })()
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
         keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-      )
-    )
+      );
+      await self.clients.claim();
+      const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of windowClients) {
+        client.postMessage({ type: 'MEMO_AI_SW_UPDATED', version: CACHE_VERSION });
+      }
+    })()
   );
-  self.clients.claim();
+});
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || typeof data !== 'object') return;
+  if (data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+    return;
+  }
+  if (data.type === 'GET_VERSION') {
+    const reply = { type: 'MEMO_AI_SW_VERSION', version: CACHE_VERSION };
+    if (event.ports && event.ports[0]) {
+      event.ports[0].postMessage(reply);
+    } else if (event.source) {
+      event.source.postMessage(reply);
+    }
+  }
 });
 
 self.addEventListener('fetch', (event) => {
@@ -49,7 +82,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.origin !== self.location.origin || url.pathname.includes('/llm/')) {
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname.includes('/llm/') ||
+    url.pathname.endsWith('/sw.js')
+  ) {
     return;
   }
 
@@ -58,6 +95,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/app.js') ||
     url.pathname.endsWith('/skills-data.js') ||
     url.pathname.endsWith('/styles.css') ||
+    url.pathname.endsWith('/manifest.webmanifest') ||
     url.pathname.endsWith('/index.html');
 
   if (isAppShell) {
@@ -73,7 +111,12 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(async () => {
           const fallback = await caches.match(request.mode === 'navigate' ? './index.html' : request);
-          return fallback || new Response('Offline', { status: 503, statusText: 'Offline' });
+          if (fallback) return fallback;
+          if (request.mode === 'navigate') {
+            const rootFallback = await caches.match('./');
+            if (rootFallback) return rootFallback;
+          }
+          return new Response('Offline', { status: 503, statusText: 'Offline' });
         })
     );
     return;

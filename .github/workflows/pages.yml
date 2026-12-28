@@ -24,10 +24,37 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configure Pages
         uses: actions/configure-pages@v5
+      - name: Stage static site files
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp index.html app.js skills-data.js styles.css sw.js manifest.webmanifest .nojekyll _site/
+          cp -r icons _site/
+          node << 'EOF'
+          const fs = require('node:fs');
+          const sha = (process.env.GITHUB_SHA || 'local').slice(0, 7);
+          const swPath = '_site/sw.js';
+          const sw = fs.readFileSync(swPath, 'utf8');
+          const m = sw.match(/const CACHE_VERSION = '(v[^']+)';/);
+          if (!m) throw new Error('CACHE_VERSION not found in sw.js');
+          const baseVer = m[1];
+          const baseNum = baseVer.slice(1);
+          const buildVer = `${baseVer}-${sha}`;
+          const buildNum = buildVer.slice(1);
+          for (const f of ['_site/index.html', '_site/app.js', '_site/sw.js', '_site/manifest.webmanifest']) {
+            let content = fs.readFileSync(f, 'utf8');
+            content = content.replaceAll(`?v=${baseNum}`, `?v=${buildNum}`);
+            content = content.replaceAll(`const CACHE_VERSION = '${baseVer}';`, `const CACHE_VERSION = '${buildVer}';`);
+            content = content.replaceAll(`const APP_VERSION = '${baseVer}';`, `const APP_VERSION = '${buildVer}';`);
+            content = content.replaceAll(`>${baseVer}<`, `>${buildVer}<`);
+            fs.writeFileSync(f, content);
+          }
+          console.log(`Stamped deploy version: ${baseVer} -> ${buildVer}`);
+          EOF
       - name: Upload static site artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "."
+          path: "_site"
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

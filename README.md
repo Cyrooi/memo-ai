@@ -8,7 +8,8 @@ A calm, mobile-first AI chat assistant and smart memo notebook. Designed as an i
   1. **Kilo Auto Free** (`kilo-auto/free`)
   2. **Kilo Free Router** (`openrouter/free`)
   3. **Nemotron Lightning** (`nvidia/nemotron-3.5-lightning:free`)
-  4. **OVH Llama 3.3 70B** (`Meta-Llama-3_3-70B-Instruct`)
+  4. **OVH Qwen 3.8 27B** (`Qwen3.8-27B`)
+  5. **OVH Llama 3.3 70B** (`Meta-Llama-3_3-70B-Instruct`)
 - **Optional Higher-Limit Free Modes:**
   - **Direct keys mode:** Add your own no-card free-tier keys for Groq, Google Gemini (AI Studio), OpenRouter (strictly locked to `:free` models), Cerebras, or Mistral (free Experiment plan).
   - **FreeLLMAPI server mode:** Connect to any self-hosted FreeLLMAPI endpoint (`/llm/v1` via local proxy, or your own HTTPS URL + unified key) to pool 87 free providers.
