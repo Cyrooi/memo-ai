@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=23';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=24';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=23';
+} from './web-tools.js?v=24';
 import {
   runPython,
   extractPdfText,
@@ -30,10 +30,13 @@ import {
   buildDailyBriefing,
   validateGitHubWrite,
   utf8ToBase64,
-  mergeById
-} from './agent-tools.js?v=23';
+  mergeById,
+  searchChats,
+  chatToMarkdown,
+  chatExportFilename
+} from './agent-tools.js?v=24';
 
-const APP_VERSION = 'v23';
+const APP_VERSION = 'v24';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -198,6 +201,10 @@ let calendarEvents = loadJson(STORAGE_KEYS.calendarEvents, []);
 if (!Array.isArray(calendarEvents)) calendarEvents = [];
 calendarEvents = calendarEvents.filter((e) => e && typeof e.title === 'string' && Number(e.startAt) > 0).slice(0, 1000);
 let pendingGithubWrite = null;
+// Conversation library (v24)
+let chatSearchQuery = '';
+let showArchivedChats = false;
+let expandedChatActionsId = null;
 let pendingFiles = []; // {name, text} attached to next message, on-device only
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
@@ -284,6 +291,8 @@ const modelSelect = el('modelSelect');
 
 const newChatBtn = el('newChatBtn');
 const chatList = el('chatList');
+const chatSearchInput = el('chatSearchInput');
+const archivedChatsBtn = el('archivedChatsBtn');
 const memoCountBadge = el('memoCountBadge');
 const skillsCountBadge = el('skillsCountBadge');
 const openSkillsNavBtn = el('openSkillsNavBtn');
@@ -681,7 +690,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=23' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=24' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2085,6 +2094,8 @@ function createNewChat(initialTitle = 'New chat') {
     id: uid('chat'),
     title: initialTitle,
     messages: [],
+    pinned: false,
+    archived: false,
     updatedAt: Date.now()
   };
   chats.unshift(chat);
@@ -2099,8 +2110,9 @@ function createNewChat(initialTitle = 'New chat') {
 
 function deleteChat(chatId) {
   chats = chats.filter((c) => c.id !== chatId);
+  if (expandedChatActionsId === chatId) expandedChatActionsId = null;
   if (activeChatId === chatId) {
-    activeChatId = chats[0]?.id || null;
+    activeChatId = chats.find((c) => !c.archived)?.id || chats[0]?.id || null;
   }
   persistChats();
   renderChatList();
@@ -2198,24 +2210,73 @@ function downloadGeneratedImage(src, prompt = 'memo-ai-image') {
 }
 
 function renderChatList() {
-  if (!chats.length) {
-    chatList.innerHTML = `<div style="padding:8px;font-size:0.84rem;color:var(--ink-subtle);">No conversations yet</div>`;
+  const archivedCount = chats.filter((c) => c.archived).length;
+  if (archivedChatsBtn) {
+    archivedChatsBtn.hidden = archivedCount === 0 && !showArchivedChats;
+    archivedChatsBtn.textContent = showArchivedChats ? '← Active chats' : `Archived (${archivedCount})`;
+    archivedChatsBtn.setAttribute('aria-pressed', String(showArchivedChats));
+  }
+  const rows = searchChats(chats, chatSearchQuery, { archived: showArchivedChats });
+  if (!rows.length) {
+    chatList.innerHTML = `<div style="padding:8px;font-size:0.84rem;color:var(--ink-subtle);">${chatSearchQuery ? 'No chats match your search' : showArchivedChats ? 'No archived chats' : 'No conversations yet'}</div>`;
     return;
   }
-
-  chatList.innerHTML = chats
-    .map(
-      (c) => `
+  chatList.innerHTML = rows.map(({ chat: c, snippet }) => `
       <div class="chat-list-item ${c.id === activeChatId ? 'active' : ''}" role="listitem">
-        <button class="chat-list-open" type="button" data-chat-id="${escapeHtml(c.id)}">
-          <span class="chat-list-title">${escapeHtml(c.title || 'New chat')}</span>
-        </button>
-        <button class="chat-del-btn" type="button" data-delete-chat="${escapeHtml(c.id)}" aria-label="Delete chat">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-        </button>
-      </div>`
-    )
-    .join('');
+        <div class="chat-list-row">
+          <button class="chat-list-open" type="button" data-chat-id="${escapeHtml(c.id)}">
+            <span class="chat-list-title">${c.pinned ? '<span class="chat-pin-mark" aria-label="Pinned">📌</span> ' : ''}${escapeHtml(c.title || 'New chat')}</span>
+            ${snippet ? `<span class="chat-list-snippet">${escapeHtml(snippet)}</span>` : ''}
+          </button>
+          <button class="chat-more-btn" type="button" data-chat-actions="${escapeHtml(c.id)}" aria-label="Chat options" aria-expanded="${expandedChatActionsId === c.id}">···</button>
+        </div>
+        ${expandedChatActionsId === c.id ? `<div class="chat-actions">
+          <button type="button" data-chat-act="pin" data-chat-id="${escapeHtml(c.id)}">${c.pinned ? 'Unpin' : 'Pin'}</button>
+          <button type="button" data-chat-act="rename" data-chat-id="${escapeHtml(c.id)}">Rename</button>
+          <button type="button" data-chat-act="archive" data-chat-id="${escapeHtml(c.id)}">${c.archived ? 'Unarchive' : 'Archive'}</button>
+          <button type="button" data-chat-act="export" data-chat-id="${escapeHtml(c.id)}">Export .md</button>
+          <button type="button" class="chat-act-danger" data-chat-act="delete" data-chat-id="${escapeHtml(c.id)}">Delete</button>
+        </div>` : ''}
+      </div>`).join('');
+}
+
+function handleChatAction(act, chatId) {
+  const chat = chats.find((c) => c.id === chatId);
+  if (!chat) return;
+  if (act === 'pin') {
+    chat.pinned = !chat.pinned;
+    showToast(chat.pinned ? 'Chat pinned to top' : 'Chat unpinned');
+  } else if (act === 'rename') {
+    const name = window.prompt('Rename chat', chat.title || 'New chat');
+    if (name === null) return;
+    const clean = name.trim().slice(0, 80);
+    if (!clean) { showToast('Name cannot be empty'); return; }
+    chat.title = clean;
+    showToast('Chat renamed');
+  } else if (act === 'archive') {
+    chat.archived = !chat.archived;
+    if (chat.archived && activeChatId === chat.id) {
+      activeChatId = chats.find((c) => !c.archived && c.id !== chat.id)?.id || null;
+      renderMessages();
+    }
+    showToast(chat.archived ? 'Chat archived' : 'Chat restored to Active');
+  } else if (act === 'export') {
+    downloadTextFile(chatExportFilename(chat), chatToMarkdown(chat), 'text/markdown');
+    showToast('Chat exported as Markdown');
+    expandedChatActionsId = null;
+    renderChatList();
+    return;
+  } else if (act === 'delete') {
+    if (!window.confirm(`Delete "${chat.title || 'New chat'}"? This cannot be undone.`)) return;
+    deleteChat(chat.id);
+    showToast('Chat deleted');
+    return;
+  } else {
+    return;
+  }
+  chat.updatedAt = chat.updatedAt || Date.now();
+  persistChats();
+  renderChatList();
 }
 
 // Proactive home: time-aware greeting + suggestions from the user's own
@@ -2233,7 +2294,7 @@ function renderProactiveHome() {
       : 'Instant answers, clean writing, and saved memos right on your phone. Tip: say "remember that …" and I will keep it.';
   }
   const chips = [{ label: 'Daily briefing', prompt: 'daily briefing' }];
-  const recentChat = chats.find((c) => c.id !== activeChatId && c.messages?.length);
+  const recentChat = chats.find((c) => c.id !== activeChatId && !c.archived && c.messages?.length);
   if (recentChat?.title && recentChat.title !== 'New chat') {
     chips.push({ label: `Continue: ${recentChat.title.slice(0, 34)}`, prompt: `Continue helping me with: ${recentChat.title}` });
   }
@@ -2712,6 +2773,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
   } else if (chat.messages.length === 0) {
     chat.title = clean.slice(0, 42);
   }
+  if (chat.archived) { chat.archived = false; showArchivedChats = false; }
   const targetChatId = chat.id;
 
   const userMsg = { id: uid('m'), role: 'user', content: attached.length ? `${clean}\n📎 ${attached.map((f) => f.name).join(', ')}` : clean, createdAt: Date.now() };
@@ -3566,14 +3628,30 @@ function bindEvents() {
     saveJson(STORAGE_KEYS.settings, settings);
   });
 
+  chatSearchInput?.addEventListener('input', () => {
+    chatSearchQuery = chatSearchInput.value;
+    renderChatList();
+  });
+  archivedChatsBtn?.addEventListener('click', () => {
+    showArchivedChats = !showArchivedChats;
+    expandedChatActionsId = null;
+    renderChatList();
+  });
   chatList.addEventListener('click', (e) => {
-    const delBtn = e.target.closest('[data-delete-chat]');
-    if (delBtn) {
+    const actBtn = e.target.closest('[data-chat-act]');
+    if (actBtn) {
       e.stopPropagation();
-      deleteChat(delBtn.dataset.deleteChat);
+      handleChatAction(actBtn.dataset.chatAct, actBtn.dataset.chatId);
       return;
     }
-    const item = e.target.closest('[data-chat-id]');
+    const moreBtn = e.target.closest('[data-chat-actions]');
+    if (moreBtn) {
+      e.stopPropagation();
+      expandedChatActionsId = expandedChatActionsId === moreBtn.dataset.chatActions ? null : moreBtn.dataset.chatActions;
+      renderChatList();
+      return;
+    }
+    const item = e.target.closest('.chat-list-open[data-chat-id]');
     if (item) {
       activeChatId = item.dataset.chatId;
       renderChatList();

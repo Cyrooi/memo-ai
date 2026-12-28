@@ -443,3 +443,69 @@ export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents 
   lines.push('', 'Built locally from your device — no AI call.');
   return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length } };
 }
+
+// ---------- Conversation library (v24): search, pin/archive sort, Markdown export ----------
+// Pure + on-device only: no network, no keys. Chats keep pinned/archived flags
+// in the same localStorage record, so backup Export/Import carries them too.
+export function searchChats(chats = [], query = '', { archived = false, limit = 200 } = {}) {
+  const q = String(query || '').trim().toLowerCase();
+  const terms = q.split(/\s+/).filter(Boolean);
+  const rows = [];
+  for (const chat of Array.isArray(chats) ? chats : []) {
+    if (!chat || typeof chat.id !== 'string') continue;
+    if (Boolean(chat.archived) !== Boolean(archived)) continue;
+    const title = String(chat.title || 'New chat');
+    const messages = Array.isArray(chat.messages) ? chat.messages : [];
+    let snippet = '';
+    let score = 0;
+    if (terms.length) {
+      const titleLc = title.toLowerCase();
+      const titleHit = terms.every((t) => titleLc.includes(t));
+      let bodyHit = null;
+      for (const msg of messages) {
+        const text = String(msg?.content || '');
+        const lc = text.toLowerCase();
+        if (terms.every((t) => lc.includes(t))) { bodyHit = text; break; }
+      }
+      if (!titleHit && !bodyHit) continue;
+      score = titleHit ? 2 : 1;
+      if (bodyHit) {
+        const flat = bodyHit.replace(/\s+/g, ' ').trim();
+        const at = Math.max(0, flat.toLowerCase().indexOf(terms[0]) - 40);
+        snippet = `${at > 0 ? '…' : ''}${flat.slice(at, at + 110)}${at + 110 < flat.length ? '…' : ''}`;
+      }
+    }
+    rows.push({ chat, snippet, score });
+  }
+  rows.sort((a, b) =>
+    Number(Boolean(b.chat.pinned)) - Number(Boolean(a.chat.pinned)) ||
+    b.score - a.score ||
+    Number(b.chat.updatedAt || 0) - Number(a.chat.updatedAt || 0));
+  return rows.slice(0, limit);
+}
+
+export function chatToMarkdown(chat) {
+  const title = String(chat?.title || 'New chat').trim() || 'New chat';
+  const lines = [`# ${title}`, ''];
+  const when = Number(chat?.updatedAt || 0);
+  if (when) lines.push(`_Exported from Memo Ai · last updated ${new Date(when).toLocaleString()}_`, '');
+  const messages = Array.isArray(chat?.messages) ? chat.messages : [];
+  let wrote = 0;
+  for (const msg of messages) {
+    const content = String(msg?.content || '').trim();
+    if (!content || msg?.pending) continue;
+    lines.push(msg.role === 'user' ? '## You' : '## Memo Ai', '', content, '');
+    const sources = Array.isArray(msg?.sources) ? msg.sources.filter((s) => s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url)) : [];
+    if (sources.length) {
+      lines.push('**Sources**', ...sources.map((s) => `- [${String(s.title || s.url).replace(/[\[\]]/g, '')}](${s.url})`), '');
+    }
+    wrote++;
+  }
+  if (!wrote) lines.push('_No messages in this chat yet._', '');
+  return lines.join('\n');
+}
+
+export function chatExportFilename(chat) {
+  const slug = String(chat?.title || 'memo-ai-chat').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'memo-ai-chat';
+  return `${slug}.md`;
+}
