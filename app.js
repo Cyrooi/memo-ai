@@ -1,7 +1,7 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=13';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=14';
 
-const APP_VERSION = 'v13';
+const APP_VERSION = 'v14';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
