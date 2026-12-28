@@ -603,3 +603,67 @@ export function branchChatFrom(chat, msgId = '', { newChatId = '', makeMsgId = n
     branchedFrom: { chatId: chat.id || '', title: baseTitle, msgId: msgId || messages[end]?.id || '', at: now }
   };
 }
+
+// ---------- Follow-up suggestions (v28) ----------
+// Muse-style next-step chips under the latest reply. Built locally from the
+// shape of the reply (code / table / list / long / short) — no extra AI call,
+// no cost, nothing leaves the device until the user taps a chip.
+export function followUpSuggestions(content = '', { limit = 4 } = {}) {
+  const text = String(content || '').trim();
+  if (text.length < 40) return [];
+  const max = Math.max(1, Math.min(4, Number(limit) || 4));
+  const hasCode = /```/.test(text);
+  const isHtmlCode = /```\s*(html|htm)\b/i.test(text);
+  const hasTable = /^\|.*\|\s*$/m.test(text) && /^\|[\s:|-]+\|\s*$/m.test(text);
+  const hasList = /^\s*(?:[-*+]|\d+[.)])\s+\S/m.test(text);
+  const isLong = text.length > 1200;
+  let out;
+  if (isHtmlCode) {
+    out = [
+      ['Make it look better', 'Improve the design of the HTML page in your last reply and give me the full updated HTML in one block.'],
+      ['Add a new feature', 'Add one useful new feature to the HTML page in your last reply and give me the full updated HTML in one block.'],
+      ['Explain this code', 'Explain the HTML code in your last reply step by step, in simple words.'],
+      ['Make it mobile-friendly', 'Make the HTML page in your last reply work well on a phone and give me the full updated HTML in one block.']
+    ];
+  } else if (hasCode) {
+    out = [
+      ['Explain this code', 'Explain the code in your last reply step by step, in simple words.'],
+      ['Add error handling', 'Add proper error handling to the code in your last reply and show the full updated code.'],
+      ['Write a quick test', 'Write a quick test for the code in your last reply and show how to run it.'],
+      ['Make it simpler', 'Rewrite the code in your last reply in a simpler way, keeping the same result.']
+    ];
+  } else if (hasTable) {
+    out = [
+      ['Summarise this table', 'Summarise the table in your last reply in a few short bullets.'],
+      ['What stands out?', 'What are the most important things that stand out in the table in your last reply?'],
+      ['Turn into action steps', 'Turn the table in your last reply into clear action steps I can follow.'],
+      ['Explain more simply', 'Explain your last reply more simply, in plain words.']
+    ];
+  } else if (isLong) {
+    out = [
+      ['Summarise in 5 bullets', 'Summarise your last reply in 5 short bullets.'],
+      ['Explain more simply', 'Explain your last reply more simply, in plain words.'],
+      ['Give a real example', 'Give a real-life example of what you explained in your last reply.'],
+      ['What should I do next?', 'Based on your last reply, what should I do next? Give clear steps.']
+    ];
+  } else if (hasList) {
+    out = [
+      ['Turn into a checklist', 'Turn your last reply into a simple checklist I can tick off.'],
+      ['Give a real example', 'Give a real-life example of what you explained in your last reply.'],
+      ['Explain more simply', 'Explain your last reply more simply, in plain words.'],
+      ['What should I do next?', 'Based on your last reply, what should I do next? Give clear steps.']
+    ];
+  } else {
+    out = [
+      ['Explain more simply', 'Explain your last reply more simply, in plain words.'],
+      ['Give a real example', 'Give a real-life example of what you explained in your last reply.'],
+      ['Tell me more', 'Tell me more about your last reply, with useful detail.'],
+      ['What should I do next?', 'Based on your last reply, what should I do next? Give clear steps.']
+    ];
+  }
+  const seen = new Set();
+  return out
+    .filter(([label]) => !seen.has(label) && seen.add(label))
+    .slice(0, max)
+    .map(([label, prompt]) => ({ label, prompt }));
+}

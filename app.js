@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=27';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=28';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=27';
+} from './web-tools.js?v=28';
 import {
   runPython,
   extractPdfText,
@@ -40,10 +40,11 @@ import {
   isPreviewableHtml,
   buildHtmlPreviewDoc,
   htmlPreviewFilename,
-  branchChatFrom
-} from './agent-tools.js?v=27';
+  branchChatFrom,
+  followUpSuggestions
+} from './agent-tools.js?v=28';
 
-const APP_VERSION = 'v27';
+const APP_VERSION = 'v28';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -698,7 +699,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=27' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=28' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2729,9 +2730,47 @@ function createMessageNode(msg) {
     }
 
     wrapper.appendChild(meta);
+
+    // Follow-up chips (v28): only under the latest reply, so tapping one
+    // continues this conversation. Built locally, no extra AI call.
+    const activeChat = getActiveChat();
+    const isLastMsg = !!activeChat && activeChat.messages[activeChat.messages.length - 1]?.id === msg.id;
+    const hasImages = Array.isArray(msg.images) && msg.images.length > 0;
+    if (isLastMsg && !msg.error && !hasImages && !/on this device/i.test(String(msg.provider || ''))) {
+      const suggestions = followUpSuggestions(msg.content);
+      if (suggestions.length) {
+        const row = document.createElement('div');
+        row.className = 'follow-up-row';
+        row.setAttribute('aria-label', 'Suggested follow-ups');
+        for (const sug of suggestions) {
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'follow-up-chip';
+          chip.textContent = sug.label;
+          chip.addEventListener('click', () => sendFollowUp(sug.prompt));
+          row.appendChild(chip);
+        }
+        wrapper.appendChild(row);
+      }
+    }
   }
 
   return wrapper;
+}
+
+// Send a tapped follow-up chip (v28) without eating a draft or attachments
+// waiting in the composer (same protection as edit/regenerate re-sends).
+function sendFollowUp(prompt) {
+  if (activeAbortController) { showToast('Wait for the reply to finish, or stop it first'); return; }
+  const draft = messageInput.value;
+  const heldFiles = pendingFiles;
+  pendingFiles = [];
+  const done = sendMessage(prompt);
+  messageInput.value = draft;
+  pendingFiles = heldFiles;
+  renderAttachmentBar();
+  autoSizeComposer();
+  return done;
 }
 
 function updateStreamingNode(msg) {
@@ -3202,7 +3241,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const memBlock = memoryPromptBlock(clean);
     if (memBlock) sysParts.push(memBlock);
