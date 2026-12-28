@@ -2680,3 +2680,24 @@ a:focus-visible {
   .model-select { width: min(132px, 34vw); font-size: 0.8rem; }
   .msg-provider-inline { max-width: 44vw; }
 }
+
+/* v21 Agent step 1 */
+.agent-steps{margin:2px 0 8px 30px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--accent-soft);display:flex;flex-direction:column;gap:5px}
+.agent-step{display:flex;gap:8px;align-items:flex-start;font-size:.84rem;color:var(--ink-muted);line-height:1.35}
+.agent-step-icon{flex:0 0 auto;width:18px;height:18px;border-radius:999px;background:var(--surface);border:1px solid var(--border);display:inline-flex;align-items:center;justify-content:center;font-size:.7rem;color:var(--ink)}
+.composer-icon-btn.agent-toggle.active,.composer-icon-btn.web-toggle.active{background:var(--accent);color:var(--accent-ink)}
+.attachment-bar{max-width:740px;margin:0 auto 6px;display:flex;flex-wrap:wrap;gap:6px;padding:0 4px}
+.attachment-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:.82rem;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attachment-chip button{font-size:1rem;line-height:1;opacity:.65}
+.code-block-actions{display:inline-flex;gap:4px}
+.code-run-btn{border:1px solid rgba(255,255,255,.25)}
+.code-run-output{margin:0;padding:10px 14px;border-top:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#A7F3D0;font-family:var(--font-mono);font-size:.82rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+.task-form{display:flex;gap:8px;margin-bottom:12px}
+.task-form input{flex:1;min-width:0;padding:11px 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--ink);font-size:16px}
+.task-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--accent-soft)}
+.task-row.done .task-title{text-decoration:line-through;opacity:.55}
+.task-check{flex:0 0 auto;width:26px;height:26px;border-radius:999px;border:2px solid var(--border-strong);display:inline-flex;align-items:center;justify-content:center;font-size:.85rem;color:var(--ok);background:var(--surface)}
+.task-bell{flex:0 0 auto;width:26px;text-align:center}
+.task-title{flex:1;min-width:0;overflow-wrap:anywhere;font-size:.94rem}
+.task-due{display:block;font-size:.78rem;color:var(--ink-subtle)}
+@media (max-width:520px){.agent-steps{margin-left:0}.composer{gap:2px}.composer-icon-btn{width:32px;height:32px}}

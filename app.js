@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=20';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=21';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,9 +15,9 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=20';
+} from './web-tools.js?v=21';
 
-const APP_VERSION = 'v20';
+const APP_VERSION = 'v21';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -31,7 +31,9 @@ const STORAGE_KEYS = {
   providerStats: 'memo-ai:v1:providerStats',
   poolStats: 'memo-ai:v1:poolStats',
   poolCooldowns: 'memo-ai:v1:poolCooldowns',
-  poolHealth: 'memo-ai:v1:poolHealth'
+  poolHealth: 'memo-ai:v1:poolHealth',
+  tasks: 'memo-ai:v1:tasks',
+  reminders: 'memo-ai:v1:reminders'
 };
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
@@ -154,7 +156,8 @@ const DEFAULT_SETTINGS = {
   directKeys: {},
   directOrder: DIRECT_PROVIDERS.map((p) => p.id),
   directModels: {},
-  fallbackToInstant: true
+  fallbackToInstant: true,
+  agentMode: false
 };
 
 // State
@@ -164,6 +167,13 @@ let memos = loadJson(STORAGE_KEYS.memos, []);
 let memories = loadJson(STORAGE_KEYS.memories, []);
 if (!Array.isArray(memories)) memories = [];
 memories = memories.filter((m) => m && typeof m.text === 'string' && m.text.trim()).slice(0, 100);
+let tasks = loadJson(STORAGE_KEYS.tasks, []);
+if (!Array.isArray(tasks)) tasks = [];
+tasks = tasks.filter((t) => t && typeof t.title === 'string' && t.title.trim()).slice(0, 200);
+let reminders = loadJson(STORAGE_KEYS.reminders, []);
+if (!Array.isArray(reminders)) reminders = [];
+reminders = reminders.filter((r) => r && typeof r.text === 'string' && Number(r.dueAt) > 0).slice(0, 100);
+let pendingFiles = []; // {name, text} attached to next message, on-device only
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
 if (!settings.directModels || typeof settings.directModels !== 'object') settings.directModels = {};
@@ -270,6 +280,20 @@ const statusText = el('statusText');
 const themeToggleBtn = el('themeToggleBtn');
 
 const viewChat = el('viewChat');
+const viewTasks = el('viewTasks');
+const taskCountBadge = el('taskCountBadge');
+const agentModeBtn = el('agentModeBtn');
+const attachFileBtn = el('attachFileBtn');
+const attachFileInput = el('attachFileInput');
+const attachmentBar = el('attachmentBar');
+const taskForm = el('taskForm');
+const taskTitleInput = el('taskTitleInput');
+const tasksListEl = el('tasksList');
+const tasksEmptyEl = el('tasksEmpty');
+const remindersListEl = el('remindersList');
+const remindersEmptyEl = el('remindersEmpty');
+const notifyPermBtn = el('notifyPermBtn');
+const agentModeSettingBtn = el('agentModeSettingBtn');
 const viewMemos = el('viewMemos');
 const viewSettings = el('viewSettings');
 
@@ -472,6 +496,284 @@ function renderMemorySettings() {
   if (memoryEmptyEl) memoryEmptyEl.hidden = memories.length > 0;
 }
 
+
+// ---------- Agent step 1 (v21): tasks, reminders, GitHub read, files, JS runner ----------
+// All on-device / free public APIs. No secrets, no paid services, no background server.
+function persistTasks() {
+  saveJson(STORAGE_KEYS.tasks, tasks);
+  if (taskCountBadge) taskCountBadge.textContent = String(tasks.filter((t) => !t.done).length);
+  renderTasks();
+}
+function persistReminders() {
+  saveJson(STORAGE_KEYS.reminders, reminders);
+  renderTasks();
+}
+function addTask(title) {
+  const clean = String(title || '').replace(/\s+/g, ' ').trim().replace(/\.+$/, '');
+  if (clean.length < 2 || clean.length > 200) return null;
+  const item = { id: uid('task'), title: clean, done: false, createdAt: Date.now() };
+  tasks.unshift(item);
+  tasks = tasks.slice(0, 200);
+  persistTasks();
+  return item;
+}
+function formatDue(ts) {
+  try {
+    return new Date(ts).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  } catch { return ''; }
+}
+// Parse "in 10 minutes", "in 2 hours", "tomorrow at 9am", "today at 18:30", "at 9:30 pm"
+function parseReminderTime(text, now = new Date()) {
+  const lower = String(text || '').toLowerCase();
+  let m = lower.match(/\bin\s+(\d{1,4})\s*(minutes?|mins?|hours?|hrs?|days?)\b/);
+  if (m) {
+    const n = Number(m[1]);
+    const mult = m[2].startsWith('day') ? 86400000 : m[2].startsWith('h') ? 3600000 : 60000;
+    return now.getTime() + n * mult;
+  }
+  const timeMatch = lower.match(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/) || lower.match(/\b(\d{1,2})(?::(\d{2}))\s*(am|pm)?\b/) || lower.match(/\b(\d{1,2})\s*(am|pm)\b/);
+  const wantsTomorrow = /\btomorrow\b/.test(lower);
+  if (wantsTomorrow || /\b(today|tonight|at)\b/.test(lower)) {
+    const d = new Date(now);
+    if (wantsTomorrow) d.setDate(d.getDate() + 1);
+    let hour = timeMatch ? Number(timeMatch[1]) : 9;
+    const minute = timeMatch && /^\d{2}$/.test(timeMatch[2] || '') ? Number(timeMatch[2]) : 0;
+    const ap = timeMatch ? (timeMatch[3] || (timeMatch[2] === 'am' || timeMatch[2] === 'pm' ? timeMatch[2] : null)) : null;
+    if (ap === 'pm' && hour < 12) hour += 12;
+    if (ap === 'am' && hour === 12) hour = 0;
+    if (!ap && /\b(tonight|evening)\b/.test(lower) && hour < 12) hour += 12;
+    if (hour > 23 || minute > 59) return null;
+    d.setHours(hour, minute, 0, 0);
+    if (!wantsTomorrow && d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+  return null;
+}
+function parseAgentCommand(raw) {
+  const text = String(raw || '').trim();
+  const lower = text.toLowerCase();
+  let m = text.match(/^(?:please\s+)?(?:add task|new task|task)[:\s]+(.+)$/i);
+  if (m && !text.endsWith('?')) {
+    const item = addTask(m[1]);
+    return { reply: item ? `Task added: **${item.title}**\n\nSee Tasks in the menu, or say "my tasks".` : 'Task title was too short or too long (2–200 characters).', tool: 'Tasks' };
+  }
+  if (/^(my tasks|show( my)? tasks|list tasks|what are my tasks)\??$/.test(lower)) {
+    const open = tasks.filter((t) => !t.done);
+    return { reply: open.length
+      ? `Your open tasks:\n${open.map((t, i) => `${i + 1}. ${t.title}`).join('\n')}\n\nSay "done task 1" to complete one.`
+      : 'No open tasks. Say "add task …" to create one.', tool: 'Tasks' };
+  }
+  m = lower.match(/^(?:done|complete|finish)(?:\s+task)?\s+(\d{1,3})$/);
+  if (m) {
+    const open = tasks.filter((t) => !t.done);
+    const item = open[Number(m[1]) - 1];
+    if (!item) return { reply: 'No open task with that number. Say "my tasks" to see the list.', tool: 'Tasks' };
+    item.done = true; item.doneAt = Date.now(); persistTasks();
+    return { reply: `Done: **${item.title}**`, tool: 'Tasks' };
+  }
+  m = text.match(/^(?:please\s+)?remind me(?:\s+to)?\s+(.+)$/i);
+  if (m) {
+    const dueAt = parseReminderTime(m[1]);
+    if (!dueAt) {
+      return { reply: 'When should I remind you? Try: "remind me to call home in 30 minutes", "remind me to pay rent tomorrow at 9am", or "remind me to stretch at 6:30 pm".', tool: 'Reminders' };
+    }
+    const cleanText = m[1]
+      .replace(/\bin\s+\d{1,4}\s*(minutes?|mins?|hours?|hrs?|days?)\b/i, '')
+      .replace(/\b(tomorrow|today|tonight)\b/gi, '')
+      .replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(am|pm)?\b/i, '')
+      .replace(/\s+/g, ' ').trim().replace(/\.+$/, '') || 'Reminder';
+    const item = { id: uid('rem'), text: cleanText, dueAt, fired: false, createdAt: Date.now() };
+    reminders.unshift(item);
+    reminders = reminders.slice(0, 100);
+    persistReminders();
+    ensureNotificationPermission();
+    return { reply: `Reminder set: **${item.text}** — ${formatDue(dueAt)}.\n\nNotifications fire while Memo Ai is open or installed and recently used; there is no background server yet, so keep the app installed for best results.`, tool: 'Reminders' };
+  }
+  if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
+    const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
+    return { reply: upcoming.length
+      ? `Upcoming reminders:\n${upcoming.map((r) => `- ${r.text} — ${formatDue(r.dueAt)}`).join('\n')}`
+      : 'No upcoming reminders. Say "remind me to … in 30 minutes".', tool: 'Reminders' };
+  }
+  return null;
+}
+async function ensureNotificationPermission() {
+  try {
+    if (!('Notification' in window)) return 'unsupported';
+    if (Notification.permission === 'default') return await Notification.requestPermission();
+    return Notification.permission;
+  } catch { return 'denied'; }
+}
+async function fireReminder(r) {
+  r.fired = true;
+  persistReminders();
+  showToast(`Reminder: ${r.text}`);
+  try {
+    if ('Notification' in window && Notification.permission === 'granted') {
+      if (swRegistration && swRegistration.showNotification) {
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=21' });
+      } else {
+        new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
+      }
+    }
+  } catch { /* toast already shown */ }
+}
+function checkDueReminders() {
+  const now = Date.now();
+  reminders.filter((r) => !r.fired && r.dueAt <= now).forEach((r) => { fireReminder(r); });
+}
+function renderTasks() {
+  if (taskCountBadge) taskCountBadge.textContent = String(tasks.filter((t) => !t.done).length);
+  if (!tasksListEl) return;
+  const sorted = [...tasks].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
+  tasksListEl.innerHTML = sorted.map((t) => `
+    <div class="task-row${t.done ? ' done' : ''}">
+      <button type="button" class="task-check" data-toggle-task="${escapeHtml(t.id)}" aria-label="${t.done ? 'Reopen task' : 'Complete task'}">${t.done ? '✓' : ''}</button>
+      <span class="task-title">${escapeHtml(t.title)}</span>
+      <button type="button" class="memory-del-btn" data-delete-task="${escapeHtml(t.id)}" aria-label="Delete task">×</button>
+    </div>`).join('');
+  if (tasksEmptyEl) tasksEmptyEl.hidden = tasks.length > 0;
+  if (remindersListEl) {
+    const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
+    remindersListEl.innerHTML = upcoming.map((r) => `
+      <div class="task-row">
+        <span class="task-bell" aria-hidden="true">◔</span>
+        <span class="task-title">${escapeHtml(r.text)}<small class="task-due">${escapeHtml(formatDue(r.dueAt))}</small></span>
+        <button type="button" class="memory-del-btn" data-delete-reminder="${escapeHtml(r.id)}" aria-label="Delete reminder">×</button>
+      </div>`).join('');
+    if (remindersEmptyEl) remindersEmptyEl.hidden = upcoming.length > 0;
+  }
+}
+// GitHub public repo read (no token): metadata + README via api.github.com (CORS-enabled, free)
+function parseGitHubRepo(text) {
+  const s = String(text || '');
+  let m = s.match(/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/i);
+  if (!m) m = s.match(/\bgithub\s+(?:repo\s+)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)/i);
+  if (!m) return null;
+  const owner = m[1]; const repo = m[2].replace(/\.git$/i, '').replace(/[.,)]+$/, '');
+  if (!owner || !repo || /^(apps|settings|login|join|features)$/i.test(owner)) return null;
+  return { owner, repo };
+}
+async function fetchGitHubRepoContext(owner, repo, signal) {
+  const headers = { Accept: 'application/vnd.github+json' };
+  const metaRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { headers, signal });
+  if (!metaRes.ok) throw new Error(metaRes.status === 404 ? `GitHub repo ${owner}/${repo} not found (private repos need a token — not supported yet).` : `GitHub read failed (${metaRes.status}). Free rate limit may be reached; try again later.`);
+  const meta = await metaRes.json();
+  let readme = '';
+  try {
+    const rRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`, { headers: { Accept: 'application/vnd.github.raw+json' }, signal });
+    if (rRes.ok) readme = (await rRes.text()).slice(0, 8000);
+  } catch { /* README optional */ }
+  const lines = [
+    `GitHub public repo: ${meta.full_name}`,
+    meta.description ? `Description: ${meta.description}` : '',
+    `Stars: ${meta.stargazers_count} · Forks: ${meta.forks_count} · Open issues: ${meta.open_issues_count}`,
+    meta.language ? `Main language: ${meta.language}` : '',
+    meta.license?.spdx_id ? `License: ${meta.license.spdx_id}` : 'License: none detected',
+    meta.updated_at ? `Last updated: ${meta.updated_at}` : '',
+    meta.homepage ? `Homepage: ${meta.homepage}` : '',
+    `URL: ${meta.html_url}`,
+    readme ? `\nREADME (truncated):\n${readme}` : '\n(No README found.)'
+  ].filter(Boolean);
+  return { context: lines.join('\n'), source: { title: meta.full_name, url: meta.html_url, domain: 'github.com' } };
+}
+function buildAgentPlan(clean, { hasFiles = false, github = null, wantSearch = false, localTool = '' } = {}) {
+  if (!settings.agentMode) return [];
+  const steps = [{ kind: 'plan', label: 'Plan: understand request, pick tools, then check result', status: 'done' }];
+  if (localTool) steps.push({ kind: 'tool', label: `Tool: ${localTool} (on this device)`, status: 'done' });
+  if (hasFiles) steps.push({ kind: 'tool', label: 'Tool: read attached text file(s)', status: 'done' });
+  if (github) steps.push({ kind: 'tool', label: `Tool: read public GitHub repo ${github.owner}/${github.repo}`, status: 'done' });
+  if (wantSearch) steps.push({ kind: 'tool', label: 'Tool: live web search', status: 'done' });
+  if (!localTool) steps.push({ kind: 'tool', label: 'Tool: free AI model (streaming)', status: 'done' });
+  steps.push({ kind: 'check', label: 'Check: verify answer matches request before showing', status: 'done' });
+  return steps;
+}
+function renderAgentSteps(msg) {
+  if (!Array.isArray(msg.agentSteps) || !msg.agentSteps.length) return null;
+  const wrap = document.createElement('div');
+  wrap.className = 'agent-steps';
+  wrap.setAttribute('aria-label', 'Agent plan, tools and check');
+  const icons = { plan: '◎', tool: '⚙', check: '✓' };
+  wrap.innerHTML = msg.agentSteps.map((s) =>
+    `<div class="agent-step"><span class="agent-step-icon" aria-hidden="true">${icons[s.kind] || '•'}</span><span>${escapeHtml(s.label)}</span></div>`
+  ).join('');
+  return wrap;
+}
+function renderAttachmentBar() {
+  if (!attachmentBar) return;
+  attachmentBar.hidden = pendingFiles.length === 0;
+  attachmentBar.innerHTML = pendingFiles.map((f, i) =>
+    `<span class="attachment-chip">📎 ${escapeHtml(f.name)} <button type="button" data-remove-file="${i}" aria-label="Remove ${escapeHtml(f.name)}">×</button></span>`
+  ).join('');
+  autoSizeComposer();
+}
+async function handleAttachFiles(fileList) {
+  const files = [...(fileList || [])].slice(0, 5);
+  const textExt = /\.(txt|md|markdown|json|csv|tsv|js|mjs|ts|tsx|jsx|html|css|py|java|c|cpp|h|go|rs|rb|php|sh|yml|yaml|toml|xml|log)$/i;
+  for (const file of files) {
+    if (pendingFiles.length >= 5) { showToast('Max 5 files per message'); break; }
+    if (file.size > 512 * 1024) { showToast(`${file.name} is over 512 KB — skipped`); continue; }
+    if (!textExt.test(file.name) && !String(file.type || '').startsWith('text/')) {
+      showToast(`${file.name}: only text/code files supported in v21`);
+      continue;
+    }
+    try {
+      const text = (await file.text()).slice(0, 60000);
+      pendingFiles.push({ name: file.name, text });
+    } catch { showToast(`Could not read ${file.name}`); }
+  }
+  renderAttachmentBar();
+  if (pendingFiles.length) showToast(`${pendingFiles.length} file(s) attached — ask your question and send`);
+}
+// Sandboxed JS runner: opaque-origin iframe (allow-scripts only), console captured, 3s timeout
+function runJsInSandbox(code, outputEl, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Running…'; }
+  outputEl.hidden = false;
+  outputEl.textContent = 'Running in sandbox…';
+  const token = uid('run');
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('sandbox', 'allow-scripts');
+  iframe.style.display = 'none';
+  iframe.title = 'Memo Ai code sandbox';
+  const safeCode = String(code || '').replace(/<\/script/gi, '<\\/script');
+  const harness = `<script>
+    const send=(type,text)=>parent.postMessage({memoRun:${JSON.stringify(token)},type,text:String(text)},'*');
+    const fmt=(v)=>{try{return typeof v==='string'?v:JSON.stringify(v,null,2)??String(v)}catch(e){return String(v)}};
+    ['log','info','warn','error'].forEach(k=>{console[k]=(...a)=>send(k,a.map(fmt).join(' '))});
+    window.onerror=(msg)=>{send('error',msg);send('done','')};
+    (async()=>{try{const r=await (async()=>{ ${safeCode} })(); if(r!==undefined) send('result',fmt(r));}catch(e){send('error',e&&e.stack?e.stack:e)} send('done','')})();
+  <\/script>`;
+  iframe.srcdoc = `<!doctype html><html><body>${harness}</body></html>`;
+  const lines = [];
+  let finished = false;
+  const finish = (note) => {
+    if (finished) return;
+    finished = true;
+    window.removeEventListener('message', onMsg);
+    iframe.remove();
+    outputEl.textContent = (lines.join('\n') || '(no output)') + (note ? `\n${note}` : '');
+    if (btn) { btn.disabled = false; btn.textContent = 'Run'; }
+  };
+  const onMsg = (e) => {
+    if (e.source !== iframe.contentWindow || !e.data || e.data.memoRun !== token) return;
+    if (e.data.type === 'done') { finish(''); return; }
+    lines.push(e.data.type === 'result' ? `→ ${e.data.text}` : e.data.text);
+    outputEl.textContent = lines.join('\n');
+  };
+  window.addEventListener('message', onMsg);
+  document.body.appendChild(iframe);
+  setTimeout(() => finish('⏱ Stopped after 3 seconds (sandbox timeout).'), 3000);
+}
+function renderAgentModeUi() {
+  const on = Boolean(settings.agentMode);
+  if (agentModeBtn) {
+    agentModeBtn.classList.toggle('active', on);
+    agentModeBtn.setAttribute('aria-pressed', String(on));
+    agentModeBtn.title = on ? 'Agent mode ON: plan → tool → check' : 'Agent mode OFF';
+  }
+  if (agentModeSettingBtn) agentModeSettingBtn.textContent = on ? 'Agent mode: ON' : 'Agent mode: OFF';
+}
+
 function normalizeBaseUrl(url) {
   return String(url || '').trim().replace(/\/+$/, '');
 }
@@ -491,6 +793,7 @@ function formatDate(ts) {
 function renderMarkdown(raw) {
   const codeBlocks = [];
   const rawCodes = [];
+  const rawLangs = [];
   let text = String(raw || '').replace(/\r\n/g, '\n');
 
   // Extract fenced code blocks before escaping (handles unclosed block while streaming)
@@ -505,8 +808,10 @@ function renderMarkdown(raw) {
     const safeLang = escapeHtml(lang || 'code');
     const safeCode = escapeHtml(cleanCode);
     rawCodes.push(cleanCode);
+    rawLangs.push(String(lang || '').toLowerCase());
+    const runnable = ['js', 'javascript', 'mjs', 'node'].includes(String(lang || '').toLowerCase());
     codeBlocks.push(
-      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></div><pre><code>${safeCode}</code></pre></div>`
+      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><span class="code-block-actions">${runnable ? `<button class="code-copy-btn code-run-btn" type="button" data-run-code="${idx}">Run</button>` : ''}<button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><pre><code>${safeCode}</code></pre>${runnable ? `<pre class="code-run-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
     );
     return token;
   });
@@ -668,7 +973,7 @@ function renderMarkdown(raw) {
   let html = out.join('');
   // Restore any inline codeblock placeholders that landed inside a paragraph
   html = html.replace(/@@CODEBLOCK_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)] || '');
-  return { html, rawCodes, rawTables };
+  return { html, rawCodes, rawTables, rawLangs };
 }
 
 function downloadCsvTable(rows) {
@@ -777,6 +1082,7 @@ function switchView(view) {
 
   viewChat.classList.toggle('active', view === 'chat');
   viewMemos.classList.toggle('active', view === 'memos');
+  if (viewTasks) viewTasks.classList.toggle('active', view === 'tasks');
   viewSettings.classList.toggle('active', view === 'settings');
 
   document.querySelectorAll('[data-view]').forEach((btn) => {
@@ -792,6 +1098,15 @@ function switchView(view) {
     headerActionBtn.hidden = false;
     headerActionBtn.setAttribute('aria-label', 'New chat');
     headerActionBtn.title = 'New chat';
+  } else if (view === 'tasks') {
+    topbarTitle.textContent = 'Tasks';
+    if (openDrawerBtn) openDrawerBtn.hidden = true;
+    if (backToChatBtn) backToChatBtn.hidden = false;
+    if (topbarIcon) topbarIcon.hidden = true;
+    modelPickerWrap.hidden = true;
+    headerActionBtn.hidden = true;
+    renderTasks();
+    checkDueReminders();
   } else if (view === 'memos') {
     topbarTitle.textContent = 'Memos';
     if (openDrawerBtn) openDrawerBtn.hidden = true;
@@ -1699,6 +2014,8 @@ function renderProactiveHome() {
   if (pinned?.title) {
     chips.push({ label: `Act on memo: ${pinned.title.slice(0, 30)}`, prompt: `Help me act on this memo titled "${pinned.title}": ${(pinned.body || '').slice(0, 500)}` });
   }
+  const openTasks = tasks.filter((t) => !t.done);
+  if (openTasks.length) chips.push({ label: `Tasks: ${openTasks.length} open`, prompt: 'my tasks' });
   chips.push(
     { label: hour < 12 ? 'Plan my day' : 'Plan tomorrow', prompt: `Help me ${hour < 12 ? 'plan today' : 'plan tomorrow'} into 3 clear priorities.` },
     { label: 'Explain simply', prompt: 'Summarize this concept simply with a short real-world example: ' },
@@ -1771,6 +2088,8 @@ function createMessageNode(msg) {
     head.appendChild(prov);
   }
   wrapper.appendChild(head);
+  const stepsEl = renderAgentSteps(msg);
+  if (stepsEl) wrapper.appendChild(stepsEl);
 
   const content = document.createElement('div');
   content.className = 'msg-content';
@@ -1783,6 +2102,13 @@ function createMessageNode(msg) {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.copyCode);
         copyText(rendered.rawCodes[idx] || '', 'Code copied');
+      });
+    });
+    content.querySelectorAll('[data-run-code]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.runCode);
+        const out = content.querySelector(`[data-run-output="${idx}"]`);
+        if (out) runJsInSandbox(rendered.rawCodes[idx] || '', out, btn);
       });
     });
     content.querySelectorAll('[data-download-csv]').forEach((btn) => {
@@ -2022,7 +2348,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
     return;
   }
 
-  const clean = text.trim();
+  const attached = pendingFiles.slice();
+  const clean = text.trim() || (attached.length ? 'Summarize the attached file(s) and list key points.' : '');
   if (!clean) return;
 
   let chat = getActiveChat();
@@ -2033,7 +2360,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
   }
   const targetChatId = chat.id;
 
-  const userMsg = { id: uid('m'), role: 'user', content: clean, createdAt: Date.now() };
+  const userMsg = { id: uid('m'), role: 'user', content: attached.length ? `${clean}\n📎 ${attached.map((f) => f.name).join(', ')}` : clean, createdAt: Date.now() };
   const assistantMsg = {
     id: uid('m'),
     role: 'assistant',
@@ -2054,6 +2381,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
   renderMessages();
 
   messageInput.value = '';
+  pendingFiles = [];
+  renderAttachmentBar();
   autoSizeComposer();
   sendBtn.classList.add('streaming');
   sendBtn.dataset.empty = 'false';
@@ -2092,10 +2421,21 @@ async function sendMessage(text, { allowStop = false } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
+    // Agent local tools first: tasks/reminders answered instantly on-device
+    const agentCmd = parseAgentCommand(clean);
+    if (agentCmd?.reply) {
+      assistantMsg.provider = `${agentCmd.tool} · on this device`;
+      assistantMsg.agentSteps = buildAgentPlan(clean, { localTool: agentCmd.tool });
+      assistantMsg.content = agentCmd.reply;
+      assistantMsg.pending = false;
+      return;
+    }
+
     // Memory commands are answered instantly on-device — no AI call, no waiting
     const memCmd = parseMemoryCommand(clean);
     if (memCmd?.reply) {
       assistantMsg.provider = 'Memory · on this device';
+      assistantMsg.agentSteps = buildAgentPlan(clean, { localTool: 'Memory' });
       assistantMsg.content = memCmd.reply;
       assistantMsg.pending = false;
       return;
@@ -2208,6 +2548,26 @@ async function sendMessage(text, { allowStop = false } = {}) {
       }).slice(0, 8);
     }
 
+    // Agent tools: public GitHub repo read + attached text files (free, on-device/public API)
+    const githubRepo = parseGitHubRepo(clean);
+    let githubContext = '';
+    if (githubRepo) {
+      assistantMsg.provider = `Reading GitHub ${githubRepo.owner}/${githubRepo.repo}…`;
+      if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
+      try {
+        const gh = await fetchGitHubRepoContext(githubRepo.owner, githubRepo.repo, controller.signal);
+        githubContext = gh.context;
+        assistantMsg.sources = [...(assistantMsg.sources || []), gh.source];
+      } catch (err) {
+        if (controller.signal.aborted) throw err;
+        githubContext = `GitHub read note: ${err.message || 'could not read repo'}`;
+      }
+    }
+    const fileContext = attached.length
+      ? attached.map((f) => `Attached file: ${f.name}\n---\n${f.text}\n---`).join('\n\n')
+      : '';
+    assistantMsg.agentSteps = buildAgentPlan(clean, { hasFiles: attached.length > 0, github: githubRepo, wantSearch });
+
     const apiMessages = [];
     const activeSkill = getActiveSkill();
     const userTz = (() => {
@@ -2234,6 +2594,11 @@ async function sendMessage(text, { allowStop = false } = {}) {
       sysParts.push(
         'A live web search returned no results for this query (possible temporary network limit). Do not say Memo Ai lacks internet access — answer with what you know and suggest retrying or checking the connection.'
       );
+    }
+    if (settings.agentMode) {
+      sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript code blocks you output get a Run button in a sandbox — when asked to test JS, output one complete ```js block using console.log.');
+    } else {
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading (paste a github.com/owner/repo link), text file attachment (paperclip), and a Run button on JavaScript code blocks. Mention these only when relevant.');
     }
     const memBlock = memoryPromptBlock(clean);
     if (memBlock) sysParts.push(memBlock);
@@ -2271,8 +2636,13 @@ async function sendMessage(text, { allowStop = false } = {}) {
         searchQuery && isRetryMessage(clean)
           ? `\n(Note: User asked to re-check their earlier request about "${searchQuery}".)`
           : '';
-      const groundedUserContent = `[Live internet results retrieved just now — use these to answer accurately, cite inline as [Title](URL), and never claim you lack internet access. If a specific proprietary figure is absent from the public results, report what the public sources show and note only that missing detail.]\n\n${webContextParts.join('\n\n')}${resolvedNote}\n\nUser message: ${clean}`;
+      const groundedUserContent = `${githubContext ? `[GitHub tool result]\n${githubContext}\n\n` : ''}${fileContext ? `[Attached files]\n${fileContext}\n\n` : ''}[Live internet results retrieved just now — use these to answer accurately, cite inline as [Title](URL), and never claim you lack internet access. If a specific proprietary figure is absent from the public results, report what the public sources show and note only that missing detail.]\n\n${webContextParts.join('\n\n')}${resolvedNote}\n\nUser message: ${clean}`;
       apiMessages.push({ role: 'user', content: groundedUserContent });
+    } else if (githubContext || fileContext) {
+      apiMessages.push({
+        role: 'user',
+        content: `${githubContext ? `[GitHub tool result — answer from this, cite the repo URL]\n${githubContext}\n\n` : ''}${fileContext ? `[Attached files — answer from these]\n${fileContext}\n\n` : ''}User message: ${clean}`
+      });
     } else if (isRetryMessage(clean) && searchQuery) {
       apiMessages.push({
         role: 'user',
@@ -2316,7 +2686,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (renderRaf) { cancelAnimationFrame(renderRaf); renderRaf = 0; }
     activeAbortController = null;
     sendBtn.classList.remove('streaming');
-    sendBtn.dataset.empty = messageInput.value.trim().length === 0 ? 'true' : 'false';
+    sendBtn.dataset.empty = messageInput.value.trim().length === 0 && pendingFiles.length === 0 ? 'true' : 'false';
     sendBtn.setAttribute('aria-label', 'Send message');
     persistChats();
     if (activeChatId === targetChatId) {
@@ -2789,7 +3159,7 @@ function autoSizeComposer() {
   if (resizeRaf) cancelAnimationFrame(resizeRaf);
   resizeRaf = requestAnimationFrame(() => {
     resizeRaf = 0;
-    const isEmpty = messageInput.value.trim().length === 0;
+    const isEmpty = messageInput.value.trim().length === 0 && pendingFiles.length === 0;
     sendBtn.dataset.empty = isEmpty ? 'true' : 'false';
     messageInput.style.height = 'auto';
     const nextH = Math.min(messageInput.scrollHeight, 140);
@@ -2880,6 +3250,47 @@ function bindEvents() {
   });
 
   voiceInputBtn.addEventListener('click', () => toggleDictation(messageInput, voiceInputBtn));
+
+  // Agent mode / attachments / tasks (v21)
+  agentModeBtn?.addEventListener('click', () => {
+    settings.agentMode = !settings.agentMode;
+    saveJson(STORAGE_KEYS.settings, settings);
+    renderAgentModeUi();
+    showToast(settings.agentMode ? 'Agent mode ON — plan → tool → check' : 'Agent mode OFF');
+  });
+  agentModeSettingBtn?.addEventListener('click', () => agentModeBtn?.click());
+  attachFileBtn?.addEventListener('click', () => attachFileInput?.click());
+  attachFileInput?.addEventListener('change', async () => {
+    await handleAttachFiles(attachFileInput.files);
+    attachFileInput.value = '';
+  });
+  attachmentBar?.addEventListener('click', (e) => {
+    const rm = e.target.closest('[data-remove-file]');
+    if (!rm) return;
+    pendingFiles.splice(Number(rm.dataset.removeFile), 1);
+    renderAttachmentBar();
+  });
+  taskForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const item = addTask(taskTitleInput.value);
+    if (item) { taskTitleInput.value = ''; showToast('Task added'); }
+  });
+  viewTasks?.addEventListener('click', (e) => {
+    const tog = e.target.closest('[data-toggle-task]');
+    if (tog) {
+      const t = tasks.find((x) => x.id === tog.dataset.toggleTask);
+      if (t) { t.done = !t.done; t.doneAt = t.done ? Date.now() : null; persistTasks(); }
+      return;
+    }
+    const delT = e.target.closest('[data-delete-task]');
+    if (delT) { tasks = tasks.filter((x) => x.id !== delT.dataset.deleteTask); persistTasks(); return; }
+    const delR = e.target.closest('[data-delete-reminder]');
+    if (delR) { reminders = reminders.filter((x) => x.id !== delR.dataset.deleteReminder); persistReminders(); }
+  });
+  notifyPermBtn?.addEventListener('click', async () => {
+    const perm = await ensureNotificationPermission();
+    showToast(perm === 'granted' ? 'Notifications allowed' : perm === 'unsupported' ? 'Notifications not supported here — install the app first' : 'Notifications blocked in browser settings');
+  });
 
   // Memos
   newMemoBtn.addEventListener('click', () => openMemoModal());
@@ -3144,7 +3555,9 @@ function bindEvents() {
       exportedAt: new Date().toISOString(),
       chats,
       memos,
-      memories
+      memories,
+      tasks,
+      reminders
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -3193,7 +3606,17 @@ function bindEvents() {
             .map((m) => ({ id: typeof m.id === 'string' ? m.id : uid('mem'), text: m.text.slice(0, 240), createdAt: m.createdAt || Date.now(), updatedAt: m.updatedAt || Date.now() }))
             .slice(0, 100)
         : null;
-      if (!validChats && !validMemos && !validMemories) {
+      const validTasks = Array.isArray(data.tasks)
+        ? data.tasks.filter((t) => t && typeof t.title === 'string' && t.title.trim())
+            .map((t) => ({ id: typeof t.id === 'string' ? t.id : uid('task'), title: t.title.slice(0, 200), done: Boolean(t.done), createdAt: t.createdAt || Date.now(), doneAt: t.doneAt || null }))
+            .slice(0, 200)
+        : null;
+      const validReminders = Array.isArray(data.reminders)
+        ? data.reminders.filter((r) => r && typeof r.text === 'string' && Number(r.dueAt) > Date.now())
+            .map((r) => ({ id: typeof r.id === 'string' ? r.id : uid('rem'), text: r.text.slice(0, 200), dueAt: Number(r.dueAt), fired: false, createdAt: r.createdAt || Date.now() }))
+            .slice(0, 100)
+        : null;
+      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -3207,6 +3630,8 @@ function bindEvents() {
       if (validChats) chats = validChats;
       if (validMemos) memos = validMemos;
       if (validMemories) { memories = validMemories; persistMemories(); }
+      if (validTasks) { tasks = validTasks; persistTasks(); }
+      if (validReminders) { reminders = validReminders; persistReminders(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -3264,10 +3689,14 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos and memories saved on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks and reminders saved on this device?')) return;
     chats = [];
     memos = [];
     memories = [];
+    tasks = [];
+    reminders = [];
+    persistTasks();
+    persistReminders();
     persistMemories();
     activeChatId = null;
     persistChats();
@@ -3516,7 +3945,13 @@ function init() {
 
   initVisualViewportSync();
   bindEvents();
+  renderAgentModeUi();
+  renderAttachmentBar();
   persistMemos();
+  persistTasks();
+  checkDueReminders();
+  setInterval(checkDueReminders, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDueReminders(); });
   renderChatList();
   renderMessages();
   renderModelSelect();

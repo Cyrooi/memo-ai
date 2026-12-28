@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=20">
+  <link rel="manifest" href="./manifest.webmanifest?v=21">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=20">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=20">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=20">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=21">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=21">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=21">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=20">
+  <link rel="stylesheet" href="./styles.css?v=21">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -69,6 +69,11 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           <span>Memos</span>
           <span class="nav-count" id="memoCountBadge">0</span>
+        </button>
+        <button class="nav-item" data-view="tasks" id="navTasks" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.2 1.2L7 4.5"/><path d="m3 12 1.2 1.2L7 10.5"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>
+          <span>Tasks</span>
+          <span class="nav-count" id="taskCountBadge">0</span>
         </button>
         <button class="nav-item" id="openSkillsNavBtn" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
@@ -198,10 +203,18 @@
               </button>
               <button class="active-skill-clear" id="clearSkillBtn" type="button" aria-label="Remove active skill">×</button>
             </div>
+            <div class="attachment-bar" id="attachmentBar" hidden></div>
             <form class="composer" id="composerForm">
               <button class="composer-icon-btn skills-trigger" id="openSkillsBtn" type="button" aria-label="Open GitHub Skills" title="Skills from GitHub">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
               </button>
+              <button class="composer-icon-btn agent-toggle" id="agentModeBtn" type="button" aria-label="Toggle agent mode" aria-pressed="false" title="Agent mode OFF">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M8 4h8"/><circle cx="9" cy="13.5" r="1" fill="currentColor"/><circle cx="15" cy="13.5" r="1" fill="currentColor"/></svg>
+              </button>
+              <button class="composer-icon-btn" id="attachFileBtn" type="button" aria-label="Attach text file" title="Attach text/code file">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              </button>
+              <input id="attachFileInput" type="file" multiple hidden accept=".txt,.md,.markdown,.json,.csv,.tsv,.js,.mjs,.ts,.tsx,.jsx,.html,.css,.py,.java,.c,.cpp,.h,.go,.rs,.rb,.php,.sh,.yml,.yaml,.toml,.xml,.log,text/*">
               <button class="composer-icon-btn web-toggle active" id="webSearchBtn" type="button" aria-label="Toggle live web search" aria-pressed="true" title="Smart web search: AUTO (only when needed)">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
               </button>
@@ -255,6 +268,33 @@
           </button>
         </section>
 
+        <!-- VIEW: TASKS -->
+        <section class="view" id="viewTasks" aria-label="Tasks and reminders">
+          <div class="page-scroll">
+            <div class="page-inner settings-stack">
+              <section class="settings-group">
+                <h2 class="settings-heading">Tasks</h2>
+                <p class="settings-desc">Saved only on this device. In chat say "add task …", "my tasks", or "done task 1".</p>
+                <form class="task-form" id="taskForm">
+                  <input id="taskTitleInput" type="text" placeholder="Add a task…" maxlength="200" aria-label="New task title">
+                  <button class="btn-primary" type="submit">Add</button>
+                </form>
+                <div id="tasksList" class="memory-list"></div>
+                <p class="field-hint" id="tasksEmpty">No tasks yet.</p>
+              </section>
+              <section class="settings-group">
+                <h2 class="settings-heading">Reminders</h2>
+                <p class="settings-desc">In chat say "remind me to … in 30 minutes" or "tomorrow at 9am". Notifications fire while Memo Ai is open or installed and recently used — no background server yet.</p>
+                <div id="remindersList" class="memory-list"></div>
+                <p class="field-hint" id="remindersEmpty">No upcoming reminders.</p>
+                <div class="settings-actions">
+                  <button class="btn-secondary" id="notifyPermBtn" type="button">Allow notifications</button>
+                </div>
+              </section>
+            </div>
+          </div>
+        </section>
+
         <!-- VIEW: SETTINGS -->
         <section class="view" id="viewSettings" aria-label="Settings">
           <div class="page-scroll">
@@ -270,6 +310,10 @@
                   <button class="settings-nav-card" type="button" data-view="memos">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                     <span>Memos</span>
+                  </button>
+                  <button class="settings-nav-card" type="button" data-view="tasks">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.2 1.2L7 4.5"/></svg>
+                    <span>Tasks</span>
                   </button>
                   <button class="settings-nav-card" type="button" id="openSkillsSettingsBtn">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
@@ -359,6 +403,14 @@
               </section>
 
               <section class="settings-group">
+                <h2 class="settings-heading">Agent mode (v21)</h2>
+                <p class="settings-desc">Plan → tool → check in chat, with free on-device tools: tasks, reminders, public GitHub repo reading (paste a github.com/owner/repo link), text file attachment (paperclip), and a Run button on JavaScript code blocks (sandboxed). No token, no paid service. It cannot edit repos, use Gmail/Calendar, or run in the background yet.</p>
+                <div class="settings-actions">
+                  <button class="btn-secondary" id="agentModeSettingBtn" type="button">Agent mode: OFF</button>
+                </div>
+              </section>
+
+              <section class="settings-group">
                 <h2 class="settings-heading">Memory</h2>
                 <p class="settings-desc">Facts Memo Ai remembers about you, saved only on this device. Say "remember that …" in chat to add one, "forget …" to remove one.</p>
                 <div id="memoryList" class="memory-list"></div>
@@ -382,7 +434,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v20</span>
+                  <span class="version-pill" id="appVersionBadge">v21</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened.</p>
                 <div class="data-actions">
@@ -458,6 +510,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=20"></script>
+  <script type="module" src="./app.js?v=21"></script>
 </body>
 </html>
