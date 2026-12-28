@@ -569,3 +569,37 @@ export function htmlPreviewFilename(code = '') {
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
   return `${slug || 'memo-ai-page'}.html`;
 }
+
+// ---------- Branch chat (v27) ----------
+// Muse-style branching: copy a chat up to and including one message into a
+// brand-new chat, so a different direction can be tried without losing the
+// original. Pure/on-device; caller supplies ids so this stays testable.
+export function branchChatFrom(chat, msgId = '', { newChatId = '', makeMsgId = null, now = Date.now() } = {}) {
+  const messages = Array.isArray(chat?.messages) ? chat.messages : [];
+  if (!messages.length) return null;
+  let end = messages.length - 1;
+  if (msgId) {
+    end = messages.findIndex((m) => m && m.id === msgId);
+    if (end < 0) return null;
+  }
+  const copied = [];
+  for (const m of messages.slice(0, end + 1)) {
+    if (!m || m.pending) continue;
+    let clone;
+    try { clone = JSON.parse(JSON.stringify(m)); } catch { continue; }
+    clone.id = makeMsgId ? makeMsgId() : `${m.id}_branch_${copied.length}`;
+    delete clone.pending;
+    copied.push(clone);
+  }
+  if (!copied.length) return null;
+  const baseTitle = String(chat.title || 'New chat').replace(/^Branch:\s*/i, '').trim() || 'New chat';
+  return {
+    id: newChatId || `chat_branch_${now}`,
+    title: `Branch: ${baseTitle}`.slice(0, 80),
+    messages: copied,
+    pinned: false,
+    archived: false,
+    updatedAt: now,
+    branchedFrom: { chatId: chat.id || '', title: baseTitle, msgId: msgId || messages[end]?.id || '', at: now }
+  };
+}

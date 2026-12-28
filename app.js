@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=26';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=27';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=26';
+} from './web-tools.js?v=27';
 import {
   runPython,
   extractPdfText,
@@ -39,10 +39,11 @@ import {
   planRegenerate,
   isPreviewableHtml,
   buildHtmlPreviewDoc,
-  htmlPreviewFilename
-} from './agent-tools.js?v=26';
+  htmlPreviewFilename,
+  branchChatFrom
+} from './agent-tools.js?v=27';
 
-const APP_VERSION = 'v26';
+const APP_VERSION = 'v27';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -697,7 +698,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=26' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=27' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2116,6 +2117,24 @@ function createNewChat(initialTitle = 'New chat') {
   return chat;
 }
 
+// Branch (v27): fork the active chat up to one message into a new chat.
+// The original is untouched; the branch opens ready to continue differently.
+function branchFromMessage(msg) {
+  if (activeAbortController) { showToast('Wait for the reply to finish, or stop it first'); return; }
+  const chat = getActiveChat();
+  const branch = branchChatFrom(chat, msg?.id || '', { newChatId: uid('chat'), makeMsgId: () => uid('msg') });
+  if (!branch) { showToast('Nothing to branch from here yet'); return; }
+  chats.unshift(branch);
+  activeChatId = branch.id;
+  editingMsgId = null;
+  persistChats();
+  renderChatList();
+  renderMessages();
+  switchView('chat');
+  showToast(`Branched \u2014 ${branch.messages.length} message${branch.messages.length === 1 ? '' : 's'} copied, original kept`);
+  messageInput.focus();
+}
+
 function deleteChat(chatId) {
   chats = chats.filter((c) => c.id !== chatId);
   if (expandedChatActionsId === chatId) expandedChatActionsId = null;
@@ -2242,6 +2261,7 @@ function renderChatList() {
           <button type="button" data-chat-act="pin" data-chat-id="${escapeHtml(c.id)}">${c.pinned ? 'Unpin' : 'Pin'}</button>
           <button type="button" data-chat-act="rename" data-chat-id="${escapeHtml(c.id)}">Rename</button>
           <button type="button" data-chat-act="archive" data-chat-id="${escapeHtml(c.id)}">${c.archived ? 'Unarchive' : 'Archive'}</button>
+          <button type="button" data-chat-act="duplicate" data-chat-id="${escapeHtml(c.id)}">Duplicate</button>
           <button type="button" data-chat-act="export" data-chat-id="${escapeHtml(c.id)}">Export .md</button>
           <button type="button" class="chat-act-danger" data-chat-act="delete" data-chat-id="${escapeHtml(c.id)}">Delete</button>
         </div>` : ''}
@@ -2268,6 +2288,16 @@ function handleChatAction(act, chatId) {
       renderMessages();
     }
     showToast(chat.archived ? 'Chat archived' : 'Chat restored to Active');
+  } else if (act === 'duplicate') {
+    const copy = branchChatFrom(chat, '', { newChatId: uid('chat'), makeMsgId: () => uid('msg') });
+    if (!copy) { showToast('Nothing to duplicate yet \u2014 chat is empty'); return; }
+    copy.title = `Copy: ${String(chat.title || 'New chat').replace(/^Copy:\s*/i, '')}`.slice(0, 80);
+    chats.unshift(copy);
+    expandedChatActionsId = null;
+    persistChats();
+    renderChatList();
+    showToast('Chat duplicated');
+    return;
   } else if (act === 'export') {
     downloadTextFile(chatExportFilename(chat), chatToMarkdown(chat), 'text/markdown');
     showToast('Chat exported as Markdown');
@@ -2404,6 +2434,11 @@ function createMessageNode(msg) {
       editingMsgId = msg.id; renderMessages();
     });
     meta.appendChild(editBtn);
+    const branchBtn = document.createElement('button');
+    branchBtn.type = 'button'; branchBtn.className = 'msg-action-btn'; branchBtn.textContent = 'Branch';
+    branchBtn.title = 'Start a new chat from here, keeping this chat as is';
+    branchBtn.addEventListener('click', () => branchFromMessage(msg));
+    meta.appendChild(branchBtn);
     wrapper.appendChild(meta);
     return wrapper;
   }
@@ -2663,6 +2698,13 @@ function createMessageNode(msg) {
       meta.appendChild(regenBtn);
     }
 
+    const branchBtn = document.createElement('button');
+    branchBtn.type = 'button';
+    branchBtn.className = 'msg-action-btn';
+    branchBtn.textContent = 'Branch';
+    branchBtn.title = 'Start a new chat from here, keeping this chat as is';
+    branchBtn.addEventListener('click', () => branchFromMessage(msg));
+    meta.appendChild(branchBtn);
     if (!msg.error) {
       const listenBtn = document.createElement('button');
       listenBtn.type = 'button';
@@ -3160,7 +3202,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, and Edit (on your messages) / Regenerate (on replies). Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const memBlock = memoryPromptBlock(clean);
     if (memBlock) sysParts.push(memBlock);
