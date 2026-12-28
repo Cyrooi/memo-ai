@@ -13,7 +13,9 @@ A calm, mobile-first AI chat assistant and smart memo notebook. Designed as an i
 - **Optional Higher-Limit Free Modes:**
   - **Direct keys mode:** Add your own no-card free-tier keys for Groq, Google Gemini (AI Studio), OpenRouter (strictly locked to `:free` models), Cerebras, or Mistral (free Experiment plan).
   - **FreeLLMAPI server mode:** Connect to any self-hosted FreeLLMAPI endpoint (`/llm/v1` via local proxy, or your own HTTPS URL + unified key) to pool 87 free providers.
-- **iOS & Android Home Screen App:** Full `manifest.webmanifest`, `apple-touch-icon`, safe-area insets for notch/Dynamic Island/Home Indicator, `100dvh` mobile layout, `16px+` inputs (no iOS zoom), and offline service worker.
+- **Live Web Search & Link Reader (\$0, No Key Needed):** Built-in CORS-enabled internet search directly from your phone/browser connection with automatic failover (**Keenable Search** → **Firecrawl Search** → **Google News RSS** → **Wikipedia**), pasted URL reading, clickable source citations, and a one-tap **Globe** toggle in the composer.
+- **One-Tap CSV / Excel Download:** Any Markdown table in an AI reply gets a **Download CSV** button that opens directly in Excel, Numbers, or Google Sheets.
+- **iOS & Android Home Screen App:** Full `manifest.webmanifest`, `apple-touch-icon`, safe-area insets for notch/Dynamic Island/Home Indicator, `visualViewport` keyboard sync, `16px+` inputs (no iOS zoom), and auto-updating offline service worker.
 - **Smart Memos:** Capture text or voice memos, pin/tag/search them, save any AI chat reply to Memos in one tap, and run AI actions (**Summarize**, **Action items**, **Polish**, **Chat with AI**).
 - **Private & Local-First:** All chats, memos, and optional keys live only on your device (`localStorage`), with JSON backup Export/Import.
 

@@ -1,7 +1,17 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=15';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=16';
+import {
+  extractUrls,
+  shouldSearchWeb,
+  buildSearchQuery,
+  searchWeb,
+  fetchWebPages,
+  fetchLiveWeatherIfRelevant,
+  fetchLiveCurrencyIfRelevant,
+  formatSourcesForPrompt
+} from './web-tools.js?v=16';
 
-const APP_VERSION = 'v15';
+const APP_VERSION = 'v16';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -100,6 +110,7 @@ const IS_LOCAL_PROXY_HOST =
 
 const DEFAULT_SETTINGS = {
   mode: 'instant', // 'instant' | 'direct' | 'freellmapi'
+  webSearchMode: 'auto', // 'auto' | 'always' | 'off'
   gatewayUrl: IS_LOCAL_PROXY_HOST ? '/llm/v1' : '',
   gatewayKey: '',
   selectedModel: 'auto',
@@ -183,6 +194,7 @@ const bannerSetupBtn = el('bannerSetupBtn');
 const messagesEl = el('messages');
 const composerForm = el('composerForm');
 const messageInput = el('messageInput');
+const webSearchBtn = el('webSearchBtn');
 const voiceInputBtn = el('voiceInputBtn');
 const sendBtn = el('sendBtn');
 
@@ -204,6 +216,8 @@ const gatewayKeyInput = el('gatewayKeyInput');
 const directProvidersList = el('directProvidersList');
 const saveConnectionBtn = el('saveConnectionBtn');
 const testFeedback = el('testFeedback');
+const testWebSearchBtn = el('testWebSearchBtn');
+const webSearchFeedback = el('webSearchFeedback');
 const nativeInstallBtn = el('nativeInstallBtn');
 const systemPromptInput = el('systemPromptInput');
 const exportDataBtn = el('exportDataBtn');
@@ -326,8 +340,32 @@ function renderMarkdown(raw) {
 
   const lines = text.split('\n');
   const out = [];
+  const rawTables = [];
   let listType = null;
   let para = [];
+
+  const unescapeForCsv = (s) =>
+    String(s || '')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&amp;', '&')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 ($2)')
+      .trim();
+
+  const splitTableRow = (row) =>
+    row
+      .trim()
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map((c) => c.trim());
+
+  const isTableSep = (row) =>
+    /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(row.trim());
 
   const flushPara = () => {
     if (para.length) {
@@ -342,7 +380,8 @@ function renderMarkdown(raw) {
     }
   };
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const trimmed = line.trim();
     if (!trimmed) {
       flushPara();
@@ -355,6 +394,29 @@ function renderMarkdown(raw) {
       flushPara();
       closeList();
       out.push(codeBlocks[Number(cbMatch[1])]);
+      continue;
+    }
+
+    // Markdown table: header row + separator row + 1+ body rows
+    if (trimmed.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      flushPara();
+      closeList();
+      const headerCells = splitTableRow(trimmed);
+      const rows = [headerCells.map(unescapeForCsv)];
+      let j = i + 2;
+      const bodyHtml = [];
+      while (j < lines.length && lines[j].trim().includes('|') && lines[j].trim()) {
+        const cells = splitTableRow(lines[j].trim());
+        rows.push(cells.map(unescapeForCsv));
+        bodyHtml.push(`<tr>${headerCells.map((_, ci) => `<td>${inlineFormat(cells[ci] || '')}</td>`).join('')}</tr>`);
+        j++;
+      }
+      const tIdx = rawTables.length;
+      rawTables.push(rows);
+      out.push(
+        `<div class="md-table-wrap"><div class="md-table-head"><span>Table (${rows.length - 1} rows)</span><button class="table-csv-btn" type="button" data-download-csv="${tIdx}">Download CSV</button></div><div class="md-table-scroll"><table class="md-table"><thead><tr>${headerCells.map((h) => `<th>${inlineFormat(h)}</th>`).join('')}</tr></thead><tbody>${bodyHtml.join('')}</tbody></table></div></div>`
+      );
+      i = j - 1;
       continue;
     }
 
@@ -415,7 +477,31 @@ function renderMarkdown(raw) {
   let html = out.join('');
   // Restore any inline codeblock placeholders that landed inside a paragraph
   html = html.replace(/@@CODEBLOCK_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)] || '');
-  return { html, rawCodes };
+  return { html, rawCodes, rawTables };
+}
+
+function downloadCsvTable(rows) {
+  if (!Array.isArray(rows) || !rows.length) return;
+  const csv = rows
+    .map((row) =>
+      row
+        .map((cell) => {
+          const val = String(cell ?? '');
+          return /[",\n\r]/.test(val) ? `"${val.replaceAll('"', '""')}"` : val;
+        })
+        .join(',')
+    )
+    .join('\r\n');
+  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `memo-ai-table-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  showToast('CSV downloaded (opens in Excel)');
 }
 
 // Theme
@@ -1100,7 +1186,8 @@ function createMessageNode(msg) {
   if (msg.provider) {
     const prov = document.createElement('span');
     prov.className = 'msg-provider-inline';
-    prov.textContent = msg.provider;
+    const srcCount = Array.isArray(msg.sources) ? msg.sources.length : 0;
+    prov.textContent = !msg.pending && srcCount > 0 ? `${msg.provider} · ${srcCount} sources` : msg.provider;
     head.appendChild(prov);
   }
   wrapper.appendChild(head);
@@ -1118,8 +1205,56 @@ function createMessageNode(msg) {
         copyText(rendered.rawCodes[idx] || '', 'Code copied');
       });
     });
+    content.querySelectorAll('[data-download-csv]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.downloadCsv);
+        downloadCsvTable(rendered.rawTables[idx]);
+      });
+    });
   }
   wrapper.appendChild(content);
+
+  if (!msg.pending && Array.isArray(msg.sources) && msg.sources.length > 0) {
+    const sourcesEl = document.createElement('div');
+    sourcesEl.className = 'msg-sources';
+    sourcesEl.setAttribute('aria-label', 'Web sources');
+    msg.sources.forEach((s) => {
+      if (!s || !s.url) return;
+      let host = '';
+      try {
+        const u = new URL(s.url);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+        host = u.hostname.replace(/^www\./, '');
+      } catch {
+        return;
+      }
+      const a = document.createElement('a');
+      a.className = 'source-chip';
+      a.href = s.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.title = s.title || s.url;
+      if (host) {
+        const fav = document.createElement('img');
+        fav.className = 'source-chip-icon';
+        fav.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`;
+        fav.alt = '';
+        fav.width = 14;
+        fav.height = 14;
+        fav.loading = 'lazy';
+        fav.onerror = () => fav.remove();
+        a.appendChild(fav);
+      }
+      const txt = document.createElement('span');
+      txt.className = 'source-chip-text';
+      txt.textContent = s.domain || host || s.title || s.url;
+      a.appendChild(txt);
+      sourcesEl.appendChild(a);
+    });
+    if (sourcesEl.children.length > 0) {
+      wrapper.appendChild(sourcesEl);
+    }
+  }
 
   if (!msg.pending && msg.content) {
     const meta = document.createElement('div');
@@ -1233,6 +1368,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     role: 'assistant',
     content: '',
     provider: '',
+    sources: [],
     pending: true,
     error: false,
     stopped: false,
@@ -1254,20 +1390,6 @@ async function sendMessage(text, { allowStop = false } = {}) {
 
   const controller = new AbortController();
   activeAbortController = controller;
-
-  const apiMessages = [];
-  const activeSkill = getActiveSkill();
-  const sysParts = [];
-  if (settings.systemPrompt?.trim()) sysParts.push(settings.systemPrompt.trim());
-  if (activeSkill) sysParts.push(`[Active Skill: ${activeSkill.name} — ${activeSkill.repo}]\n${activeSkill.prompt}`);
-  if (sysParts.length) {
-    apiMessages.push({ role: 'system', content: sysParts.join('\n\n') });
-  }
-  // Keep recent context window lightweight on mobile for faster TTFB
-  const history = chat.messages.filter((m) => !m.pending && !m.error && !m.stopped).slice(-16);
-  for (const m of history) {
-    apiMessages.push({ role: m.role, content: m.content });
-  }
 
   // Throttle DOM markdown updates (~35ms) for silky 60-120fps streaming on iOS Safari
   let updateTimer = 0;
@@ -1295,6 +1417,120 @@ async function sendMessage(text, { allowStop = false } = {}) {
   };
 
   try {
+    // Live Internet: read pasted URLs and/or run zero-key web search right from the user's connection
+    const webMode = settings.webSearchMode || 'auto';
+    const pastedUrls = webMode !== 'off' ? extractUrls(clean, 2) : [];
+    const wantSearch = shouldSearchWeb(clean, webMode);
+    let searchQuery = '';
+    const webContextParts = [];
+    const collectedSources = [];
+
+    if (pastedUrls.length || wantSearch) {
+      assistantMsg.provider = pastedUrls.length && !wantSearch ? 'Reading link…' : 'Searching the web…';
+      if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
+
+      const prevUsers = chat.messages.filter((m) => m.role === 'user' && m.id !== userMsg.id);
+      const prevUserText = prevUsers[prevUsers.length - 1]?.content || '';
+      searchQuery = wantSearch ? buildSearchQuery(clean, prevUserText) : '';
+
+      const tasks = [];
+      if (pastedUrls.length) {
+        tasks.push(
+          fetchWebPages(pastedUrls, { signal: controller.signal })
+            .then((pages) => {
+              if (pages.length) {
+                collectedSources.push(...pages);
+                webContextParts.push(formatSourcesForPrompt(pages, ''));
+              }
+            })
+            .catch(() => {})
+        );
+      }
+      tasks.push(
+        fetchLiveWeatherIfRelevant(clean, controller.signal)
+          .then((w) => {
+            if (w) {
+              collectedSources.unshift(w);
+              webContextParts.unshift(formatSourcesForPrompt([w], ''));
+            }
+          })
+          .catch(() => {})
+      );
+      tasks.push(
+        fetchLiveCurrencyIfRelevant(clean, controller.signal)
+          .then((fx) => {
+            if (fx) {
+              collectedSources.unshift(fx);
+              webContextParts.unshift(formatSourcesForPrompt([fx], ''));
+            }
+          })
+          .catch(() => {})
+      );
+      if (wantSearch && searchQuery) {
+        tasks.push(
+          searchWeb(searchQuery, { maxResults: 6, signal: controller.signal })
+            .then(({ results }) => {
+              if (results.length) {
+                collectedSources.push(...results);
+                webContextParts.push(formatSourcesForPrompt(results, searchQuery));
+              }
+            })
+            .catch(() => {})
+        );
+      }
+
+      await Promise.all(tasks);
+      if (controller.signal.aborted) throw controller.signal.reason || new DOMException('Aborted', 'AbortError');
+
+      // Deduplicate sources by URL
+      const seenUrls = new Set();
+      assistantMsg.sources = collectedSources.filter((s) => {
+        if (!s?.url || seenUrls.has(s.url)) return false;
+        seenUrls.add(s.url);
+        return true;
+      }).slice(0, 8);
+    }
+
+    const apiMessages = [];
+    const activeSkill = getActiveSkill();
+    const userTz = (() => {
+      try {
+        return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      } catch {
+        return 'UTC';
+      }
+    })();
+    const nowLabel = new Date().toLocaleString(undefined, {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    const sysParts = [];
+    if (settings.systemPrompt?.trim()) sysParts.push(settings.systemPrompt.trim());
+    sysParts.push(
+      `Current local date & time: ${nowLabel} (${userTz}). Memo Ai has built-in live internet search, news, weather, currency rates, and URL reading enabled (mode: ${webMode}) using the user's connection. Answer directly and accurately like a real-time search engine. When a user asks for Excel or spreadsheet files, output a clean Markdown table — Memo Ai automatically adds a one-tap CSV/Excel download button to every table.`
+    );
+    if (webContextParts.length) {
+      sysParts.push(
+        `Use the live internet results below to answer accurately and up to date. Cite sources inline as [Title](URL). Never claim you lack internet access. If a specific proprietary figure is not present in the public results, state what the public sources show and note only the missing detail.\n\n${webContextParts.join('\n\n')}`
+      );
+    } else if (webMode !== 'off' && wantSearch) {
+      sysParts.push(
+        'A live web search returned no results for this query (possible temporary network limit). Do not say Memo Ai lacks internet access — answer with what you know and suggest retrying or checking the connection.'
+      );
+    }
+    if (activeSkill) sysParts.push(`[Active Skill: ${activeSkill.name} — ${activeSkill.repo}]\n${activeSkill.prompt}`);
+    apiMessages.push({ role: 'system', content: sysParts.join('\n\n') });
+
+    // Keep recent context window lightweight on mobile for faster TTFB
+    const history = chat.messages.filter((m) => !m.pending && !m.error && !m.stopped).slice(-16);
+    for (const m of history) {
+      apiMessages.push({ role: m.role, content: m.content });
+    }
+
     await streamChatCompletion({
       messages: apiMessages,
       signal: controller.signal,
@@ -1571,6 +1807,25 @@ function renderSettingsForm() {
         ${p.freeNote ? `<span class="field-hint">${escapeHtml(p.freeNote)}</span>` : ''}
       </div>`;
   }).join('');
+
+  renderWebSearchUi();
+}
+
+function renderWebSearchUi() {
+  const mode = ['auto', 'always', 'off'].includes(settings.webSearchMode) ? settings.webSearchMode : 'auto';
+  const enabled = mode !== 'off';
+  if (webSearchBtn) {
+    webSearchBtn.classList.toggle('active', enabled);
+    webSearchBtn.setAttribute('aria-pressed', String(enabled));
+    webSearchBtn.title = enabled
+      ? `Live web search: ${mode === 'always' ? 'ALWAYS' : 'ON'}`
+      : 'Live web search: OFF';
+  }
+  document.querySelectorAll('.web-mode-btn').forEach((btn) => {
+    const active = btn.dataset.webMode === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', String(active));
+  });
 }
 
 // GitHub Skills library helpers
@@ -1906,6 +2161,47 @@ function bindEvents() {
     } finally {
       saveConnectionBtn.disabled = false;
       saveConnectionBtn.textContent = orig;
+    }
+  });
+
+  webSearchBtn?.addEventListener('click', () => {
+    settings.webSearchMode = settings.webSearchMode === 'off' ? 'auto' : 'off';
+    saveJson(STORAGE_KEYS.settings, settings);
+    renderWebSearchUi();
+    showToast(settings.webSearchMode === 'off' ? 'Live web search off' : 'Live web search on');
+  });
+
+  document.querySelectorAll('.web-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      settings.webSearchMode = btn.dataset.webMode || 'auto';
+      saveJson(STORAGE_KEYS.settings, settings);
+      renderWebSearchUi();
+    });
+  });
+
+  testWebSearchBtn?.addEventListener('click', async () => {
+    testWebSearchBtn.disabled = true;
+    const orig = testWebSearchBtn.textContent;
+    testWebSearchBtn.textContent = 'Searching…';
+    if (webSearchFeedback) {
+      webSearchFeedback.className = 'test-feedback';
+      webSearchFeedback.textContent = 'Checking live web search…';
+    }
+    try {
+      const { results, engine } = await searchWeb('latest world news', { maxResults: 3 });
+      if (webSearchFeedback) {
+        webSearchFeedback.className = 'test-feedback ok';
+        webSearchFeedback.textContent = `Working! ${results.length} live results via ${engine}.`;
+      }
+      showToast('Live web search ready');
+    } catch (err) {
+      if (webSearchFeedback) {
+        webSearchFeedback.className = 'test-feedback error';
+        webSearchFeedback.textContent = err?.message || 'Could not reach web search.';
+      }
+    } finally {
+      testWebSearchBtn.disabled = false;
+      testWebSearchBtn.textContent = orig;
     }
   });
 

@@ -14,6 +14,7 @@ const NO_CACHE_FILES = new Set([
   'app.js',
   'styles.css',
   'skills-data.js',
+  'web-tools.js',
   'manifest.webmanifest'
 ]);
 
