@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=30';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=31';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=30';
+} from './web-tools.js?v=31';
 import {
   runPython,
   extractPdfText,
@@ -45,10 +45,13 @@ import {
   toggleFeedback,
   feedbackGuidance,
   matchSlashCommands,
-  expandSlashCommand
-} from './agent-tools.js?v=30';
+  expandSlashCommand,
+  BUILTIN_PROMPTS,
+  normalizeSavedPrompts,
+  makeSavedPrompt
+} from './agent-tools.js?v=31';
 
-const APP_VERSION = 'v30';
+const APP_VERSION = 'v31';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -68,7 +71,8 @@ const STORAGE_KEYS = {
   calendarEvents: 'memo-ai:v1:calendarEvents',
   githubToken: 'memo-ai:v1:githubToken',
   worker: 'memo-ai:v1:worker',
-  lastBriefingDate: 'memo-ai:v1:lastBriefingDate'
+  lastBriefingDate: 'memo-ai:v1:lastBriefingDate',
+  savedPrompts: 'memo-ai:v1:savedPrompts'
 };
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
@@ -212,6 +216,7 @@ reminders = reminders.filter((r) => r && typeof r.text === 'string' && Number(r.
 let calendarEvents = loadJson(STORAGE_KEYS.calendarEvents, []);
 if (!Array.isArray(calendarEvents)) calendarEvents = [];
 calendarEvents = calendarEvents.filter((e) => e && typeof e.title === 'string' && Number(e.startAt) > 0).slice(0, 1000);
+let savedPrompts = normalizeSavedPrompts(loadJson(STORAGE_KEYS.savedPrompts, []));
 let pendingGithubWrite = null;
 // Conversation library (v24)
 let chatSearchQuery = '';
@@ -385,6 +390,8 @@ const bannerSetupBtn = el('bannerSetupBtn');
 const messagesEl = el('messages');
 const composerForm = el('composerForm');
 const slashMenu = el('slashMenu');
+const promptLibrary = el('promptLibrary');
+const promptLibraryBtn = el('promptLibraryBtn');
 const messageInput = el('messageInput');
 const webSearchBtn = el('webSearchBtn');
 const voiceInputBtn = el('voiceInputBtn');
@@ -704,7 +711,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=30' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=31' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3043,7 +3050,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
   const displayClean = text.trim() || (attached.length ? 'Summarize the attached file(s) and list key points.' : '');
   if (!displayClean) return;
   // Slash commands (v30): bubble keeps "/task …", tools/AI get the expanded text
-  const slash = attached.length ? null : expandSlashCommand(displayClean);
+  const slash = attached.length ? null : expandSlashCommand(displayClean, savedPrompts);
   let clean = displayClean;
 
   let chat = getActiveChat();
@@ -3077,6 +3084,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
 
   messageInput.value = '';
   hideSlashMenu();
+  hidePromptLibrary();
   pendingFiles = [];
   renderAttachmentBar();
   autoSizeComposer();
@@ -3304,7 +3312,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /help) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /help), and a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const fbGuide = feedbackGuidance(chat.messages);
     if (fbGuide) sysParts.push(fbGuide);
@@ -3926,6 +3934,44 @@ function pickSlashCommand(name) {
   messageInput.focus();
 }
 
+
+// Prompt library (v31): built-in templates + prompts saved on this device.
+// Picking one only fills the composer (a draft is kept, the prompt is added
+// after it); nothing is sent until the user taps Send.
+function persistSavedPrompts() { saveJson(STORAGE_KEYS.savedPrompts, savedPrompts); }
+function hidePromptLibrary() { if (promptLibrary) { promptLibrary.hidden = true; promptLibrary.innerHTML = ''; } }
+function renderPromptLibrary() {
+  if (!promptLibrary) return;
+  const row = (p, saved) => `
+    <div class="prompt-item">
+      <button type="button" class="prompt-use" data-prompt-use="${escapeHtml(p.id)}" data-prompt-saved="${saved ? '1' : ''}">
+        <span class="prompt-title">${escapeHtml(p.title)}</span>
+        <span class="prompt-text">${escapeHtml(p.text.replace(/\s+/g, ' ').slice(0, 90))}</span>
+      </button>
+      ${saved ? `<button type="button" class="prompt-delete" data-prompt-delete="${escapeHtml(p.id)}" aria-label="Delete saved prompt">×</button>` : ''}
+    </div>`;
+  promptLibrary.innerHTML = `
+    <div class="prompt-library-head">
+      <strong>Prompt library</strong>
+      <button type="button" class="prompt-save" data-prompt-save>Save current draft</button>
+    </div>
+    <p class="prompt-library-note">Tap a prompt to put it in the message box. Nothing is sent until you tap Send.</p>
+    ${savedPrompts.length ? `<p class="prompt-group">Saved by you</p>${savedPrompts.map((p) => row(p, true)).join('')}` : ''}
+    <p class="prompt-group">Built-in</p>
+    ${BUILTIN_PROMPTS.map((p) => row(p, false)).join('')}`;
+  promptLibrary.hidden = false;
+}
+function usePrompt(id, saved) {
+  const p = (saved ? savedPrompts : BUILTIN_PROMPTS).find((x) => x.id === id);
+  if (!p) return;
+  const draft = messageInput.value.trim();
+  messageInput.value = draft && !draft.startsWith('/') ? `${messageInput.value.replace(/\s+$/, '')}\n${p.text}` : p.text;
+  hidePromptLibrary();
+  hideSlashMenu();
+  autoSizeComposer();
+  messageInput.focus();
+}
+
 // Event bindings
 function bindEvents() {
   openDrawerBtn.addEventListener('click', () => setDrawerOpen(true));
@@ -4012,6 +4058,31 @@ function bindEvents() {
   slashMenu?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-slash]');
     if (btn) pickSlashCommand(btn.dataset.slash);
+  });
+  promptLibraryBtn?.addEventListener('click', () => {
+    if (promptLibrary && !promptLibrary.hidden) hidePromptLibrary();
+    else { hideSlashMenu(); renderPromptLibrary(); }
+  });
+  promptLibrary?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-prompt-save]')) {
+      const made = makeSavedPrompt(messageInput.value, savedPrompts, { id: uid('prompt') });
+      if (!made.ok) { showToast(made.reason); return; }
+      savedPrompts = [made.prompt, ...savedPrompts];
+      persistSavedPrompts();
+      renderPromptLibrary();
+      showToast('Prompt saved on this device');
+      return;
+    }
+    const del = e.target.closest('[data-prompt-delete]');
+    if (del) {
+      savedPrompts = savedPrompts.filter((p) => p.id !== del.dataset.promptDelete);
+      persistSavedPrompts();
+      renderPromptLibrary();
+      showToast('Saved prompt deleted');
+      return;
+    }
+    const use = e.target.closest('[data-prompt-use]');
+    if (use) usePrompt(use.dataset.promptUse, use.dataset.promptSaved === '1');
   });
   messageInput.addEventListener('keydown', (e) => {
     if (slashMenu && !slashMenu.hidden) {
@@ -4441,7 +4512,8 @@ function bindEvents() {
       memories,
       tasks,
       reminders,
-      calendarEvents
+      calendarEvents,
+      savedPrompts
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -4505,7 +4577,8 @@ function bindEvents() {
             .map((e) => ({ id: typeof e.id === 'string' ? e.id : uid('cal'), title: e.title.slice(0, 200), startAt: Number(e.startAt), endAt: Number(e.endAt) || Number(e.startAt) + 3600000, allDay: Boolean(e.allDay), location: String(e.location || '').slice(0, 200), description: String(e.description || '').slice(0, 2000), recurring: Boolean(e.recurring), source: 'backup', createdAt: e.createdAt || Date.now(), updatedAt: e.updatedAt || Date.now() }))
             .slice(0, 1000)
         : null;
-      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar) {
+      const validPrompts = Array.isArray(data.savedPrompts) ? normalizeSavedPrompts(data.savedPrompts) : null;
+      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -4522,6 +4595,7 @@ function bindEvents() {
       if (validTasks) { tasks = validTasks; persistTasks(); }
       if (validReminders) { reminders = validReminders; persistReminders(); }
       if (validCalendar) { calendarEvents = validCalendar; persistCalendar(); }
+      if (validPrompts) { savedPrompts = validPrompts; persistSavedPrompts(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -4579,13 +4653,15 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events and saved GitHub/Worker tokens on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts and saved GitHub/Worker tokens on this device?')) return;
     chats = [];
     memos = [];
     memories = [];
     tasks = [];
     reminders = [];
     calendarEvents = [];
+    savedPrompts = [];
+    persistSavedPrompts();
     try { localStorage.removeItem(STORAGE_KEYS.githubToken); localStorage.removeItem(STORAGE_KEYS.worker); localStorage.removeItem(STORAGE_KEYS.lastBriefingDate); } catch {}
     persistCalendar(); renderGithubTokenStatus(); renderWorkerStatus('Forgotten on this device.');
     persistTasks();

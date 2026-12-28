@@ -714,7 +714,8 @@ export const SLASH_COMMANDS = [
   { name: 'search', hint: 'Search the web with sources', usage: '/search latest Chennai weather', needsArg: true },
   { name: 'explain', hint: 'Explain simply, with an example', usage: '/explain how flights are priced', needsArg: true },
   { name: 'summarise', hint: 'Summarise text in short bullets', usage: '/summarise <paste text>', needsArg: true },
-  { name: 'code', hint: 'Write code with a Run button', usage: '/code a stopwatch in JavaScript', needsArg: true }
+  { name: 'code', hint: 'Write code with a Run button', usage: '/code a stopwatch in JavaScript', needsArg: true },
+  { name: 'prompts', hint: 'Your prompt library — built-in + saved', usage: '/prompts', needsArg: false }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -733,7 +734,7 @@ export function slashHelpText() {
 // Expand a sent "/command args" message.
 // Returns { text } to run through the normal path, { reply } to answer
 // on-device, or null when it is not a known slash command (sent as-is).
-export function expandSlashCommand(input = '') {
+export function expandSlashCommand(input = '', savedPrompts = []) {
   const m = String(input || '').trim().match(/^\/([a-z-]+)(?:\s+([\s\S]+))?$/i);
   if (!m) return null;
   const name = m[1].toLowerCase();
@@ -741,6 +742,7 @@ export function expandSlashCommand(input = '') {
   const cmd = SLASH_COMMANDS.find((c) => c.name === name);
   if (!cmd) return null;
   if (name === 'help') return { reply: slashHelpText() };
+  if (name === 'prompts') return { reply: promptLibraryText(savedPrompts) };
   if (cmd.needsArg && !arg) {
     return { reply: `Add something after it, like \`${cmd.usage}\`. Type \`/help\` to see all commands.` };
   }
@@ -760,4 +762,54 @@ export function expandSlashCommand(input = '') {
     case 'code': return { text: `Write ${arg}. Give one complete runnable code block (JavaScript or Python where it fits, so the Run button works), then a one-line note on how to use it.` };
     default: return null;
   }
+}
+
+
+// ---------- Prompt library (v31) ----------
+// Muse-style reusable prompts: built-in templates plus prompts the user
+// saves from the composer. Pure/on-device; picking one only fills the
+// composer, nothing is sent (and no AI call is made) until Send is tapped.
+export const BUILTIN_PROMPTS = [
+  { id: 'builtin-plan', title: 'Plan my week', text: 'Help me organise my week into 3 clear priorities, with one next step for each.' },
+  { id: 'builtin-explain', title: 'Explain simply', text: 'Explain this simply, in plain words, with one real example: ' },
+  { id: 'builtin-draft', title: 'Draft a polite reply', text: 'Draft a short, polite message about: ' },
+  { id: 'builtin-ideas', title: 'Brainstorm ideas', text: 'Brainstorm 5 practical ideas for: ' },
+  { id: 'builtin-checklist', title: 'Turn into a checklist', text: 'Turn this into a simple checklist I can tick off, in order:\n\n' },
+  { id: 'builtin-check', title: 'Check before I send', text: 'Check this text for mistakes and unclear parts. Keep my meaning, show the fixed version, then list what you changed:\n\n' }
+];
+
+export function normalizeSavedPrompts(list = []) {
+  const seen = new Set();
+  const out = [];
+  for (const p of Array.isArray(list) ? list : []) {
+    const text = String(p?.text || '').trim().slice(0, 2000);
+    if (!text) continue;
+    const key = text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const title = String(p?.title || '').trim().slice(0, 60) || text.replace(/\s+/g, ' ').slice(0, 48);
+    out.push({ id: typeof p?.id === 'string' && p.id ? p.id : `prompt_${out.length}`, title, text, createdAt: Number(p?.createdAt) || 0 });
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+export function makeSavedPrompt(text = '', existing = [], { id = '', now = Date.now() } = {}) {
+  const clean = String(text || '').trim().slice(0, 2000);
+  if (clean.length < 3) return { ok: false, reason: 'Type a prompt first, then save it.' };
+  if (/^\/(help|prompts)\b/i.test(clean)) return { ok: false, reason: 'That is a slash command, not a prompt to save.' };
+  const dup = normalizeSavedPrompts(existing).some((p) => p.text.toLowerCase() === clean.toLowerCase())
+    || BUILTIN_PROMPTS.some((p) => p.text.trim().toLowerCase() === clean.toLowerCase());
+  if (dup) return { ok: false, reason: 'That prompt is already in your library.' };
+  if (normalizeSavedPrompts(existing).length >= 50) return { ok: false, reason: 'Prompt library is full (50 saved). Delete one first.' };
+  return { ok: true, prompt: { id: id || `prompt_${now}`, title: clean.replace(/\s+/g, ' ').slice(0, 48), text: clean, createdAt: now } };
+}
+
+export function promptLibraryText(savedPrompts = []) {
+  const saved = normalizeSavedPrompts(savedPrompts);
+  const lines = ['**Prompt library** — tap the bookmark button above the message box to use one (it only fills the box; you still tap Send).', '', 'Built-in:'];
+  for (const p of BUILTIN_PROMPTS) lines.push(`- **${p.title}**`);
+  lines.push('', saved.length ? 'Saved by you:' : 'Saved by you: none yet. Type a prompt, open the library, and tap "Save current draft".');
+  for (const p of saved) lines.push(`- **${p.title}**`);
+  return lines.join('\n');
 }
