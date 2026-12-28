@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v21';
+const CACHE_VERSION = 'v22';
 const CACHE_NAME = `memo-ai-shell-${CACHE_VERSION}`;
 const CRITICAL_ASSETS = [
   './index.html',
@@ -6,6 +6,7 @@ const CRITICAL_ASSETS = [
   `./app.js?v=${CACHE_VERSION.slice(1)}`,
   `./skills-data.js?v=${CACHE_VERSION.slice(1)}`,
   `./web-tools.js?v=${CACHE_VERSION.slice(1)}`,
+  `./agent-tools.js?v=${CACHE_VERSION.slice(1)}`,
   `./manifest.webmanifest?v=${CACHE_VERSION.slice(1)}`
 ];
 const OPTIONAL_ASSETS = [
@@ -96,6 +97,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/app.js') ||
     url.pathname.endsWith('/skills-data.js') ||
     url.pathname.endsWith('/web-tools.js') ||
+    url.pathname.endsWith('/agent-tools.js') ||
     url.pathname.endsWith('/styles.css') ||
     url.pathname.endsWith('/manifest.webmanifest') ||
     url.pathname.endsWith('/index.html');

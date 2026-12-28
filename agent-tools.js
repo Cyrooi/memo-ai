@@ -1,0 +1,321 @@
+// Memo Ai agent step 2 (v22) — free, lazy-loaded browser tools.
+// Heavy engines (Pyodide / PDF.js / Tesseract.js) download from CDN only on first use.
+// No paid services, no API keys, files stay on-device for PDF/OCR/Python.
+
+const PYODIDE_BASE = 'https://cdn.jsdelivr.net/pyodide/v0.26.2/full/';
+const PDFJS_VERSION = '4.5.136';
+const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+
+// ---------- Python runner (Pyodide in an isolated Web Worker) ----------
+// Worker has no DOM and no access to page localStorage (where optional keys live).
+let pyWorker = null;
+let pySeq = 0;
+const pyPending = new Map();
+
+function getPyWorker() {
+  if (pyWorker) return pyWorker;
+  const src = `
+    importScripts(${JSON.stringify(PYODIDE_BASE + 'pyodide.js')});
+    let ready = null;
+    async function init() {
+      if (!ready) {
+        ready = loadPyodide({ indexURL: ${JSON.stringify(PYODIDE_BASE)} });
+      }
+      return ready;
+    }
+    self.onmessage = async (e) => {
+      const { id, code } = e.data || {};
+      const lines = [];
+      try {
+        self.postMessage({ id, type: 'status', text: 'Loading Python (first run downloads ~10 MB, then cached)…' });
+        const py = await init();
+        py.setStdout({ batched: (s) => { lines.push(s); self.postMessage({ id, type: 'line', text: s }); } });
+        py.setStderr({ batched: (s) => { lines.push(s); self.postMessage({ id, type: 'line', text: s }); } });
+        try { await py.loadPackagesFromImports(code); } catch (err) { /* stdlib-only fallback */ }
+        const result = await py.runPythonAsync(code);
+        if (result !== undefined && result !== null) {
+          const text = '→ ' + String(result);
+          lines.push(text);
+          self.postMessage({ id, type: 'line', text });
+        }
+        self.postMessage({ id, type: 'done', text: lines.join('\\n') });
+      } catch (err) {
+        self.postMessage({ id, type: 'error', text: String((err && err.message) || err) });
+      }
+    };
+  `;
+  pyWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+  pyWorker.onmessage = (e) => {
+    const { id, type, text } = e.data || {};
+    const pending = pyPending.get(id);
+    if (!pending) return;
+    if (type === 'status' || type === 'line') pending.onLine?.(text, type);
+    if (type === 'done') { pyPending.delete(id); pending.resolve(text); }
+    if (type === 'error') { pyPending.delete(id); pending.reject(new Error(text)); }
+  };
+  pyWorker.onerror = (e) => {
+    for (const [, p] of pyPending) p.reject(new Error(e.message || 'Python worker failed to load (check connection).'));
+    pyPending.clear();
+    pyWorker = null;
+  };
+  return pyWorker;
+}
+
+export function runPython(code, { onLine = null, timeoutMs = 90000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++pySeq;
+    const timer = setTimeout(() => {
+      pyPending.delete(id);
+      // A hung interpreter cannot be interrupted politely — kill and respawn next run.
+      try { pyWorker?.terminate(); } catch { /* ignore */ }
+      pyWorker = null;
+      reject(new Error(`Stopped after ${Math.round(timeoutMs / 1000)}s (Python sandbox timeout).`));
+    }, timeoutMs);
+    pyPending.set(id, {
+      onLine,
+      resolve: (v) => { clearTimeout(timer); resolve(v); },
+      reject: (err) => { clearTimeout(timer); reject(err); }
+    });
+    try {
+      getPyWorker().postMessage({ id, code: String(code || '') });
+    } catch (err) {
+      clearTimeout(timer);
+      pyPending.delete(id);
+      reject(err);
+    }
+  });
+}
+
+// ---------- PDF text extraction (PDF.js, lazy) ----------
+let pdfjsPromise = null;
+function loadPdfJs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import(`https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.min.mjs`)
+      .then((lib) => {
+        lib.GlobalWorkerOptions.workerSrc =
+          `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.worker.min.mjs`;
+        return lib;
+      })
+      .catch((err) => { pdfjsPromise = null; throw err; });
+  }
+  return pdfjsPromise;
+}
+
+export async function extractPdfText(file, { maxPages = 30, maxChars = 60000, onStatus = null } = {}) {
+  onStatus?.('Loading PDF reader…');
+  const pdfjs = await loadPdfJs();
+  const data = new Uint8Array(await file.arrayBuffer());
+  const pdf = await pdfjs.getDocument({ data }).promise;
+  const pages = Math.min(pdf.numPages, maxPages);
+  const parts = [`PDF: ${file.name} (${pdf.numPages} page${pdf.numPages === 1 ? '' : 's'}${pdf.numPages > pages ? `, first ${pages} read` : ''})`];
+  let chars = 0;
+  for (let p = 1; p <= pages; p++) {
+    onStatus?.(`Reading PDF page ${p}/${pages}…`);
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    const text = tc.items.map((it) => it.str).join(' ').replace(/\s+/g, ' ').trim();
+    if (text) parts.push(`[Page ${p}] ${text}`);
+    chars += text.length;
+    if (chars > maxChars) break;
+  }
+  try { await pdf.destroy(); } catch { /* ignore */ }
+  const out = parts.join('\n\n').slice(0, maxChars);
+  if (parts.length === 1) {
+    return `${out}\n\n(No extractable text — this looks like a scanned/image PDF. Attach a page as an image for OCR.)`;
+  }
+  return out;
+}
+
+// ---------- Image OCR (Tesseract.js, lazy, on-device) ----------
+let tesseractPromise = null;
+function loadTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!tesseractPromise) {
+    tesseractPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = TESSERACT_URL;
+      s.async = true;
+      s.onload = () => (window.Tesseract ? resolve(window.Tesseract) : reject(new Error('OCR engine failed to start.')));
+      s.onerror = () => { tesseractPromise = null; reject(new Error('Could not download OCR engine (check connection).')); };
+      document.head.appendChild(s);
+    });
+  }
+  return tesseractPromise;
+}
+
+export async function ocrImage(file, { onStatus = null } = {}) {
+  onStatus?.('Loading OCR (first run downloads engine, then cached)…');
+  const Tesseract = await loadTesseract();
+  const worker = await Tesseract.createWorker('eng', 1, {
+    logger: (m) => {
+      if (m.status === 'recognizing text') onStatus?.(`OCR ${Math.round((m.progress || 0) * 100)}%…`);
+    }
+  });
+  try {
+    const { data } = await worker.recognize(file);
+    const text = String(data?.text || '').trim();
+    const conf = Math.round(data?.confidence || 0);
+    return text
+      ? `Image OCR (${file.name}, confidence ${conf}%):\n${text.slice(0, 60000)}`
+      : `Image: ${file.name} — OCR found no readable text. Describe what you need from this image; Memo Ai cannot see image details beyond OCR yet.`;
+  } finally {
+    try { await worker.terminate(); } catch { /* ignore */ }
+  }
+}
+
+// ---------- Agent tool-call parsing (multi-step loop protocol) ----------
+// Model emits: <memo-tool>{"tool":"web_search","query":"..."}</memo-tool>
+export function parseToolCalls(text, max = 3) {
+  const calls = [];
+  const re = /<memo-tool>\s*(\{[\s\S]*?\})\s*<\/memo-tool>/g;
+  let m;
+  while ((m = re.exec(String(text || ''))) && calls.length < max) {
+    try {
+      const obj = JSON.parse(m[1]);
+      if (obj && typeof obj.tool === 'string') calls.push(obj);
+    } catch { /* ignore malformed */ }
+  }
+  return calls;
+}
+
+export function stripToolCalls(text) {
+  return String(text || '').replace(/<memo-tool>[\s\S]*?<\/memo-tool>/g, '').trim();
+}
+
+// ---------- Project export (.zip, store-only writer, no library) ----------
+const CRC_TABLE = (() => {
+  const table = new Int32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c;
+  }
+  return table;
+})();
+
+export function crc32(bytes) {
+  let crc = -1;
+  for (let i = 0; i < bytes.length; i++) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ bytes[i]) & 0xff];
+  return (crc ^ -1) >>> 0;
+}
+
+export function createZipBlob(files) {
+  const enc = new TextEncoder();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  const now = new Date();
+  const dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+  const dosDate = (((now.getFullYear() - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+  for (const f of files) {
+    const nameBytes = enc.encode(f.name);
+    const data = typeof f.content === 'string' ? enc.encode(f.content) : f.content;
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true); // UTF-8 filename flag
+    local.setUint16(8, 0, true); // store
+    local.setUint16(10, dosTime, true);
+    local.setUint16(12, dosDate, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true);
+    local.setUint16(26, nameBytes.length, true);
+    chunks.push(new Uint8Array(local.buffer), nameBytes, data);
+
+    const cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true);
+    cen.setUint16(4, 20, true);
+    cen.setUint16(6, 20, true);
+    cen.setUint16(8, 0x0800, true);
+    cen.setUint16(10, 0, true);
+    cen.setUint16(12, dosTime, true);
+    cen.setUint16(14, dosDate, true);
+    cen.setUint32(16, crc, true);
+    cen.setUint32(20, data.length, true);
+    cen.setUint32(24, data.length, true);
+    cen.setUint16(28, nameBytes.length, true);
+    cen.setUint32(42, offset, true);
+    central.push(new Uint8Array(cen.buffer), nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const centralSize = central.reduce((n, c) => n + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+
+const LANG_EXT = {
+  js: 'js', javascript: 'js', mjs: 'mjs', node: 'js', ts: 'ts', typescript: 'ts',
+  jsx: 'jsx', tsx: 'tsx', py: 'py', python: 'py', html: 'html', css: 'css',
+  json: 'json', md: 'md', markdown: 'md', sh: 'sh', bash: 'sh', sql: 'sql',
+  java: 'java', c: 'c', cpp: 'cpp', go: 'go', rs: 'rs', rb: 'rb', php: 'php',
+  yml: 'yml', yaml: 'yml', toml: 'toml', xml: 'xml', txt: 'txt', csv: 'csv'
+};
+
+function safeProjectPath(name) {
+  const clean = String(name || '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter((seg) => seg && seg !== '.' && seg !== '..')
+    .join('/')
+    .replace(/[^A-Za-z0-9._/-]/g, '-')
+    .slice(0, 120);
+  return clean || 'file.txt';
+}
+
+// Extract code blocks from a reply into project files, honouring filename hints:
+// a preceding line like `src/app.js` / **index.html** / File: main.py, or a first
+// comment line like // app.js, # main.py, <!-- index.html -->
+export function projectFilesFromMarkdown(markdown) {
+  const text = String(markdown || '');
+  const files = [];
+  const used = new Map();
+  const re = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
+  let m;
+  let idx = 0;
+  while ((m = re.exec(text))) {
+    idx++;
+    const lang = (m[1] || '').toLowerCase();
+    const code = m[2].replace(/\n$/, '');
+    const beforeLines = text.slice(Math.max(0, m.index - 220), m.index).trimEnd().split('\n');
+    const before = beforeLines.slice(-2).join('\n');
+    let name = '';
+    const hint = before.match(/(?:file(?:name)?\s*[:=]\s*|`|\*\*|#{1,4}\s+)([A-Za-z0-9._/-]+\.[A-Za-z0-9]{1,8})(?:`|\*\*)?\s*:?\s*$/i);
+    if (hint) name = hint[1];
+    if (!name) {
+      const firstLine = code.split('\n')[0] || '';
+      const commentHint = firstLine.match(/^(?:\/\/|#|<!--|\/\*)\s*(?:file(?:name)?\s*[:=]\s*)?([A-Za-z0-9._/-]+\.[A-Za-z0-9]{1,8})\b/);
+      if (commentHint) name = commentHint[1];
+    }
+    if (!name) name = `file-${idx}.${LANG_EXT[lang] || 'txt'}`;
+    name = safeProjectPath(name);
+    if (used.has(name)) {
+      const n = used.get(name) + 1;
+      used.set(name, n);
+      name = name.replace(/(\.[^.]+)$/, `-${n}$1`);
+    } else {
+      used.set(name, 1);
+    }
+    files.push({ name, content: code + '\n' });
+  }
+  return files;
+}
+
+// ---------- Voice output text cleanup ----------
+export function stripForSpeech(markdown) {
+  return String(markdown || '')
+    .replace(/```[\s\S]*?```/g, ' Code block omitted. ')
+    .replace(/<memo-tool>[\s\S]*?<\/memo-tool>/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[#>*_`|~-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 4000);
+}

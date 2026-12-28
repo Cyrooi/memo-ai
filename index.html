@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=21">
+  <link rel="manifest" href="./manifest.webmanifest?v=22">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=21">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=21">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=21">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=22">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=22">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=22">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=21">
+  <link rel="stylesheet" href="./styles.css?v=22">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -211,10 +211,10 @@
               <button class="composer-icon-btn agent-toggle" id="agentModeBtn" type="button" aria-label="Toggle agent mode" aria-pressed="false" title="Agent mode OFF">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M8 4h8"/><circle cx="9" cy="13.5" r="1" fill="currentColor"/><circle cx="15" cy="13.5" r="1" fill="currentColor"/></svg>
               </button>
-              <button class="composer-icon-btn" id="attachFileBtn" type="button" aria-label="Attach text file" title="Attach text/code file">
+              <button class="composer-icon-btn" id="attachFileBtn" type="button" aria-label="Attach file" title="Attach text/code, PDF, or image (OCR)">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               </button>
-              <input id="attachFileInput" type="file" multiple hidden accept=".txt,.md,.markdown,.json,.csv,.tsv,.js,.mjs,.ts,.tsx,.jsx,.html,.css,.py,.java,.c,.cpp,.h,.go,.rs,.rb,.php,.sh,.yml,.yaml,.toml,.xml,.log,text/*">
+              <input id="attachFileInput" type="file" multiple hidden accept=".txt,.md,.markdown,.json,.csv,.tsv,.js,.mjs,.ts,.tsx,.jsx,.html,.css,.py,.java,.c,.cpp,.h,.go,.rs,.rb,.php,.sh,.yml,.yaml,.toml,.xml,.log,.pdf,text/*,application/pdf,image/*">
               <button class="composer-icon-btn web-toggle active" id="webSearchBtn" type="button" aria-label="Toggle live web search" aria-pressed="true" title="Smart web search: AUTO (only when needed)">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
               </button>
@@ -403,10 +403,11 @@
               </section>
 
               <section class="settings-group">
-                <h2 class="settings-heading">Agent mode (v21)</h2>
-                <p class="settings-desc">Plan → tool → check in chat, with free on-device tools: tasks, reminders, public GitHub repo reading (paste a github.com/owner/repo link), text file attachment (paperclip), and a Run button on JavaScript code blocks (sandboxed). No token, no paid service. It cannot edit repos, use Gmail/Calendar, or run in the background yet.</p>
+                <h2 class="settings-heading">Agent mode (v22)</h2>
+                <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. It cannot edit repos, use Gmail/Calendar, see image details beyond OCR, or run in the background yet.</p>
                 <div class="settings-actions">
                   <button class="btn-secondary" id="agentModeSettingBtn" type="button">Agent mode: OFF</button>
+                  <button class="btn-secondary" id="voiceOutputSettingBtn" type="button">Speak replies: OFF</button>
                 </div>
               </section>
 
@@ -434,7 +435,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v21</span>
+                  <span class="version-pill" id="appVersionBadge">v22</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened.</p>
                 <div class="data-actions">
@@ -510,6 +511,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=21"></script>
+  <script type="module" src="./app.js?v=22"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=21';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=22';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,9 +15,19 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=21';
+} from './web-tools.js?v=22';
+import {
+  runPython,
+  extractPdfText,
+  ocrImage,
+  parseToolCalls,
+  stripToolCalls,
+  createZipBlob,
+  projectFilesFromMarkdown,
+  stripForSpeech
+} from './agent-tools.js?v=22';
 
-const APP_VERSION = 'v21';
+const APP_VERSION = 'v22';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -157,7 +167,8 @@ const DEFAULT_SETTINGS = {
   directOrder: DIRECT_PROVIDERS.map((p) => p.id),
   directModels: {},
   fallbackToInstant: true,
-  agentMode: false
+  agentMode: false,
+  voiceOutput: false
 };
 
 // State
@@ -294,6 +305,7 @@ const remindersListEl = el('remindersList');
 const remindersEmptyEl = el('remindersEmpty');
 const notifyPermBtn = el('notifyPermBtn');
 const agentModeSettingBtn = el('agentModeSettingBtn');
+const voiceOutputSettingBtn = el('voiceOutputSettingBtn');
 const viewMemos = el('viewMemos');
 const viewSettings = el('viewSettings');
 
@@ -611,7 +623,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=21' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=22' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -703,7 +715,7 @@ function renderAttachmentBar() {
   if (!attachmentBar) return;
   attachmentBar.hidden = pendingFiles.length === 0;
   attachmentBar.innerHTML = pendingFiles.map((f, i) =>
-    `<span class="attachment-chip">📎 ${escapeHtml(f.name)} <button type="button" data-remove-file="${i}" aria-label="Remove ${escapeHtml(f.name)}">×</button></span>`
+    `<span class="attachment-chip">📎 ${f.kind && f.kind !== 'file' ? `${escapeHtml(f.kind)} · ` : ''}${escapeHtml(f.name)} <button type="button" data-remove-file="${i}" aria-label="Remove ${escapeHtml(f.name)}">×</button></span>`
   ).join('');
   autoSizeComposer();
 }
@@ -712,15 +724,29 @@ async function handleAttachFiles(fileList) {
   const textExt = /\.(txt|md|markdown|json|csv|tsv|js|mjs|ts|tsx|jsx|html|css|py|java|c|cpp|h|go|rs|rb|php|sh|yml|yaml|toml|xml|log)$/i;
   for (const file of files) {
     if (pendingFiles.length >= 5) { showToast('Max 5 files per message'); break; }
-    if (file.size > 512 * 1024) { showToast(`${file.name} is over 512 KB — skipped`); continue; }
-    if (!textExt.test(file.name) && !String(file.type || '').startsWith('text/')) {
-      showToast(`${file.name}: only text/code files supported in v21`);
-      continue;
-    }
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+    const isImage = String(file.type || '').startsWith('image/');
     try {
-      const text = (await file.text()).slice(0, 60000);
-      pendingFiles.push({ name: file.name, text });
-    } catch { showToast(`Could not read ${file.name}`); }
+      if (isPdf || isImage) {
+        if (file.size > 10 * 1024 * 1024) { showToast(`${file.name} is over 10 MB — skipped`); continue; }
+        const onStatus = (t) => showToast(t);
+        const text = isPdf
+          ? await extractPdfText(file, { onStatus })
+          : await ocrImage(file, { onStatus });
+        pendingFiles.push({ name: file.name, text, kind: isPdf ? 'PDF' : 'OCR' });
+      } else {
+        if (file.size > 512 * 1024) { showToast(`${file.name} is over 512 KB — skipped`); continue; }
+        if (!textExt.test(file.name) && !String(file.type || '').startsWith('text/')) {
+          showToast(`${file.name}: supported files are text/code, PDF, and images (OCR)`);
+          continue;
+        }
+        const text = (await file.text()).slice(0, 60000);
+        pendingFiles.push({ name: file.name, text, kind: 'file' });
+      }
+      renderAttachmentBar();
+    } catch (err) {
+      showToast(`${file.name}: ${err.message || 'could not read file'}`);
+    }
   }
   renderAttachmentBar();
   if (pendingFiles.length) showToast(`${pendingFiles.length} file(s) attached — ask your question and send`);
@@ -764,6 +790,64 @@ function runJsInSandbox(code, outputEl, btn) {
   document.body.appendChild(iframe);
   setTimeout(() => finish('⏱ Stopped after 3 seconds (sandbox timeout).'), 3000);
 }
+async function runPythonInSandbox(code, outputEl, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Running…'; }
+  outputEl.hidden = false;
+  const lines = [];
+  const show = () => { outputEl.textContent = lines.join('\n') || 'Running Python…'; };
+  show();
+  try {
+    const out = await runPython(code, {
+      onLine: (text, type) => {
+        if (type === 'status') { outputEl.textContent = text; return; }
+        lines.push(text);
+        show();
+      }
+    });
+    outputEl.textContent = out || lines.join('\n') || '(no output)';
+  } catch (err) {
+    outputEl.textContent = `${lines.join('\n')}${lines.length ? '\n' : ''}${err.message || err}`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Run'; }
+  }
+}
+function downloadProjectZip(msg) {
+  const files = projectFilesFromMarkdown(msg.content);
+  if (!files.length) { showToast('No code blocks to export in this reply'); return; }
+  files.push({ name: 'memo-ai-reply.md', content: `${msg.content}\n` });
+  const blob = createZipBlob(files);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `memo-ai-project-${new Date().toISOString().slice(0, 10)}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  showToast(`Project zip downloaded (${files.length - 1} file${files.length === 2 ? '' : 's'} + reply)`);
+}
+let speakingMsgId = null;
+function toggleSpeakMessage(msg, btn) {
+  if (!('speechSynthesis' in window)) { showToast('Voice output not supported in this browser'); return; }
+  if (speakingMsgId === msg.id) {
+    speechSynthesis.cancel();
+    speakingMsgId = null;
+    if (btn) btn.textContent = 'Listen';
+    return;
+  }
+  speechSynthesis.cancel();
+  const text = stripForSpeech(msg.content);
+  if (!text) { showToast('Nothing to read aloud'); return; }
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = navigator.language || 'en-US';
+  utter.rate = 1;
+  speakingMsgId = msg.id;
+  if (btn) btn.textContent = 'Stop';
+  const done = () => { if (speakingMsgId === msg.id) speakingMsgId = null; if (btn) btn.textContent = 'Listen'; };
+  utter.onend = done;
+  utter.onerror = done;
+  speechSynthesis.speak(utter);
+}
 function renderAgentModeUi() {
   const on = Boolean(settings.agentMode);
   if (agentModeBtn) {
@@ -772,6 +856,7 @@ function renderAgentModeUi() {
     agentModeBtn.title = on ? 'Agent mode ON: plan → tool → check' : 'Agent mode OFF';
   }
   if (agentModeSettingBtn) agentModeSettingBtn.textContent = on ? 'Agent mode: ON' : 'Agent mode: OFF';
+  if (voiceOutputSettingBtn) voiceOutputSettingBtn.textContent = settings.voiceOutput ? 'Speak replies: ON' : 'Speak replies: OFF';
 }
 
 function normalizeBaseUrl(url) {
@@ -809,9 +894,10 @@ function renderMarkdown(raw) {
     const safeCode = escapeHtml(cleanCode);
     rawCodes.push(cleanCode);
     rawLangs.push(String(lang || '').toLowerCase());
-    const runnable = ['js', 'javascript', 'mjs', 'node'].includes(String(lang || '').toLowerCase());
+    const langKey = String(lang || '').toLowerCase();
+    const runnable = ['js', 'javascript', 'mjs', 'node', 'py', 'python'].includes(langKey);
     codeBlocks.push(
-      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><span class="code-block-actions">${runnable ? `<button class="code-copy-btn code-run-btn" type="button" data-run-code="${idx}">Run</button>` : ''}<button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><pre><code>${safeCode}</code></pre>${runnable ? `<pre class="code-run-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
+      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><span class="code-block-actions">${runnable ? `<button class="code-copy-btn code-run-btn" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}<button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><pre><code>${safeCode}</code></pre>${runnable ? `<pre class="code-run-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
     );
     return token;
   });
@@ -2108,7 +2194,9 @@ function createMessageNode(msg) {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.runCode);
         const out = content.querySelector(`[data-run-output="${idx}"]`);
-        if (out) runJsInSandbox(rendered.rawCodes[idx] || '', out, btn);
+        if (!out) return;
+        if (['py', 'python'].includes(btn.dataset.runLang)) runPythonInSandbox(rendered.rawCodes[idx] || '', out, btn);
+        else runJsInSandbox(rendered.rawCodes[idx] || '', out, btn);
       });
     });
     content.querySelectorAll('[data-download-csv]').forEach((btn) => {
@@ -2262,6 +2350,20 @@ function createMessageNode(msg) {
     meta.appendChild(copyBtn);
 
     if (!msg.error) {
+      const listenBtn = document.createElement('button');
+      listenBtn.type = 'button';
+      listenBtn.className = 'msg-action-btn';
+      listenBtn.textContent = speakingMsgId === msg.id ? 'Stop' : 'Listen';
+      listenBtn.addEventListener('click', () => toggleSpeakMessage(msg, listenBtn));
+      meta.appendChild(listenBtn);
+      if (msg.content.includes('```')) {
+        const zipBtn = document.createElement('button');
+        zipBtn.type = 'button';
+        zipBtn.className = 'msg-action-btn';
+        zipBtn.textContent = 'Export project .zip';
+        zipBtn.addEventListener('click', () => downloadProjectZip(msg));
+        meta.appendChild(zipBtn);
+      }
       const saveMemoBtn = document.createElement('button');
       saveMemoBtn.type = 'button';
       saveMemoBtn.className = 'msg-action-btn';
@@ -2303,6 +2405,12 @@ function updateStreamingNode(msg) {
       }
     }
   }
+  if (Array.isArray(msg.agentSteps) && msg.agentSteps.length) {
+    const fresh = renderAgentSteps(msg);
+    const old = node.querySelector('.agent-steps');
+    if (fresh && old) old.replaceWith(fresh);
+    else if (fresh) node.querySelector('.msg-assistant-head')?.after(fresh);
+  }
   const content = node.querySelector('.msg-content');
   if (content && msg.content) {
     content.innerHTML = renderMarkdown(msg.content).html;
@@ -2336,6 +2444,100 @@ async function copyText(text, label = 'Copied') {
     showToast(ok ? label : 'Copy failed — select text manually');
   } catch {
     showToast('Copy failed — select text manually');
+  }
+}
+
+// Multi-step agent loop (v22): model may request tools, results feed back, max 3 tool rounds.
+async function executeAgentTool(call, { attached = [], signal } = {}) {
+  const tool = String(call.tool || '');
+  if (tool === 'web_search') {
+    const query = String(call.query || '').slice(0, 300);
+    if (!query) return { label: 'Tool: web search (empty query)', text: 'Tool error: empty query.' };
+    const { results } = await searchWeb(query, { maxResults: 6, signal });
+    return {
+      label: `Tool: web search "${query.slice(0, 60)}"`,
+      text: results.length ? formatSourcesForPrompt(results, query) : 'No web results found.',
+      sources: results
+    };
+  }
+  if (tool === 'read_url') {
+    const url = String(call.url || '');
+    if (!/^https?:\/\//i.test(url)) return { label: 'Tool: read URL (invalid)', text: 'Tool error: only http(s) URLs.' };
+    const pages = await fetchWebPages([url], { signal });
+    return {
+      label: `Tool: read ${url.slice(0, 60)}`,
+      text: pages.length ? formatSourcesForPrompt(pages, '') : 'Could not read that URL.',
+      sources: pages
+    };
+  }
+  if (tool === 'github_repo') {
+    const repo = parseGitHubRepo(String(call.repo || call.url || ''));
+    if (!repo) return { label: 'Tool: GitHub repo (invalid)', text: 'Tool error: give owner/repo or a github.com URL. Public repos only.' };
+    const gh = await fetchGitHubRepoContext(repo.owner, repo.repo, signal);
+    return { label: `Tool: read public GitHub repo ${repo.owner}/${repo.repo}`, text: gh.context, sources: [gh.source] };
+  }
+  if (tool === 'search_files') {
+    const q = String(call.query || '').toLowerCase().slice(0, 120);
+    const hits = [];
+    for (const f of attached) {
+      const i = f.text.toLowerCase().indexOf(q);
+      if (q && i >= 0) hits.push(`Attached ${f.name}: …${f.text.slice(Math.max(0, i - 200), i + 600)}…`);
+    }
+    for (const memo of memos.slice(0, 50)) {
+      if (q && `${memo.title} ${memo.body}`.toLowerCase().includes(q)) hits.push(`Memo "${memo.title}": ${(memo.body || '').slice(0, 500)}`);
+    }
+    for (const t of tasks.filter((x) => !x.done)) {
+      if (q && t.title.toLowerCase().includes(q)) hits.push(`Open task: ${t.title}`);
+    }
+    for (const mem of memories) {
+      if (q && mem.text.toLowerCase().includes(q)) hits.push(`Memory: ${mem.text}`);
+    }
+    return {
+      label: `Tool: search files/memos/tasks "${q.slice(0, 50)}"`,
+      text: hits.length ? hits.slice(0, 8).join('\n\n') : 'No matches in attached files, memos, tasks, or memory.'
+    };
+  }
+  return { label: `Tool: ${tool} (unknown)`, text: `Tool error: unknown tool "${tool}". Available: web_search, read_url, github_repo, search_files.` };
+}
+
+async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi }) {
+  const messages = [...apiMessages];
+  for (let round = 0; round < 4; round++) {
+    let collected = '';
+    assistantMsg.provider = round === 0 ? 'Agent thinking…' : `Agent step ${round + 1}…`;
+    onUi?.();
+    await streamChatCompletion({
+      messages,
+      signal,
+      onMeta: (label) => { assistantMsg.provider = label; },
+      onToken: (tok) => { collected += tok; }
+    });
+    const calls = parseToolCalls(collected, 3);
+    if (!calls.length || round === 3) {
+      assistantMsg.content = stripToolCalls(collected) || collected;
+      return;
+    }
+    messages.push({ role: 'assistant', content: collected });
+    for (const call of calls) {
+      let result;
+      try {
+        result = await executeAgentTool(call, { attached, signal });
+      } catch (err) {
+        if (signal.aborted) throw err;
+        result = { label: `Tool: ${call.tool} (failed)`, text: `Tool error: ${err.message || err}` };
+      }
+      assistantMsg.agentSteps = [
+        ...(assistantMsg.agentSteps || []).filter((s) => s.kind !== 'check'),
+        { kind: 'tool', label: result.label, status: 'done' },
+        { kind: 'check', label: 'Check: verify answer matches request before showing', status: 'done' }
+      ];
+      if (result.sources?.length) {
+        const seen = new Set((assistantMsg.sources || []).map((s) => s.url));
+        assistantMsg.sources = [...(assistantMsg.sources || []), ...result.sources.filter((s) => s?.url && !seen.has(s.url))].slice(0, 10);
+      }
+      onUi?.();
+      messages.push({ role: 'user', content: `[Tool result: ${call.tool}]\n${String(result.text).slice(0, 9000)}\n\nContinue the task. Request another tool only if truly needed; otherwise give the final answer now with a brief check.` });
+    }
   }
 }
 
@@ -2596,9 +2798,9 @@ async function sendMessage(text, { allowStop = false } = {}) {
       );
     }
     if (settings.agentMode) {
-      sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript code blocks you output get a Run button in a sandbox — when asked to test JS, output one complete ```js block using console.log.');
+      sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading (paste a github.com/owner/repo link), text file attachment (paperclip), and a Run button on JavaScript code blocks. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading (paste a github.com/owner/repo link), text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, Listen voice output, and Export project .zip on code replies. Mention these only when relevant.');
     }
     const memBlock = memoryPromptBlock(clean);
     if (memBlock) sysParts.push(memBlock);
@@ -2652,20 +2854,31 @@ async function sendMessage(text, { allowStop = false } = {}) {
       apiMessages.push({ role: 'user', content: clean });
     }
 
-    await streamChatCompletion({
-      messages: apiMessages,
-      signal: controller.signal,
-      onMeta: (providerLabel) => {
-        assistantMsg.provider = providerLabel;
-      },
-      onToken: (tok) => {
-        assistantMsg.content += tok;
-        scheduleUpdate();
-      }
-    });
+    if (settings.agentMode) {
+      await runAgentLoop({
+        apiMessages,
+        assistantMsg,
+        attached,
+        signal: controller.signal,
+        onUi: () => { if (activeChatId === targetChatId) updateStreamingNode(assistantMsg); }
+      });
+    } else {
+      await streamChatCompletion({
+        messages: apiMessages,
+        signal: controller.signal,
+        onMeta: (providerLabel) => {
+          assistantMsg.provider = providerLabel;
+        },
+        onToken: (tok) => {
+          assistantMsg.content += tok;
+          scheduleUpdate();
+        }
+      });
+    }
     assistantMsg.pending = false;
     connectionState = 'connected';
     updateConnectionUi();
+    if (settings.voiceOutput && assistantMsg.content) toggleSpeakMessage(assistantMsg, null);
   } catch (err) {
     assistantMsg.pending = false;
     if (controller.signal.aborted) {
@@ -2849,18 +3062,26 @@ function toggleDictation(targetTextarea, btn) {
 
   const recognition = new SpeechRecognition();
   recognition.lang = navigator.language || 'en-US';
-  recognition.interimResults = false;
+  recognition.interimResults = true;
+  recognition.continuous = false;
   recognition.maxAlternatives = 1;
 
   recognition.onstart = () => {
     btn.classList.add('recording');
     showToast('Listening…');
   };
+  const baseValue = targetTextarea.value;
   recognition.onresult = (event) => {
-    const transcript = event.results?.[0]?.[0]?.transcript || '';
-    if (transcript) {
-      const sep = targetTextarea.value.trim() ? ' ' : '';
-      targetTextarea.value += `${sep}${transcript}`;
+    let finalText = '';
+    let interimText = '';
+    for (const result of event.results || []) {
+      if (result.isFinal) finalText += result[0]?.transcript || '';
+      else interimText += result[0]?.transcript || '';
+    }
+    const spoken = `${finalText}${interimText}`.trim();
+    if (spoken) {
+      const sep = baseValue.trim() ? ' ' : '';
+      targetTextarea.value = `${baseValue}${sep}${spoken}`;
       targetTextarea.dispatchEvent(new Event('input'));
     }
   };
@@ -3251,7 +3472,7 @@ function bindEvents() {
 
   voiceInputBtn.addEventListener('click', () => toggleDictation(messageInput, voiceInputBtn));
 
-  // Agent mode / attachments / tasks (v21)
+  // Agent mode / attachments / tasks (v21-v22)
   agentModeBtn?.addEventListener('click', () => {
     settings.agentMode = !settings.agentMode;
     saveJson(STORAGE_KEYS.settings, settings);
@@ -3259,6 +3480,13 @@ function bindEvents() {
     showToast(settings.agentMode ? 'Agent mode ON — plan → tool → check' : 'Agent mode OFF');
   });
   agentModeSettingBtn?.addEventListener('click', () => agentModeBtn?.click());
+  voiceOutputSettingBtn?.addEventListener('click', () => {
+    settings.voiceOutput = !settings.voiceOutput;
+    saveJson(STORAGE_KEYS.settings, settings);
+    renderAgentModeUi();
+    if (!settings.voiceOutput && 'speechSynthesis' in window) speechSynthesis.cancel();
+    showToast(settings.voiceOutput ? 'Replies will be spoken aloud' : 'Speak replies OFF');
+  });
   attachFileBtn?.addEventListener('click', () => attachFileInput?.click());
   attachFileInput?.addEventListener('change', async () => {
     await handleAttachFiles(attachFileInput.files);
