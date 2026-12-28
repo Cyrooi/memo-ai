@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=28';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=29';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=28';
+} from './web-tools.js?v=29';
 import {
   runPython,
   extractPdfText,
@@ -41,10 +41,12 @@ import {
   buildHtmlPreviewDoc,
   htmlPreviewFilename,
   branchChatFrom,
-  followUpSuggestions
-} from './agent-tools.js?v=28';
+  followUpSuggestions,
+  toggleFeedback,
+  feedbackGuidance
+} from './agent-tools.js?v=29';
 
-const APP_VERSION = 'v28';
+const APP_VERSION = 'v29';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -699,7 +701,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=28' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=29' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2440,6 +2442,28 @@ function createMessageNode(msg) {
     branchBtn.title = 'Start a new chat from here, keeping this chat as is';
     branchBtn.addEventListener('click', () => branchFromMessage(msg));
     meta.appendChild(branchBtn);
+    if (!msg.error) {
+      // Reply feedback (v29): 👍/👎 stored on-device on the message;
+      // recent feedback quietly steers the next reply's style.
+      for (const [value, label, title] of [['up', '👍 Helpful', 'Mark this reply helpful'], ['down', '👎 Not helpful', 'Mark this reply not helpful']]) {
+        const fbBtn = document.createElement('button');
+        fbBtn.type = 'button';
+        fbBtn.className = 'msg-action-btn msg-feedback-btn';
+        fbBtn.textContent = label;
+        fbBtn.title = title;
+        fbBtn.setAttribute('aria-pressed', String(msg.feedback === value));
+        fbBtn.addEventListener('click', () => {
+          msg.feedback = toggleFeedback(msg.feedback, value);
+          if (!msg.feedback) delete msg.feedback;
+          persistChats();
+          meta.querySelectorAll('.msg-feedback-btn').forEach((b, i) => {
+            b.setAttribute('aria-pressed', String(msg.feedback === (i === 0 ? 'up' : 'down')));
+          });
+          showToast(msg.feedback === 'up' ? 'Thanks — more like this' : msg.feedback === 'down' ? 'Got it — next reply will be clearer' : 'Feedback removed');
+        });
+        meta.appendChild(fbBtn);
+      }
+    }
     wrapper.appendChild(meta);
     return wrapper;
   }
@@ -2706,6 +2730,28 @@ function createMessageNode(msg) {
     branchBtn.title = 'Start a new chat from here, keeping this chat as is';
     branchBtn.addEventListener('click', () => branchFromMessage(msg));
     meta.appendChild(branchBtn);
+    if (!msg.error) {
+      // Reply feedback (v29): 👍/👎 stored on-device on the message;
+      // recent feedback quietly steers the next reply's style.
+      for (const [value, label, title] of [['up', '👍 Helpful', 'Mark this reply helpful'], ['down', '👎 Not helpful', 'Mark this reply not helpful']]) {
+        const fbBtn = document.createElement('button');
+        fbBtn.type = 'button';
+        fbBtn.className = 'msg-action-btn msg-feedback-btn';
+        fbBtn.textContent = label;
+        fbBtn.title = title;
+        fbBtn.setAttribute('aria-pressed', String(msg.feedback === value));
+        fbBtn.addEventListener('click', () => {
+          msg.feedback = toggleFeedback(msg.feedback, value);
+          if (!msg.feedback) delete msg.feedback;
+          persistChats();
+          meta.querySelectorAll('.msg-feedback-btn').forEach((b, i) => {
+            b.setAttribute('aria-pressed', String(msg.feedback === (i === 0 ? 'up' : 'down')));
+          });
+          showToast(msg.feedback === 'up' ? 'Thanks — more like this' : msg.feedback === 'down' ? 'Got it — next reply will be clearer' : 'Feedback removed');
+        });
+        meta.appendChild(fbBtn);
+      }
+    }
     if (!msg.error) {
       const listenBtn = document.createElement('button');
       listenBtn.type = 'button';
@@ -3241,8 +3287,10 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), and 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
+    const fbGuide = feedbackGuidance(chat.messages);
+    if (fbGuide) sysParts.push(fbGuide);
     const memBlock = memoryPromptBlock(clean);
     if (memBlock) sysParts.push(memBlock);
     if (activeSkill) sysParts.push(`[Active Skill: ${activeSkill.name} — ${activeSkill.repo}]\n${activeSkill.prompt}`);

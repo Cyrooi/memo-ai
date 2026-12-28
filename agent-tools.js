@@ -667,3 +667,30 @@ export function followUpSuggestions(content = '', { limit = 4 } = {}) {
     .slice(0, max)
     .map(([label, prompt]) => ({ label, prompt }));
 }
+
+// ---------- Reply feedback (v29) ----------
+// 👍/👎 on a reply, stored on the message (on-device, rides in backup).
+// Tapping the same one again clears it.
+export function toggleFeedback(current, tapped) {
+  if (tapped !== 'up' && tapped !== 'down') return current === 'up' || current === 'down' ? current : null;
+  return current === tapped ? null : tapped;
+}
+
+// Turn recent feedback in this chat into one quiet style instruction for
+// the next reply. Latest signal wins; repeated 👎 strengthens it.
+export function feedbackGuidance(messages = []) {
+  const rated = (Array.isArray(messages) ? messages : [])
+    .filter((m) => m && m.role === 'assistant' && (m.feedback === 'up' || m.feedback === 'down'));
+  if (!rated.length) return '';
+  const last = rated[rated.length - 1].feedback;
+  const recent = rated.slice(-5);
+  const downs = recent.filter((m) => m.feedback === 'down').length;
+  const ups = recent.filter((m) => m.feedback === 'up').length;
+  if (last === 'down') {
+    return downs >= 2
+      ? 'The user marked recent replies as not helpful. Change approach: be much clearer and shorter, use plain words, give a concrete example or steps, and do not repeat the previous wording.'
+      : 'The user marked your previous reply as not helpful. Be clearer and more direct this time, in plain words, and avoid repeating it.';
+  }
+  if (ups >= 2 && downs === 0) return 'The user marked recent replies as helpful. Keep the same clear style and level of detail.';
+  return '';
+}

@@ -2770,3 +2770,11 @@ a:focus-visible {
   border-color: var(--accent);
   background: var(--surface);
 }
+
+/* Reply feedback (v29): selected 👍/👎 stays visibly pressed */
+.msg-feedback-btn[aria-pressed="true"] {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--ink);
+  font-weight: 600;
+}
