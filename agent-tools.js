@@ -545,3 +545,27 @@ export function planRegenerate(messages = [], msgId = '') {
   }
   return { ok: false, reason: 'No earlier message to regenerate from.' };
 }
+
+// ---------- HTML artifact preview (v26) ----------
+// Muse-style preview for HTML replies: the caller renders the returned doc
+// in an opaque-origin sandboxed iframe (allow-scripts only, no same-origin),
+// so preview code cannot read Memo Ai chats, memos, or saved keys.
+export function isPreviewableHtml(lang = '', code = '') {
+  const key = String(lang || '').trim().toLowerCase();
+  const text = String(code || '').trim();
+  if (!text) return false;
+  if (['html', 'htm', 'xhtml'].includes(key)) return /<[a-z][\s\S]*>/i.test(text);
+  if (!key) return /^<!doctype\s+html/i.test(text) || /^<html[\s>]/i.test(text);
+  return false;
+}
+export function buildHtmlPreviewDoc(code = '') {
+  const text = String(code || '');
+  if (/<!doctype\s+html/i.test(text) || /<html[\s>]/i.test(text)) return text;
+  // Fragment (e.g. a <style> + markup snippet): wrap it so it renders alone.
+  return `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Memo Ai preview</title>\n</head>\n<body>\n${text}\n</body>\n</html>`;
+}
+export function htmlPreviewFilename(code = '') {
+  const title = String(code || '').match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || '';
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+  return `${slug || 'memo-ai-page'}.html`;
+}

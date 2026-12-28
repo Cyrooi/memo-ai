@@ -2740,3 +2740,8 @@ a:focus-visible {
 .msg-edit-note { margin: 0; font-size: 0.78rem; color: var(--ink-subtle); text-align: right; }
 .msg-edit-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .msg-edit-send { background: var(--accent); color: var(--accent-ink, #fff); border-color: var(--accent); }
+
+/* v26 HTML artifact preview */
+.html-preview{border-top:1px solid rgba(255,255,255,.12);background:#fff}
+.html-preview-frame{display:block;width:100%;height:min(70vh,560px);border:0;background:#fff}
+.code-block-actions{flex-wrap:wrap;justify-content:flex-end}

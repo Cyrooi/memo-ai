@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=25';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=26';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=25';
+} from './web-tools.js?v=26';
 import {
   runPython,
   extractPdfText,
@@ -36,10 +36,13 @@ import {
   chatExportFilename,
   stripAttachmentNote,
   planMessageEdit,
-  planRegenerate
-} from './agent-tools.js?v=25';
+  planRegenerate,
+  isPreviewableHtml,
+  buildHtmlPreviewDoc,
+  htmlPreviewFilename
+} from './agent-tools.js?v=26';
 
-const APP_VERSION = 'v25';
+const APP_VERSION = 'v26';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -694,7 +697,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=25' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=26' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1050,8 +1053,9 @@ function renderMarkdown(raw) {
     rawLangs.push(String(lang || '').toLowerCase());
     const langKey = String(lang || '').toLowerCase();
     const runnable = ['js', 'javascript', 'mjs', 'node', 'py', 'python'].includes(langKey);
+    const previewable = isPreviewableHtml(langKey, cleanCode);
     codeBlocks.push(
-      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><span class="code-block-actions">${runnable ? `<button class="code-copy-btn code-run-btn" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}<button class="code-copy-btn" type="button" data-github-code="${idx}">GitHub…</button><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><pre><code>${safeCode}</code></pre>${runnable ? `<pre class="code-run-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
+      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><span class="code-block-actions">${previewable ? `<button class="code-copy-btn code-run-btn" type="button" data-preview-code="${idx}" aria-expanded="false">Preview</button><button class="code-copy-btn" type="button" data-download-html="${idx}">Download .html</button>` : ''}${runnable ? `<button class="code-copy-btn code-run-btn" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}<button class="code-copy-btn" type="button" data-github-code="${idx}">GitHub…</button><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><pre><code>${safeCode}</code></pre>${previewable ? `<div class="html-preview" data-preview-box="${idx}" hidden></div>` : ''}${runnable ? `<pre class="code-run-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
     );
     return token;
   });
@@ -2459,6 +2463,48 @@ function createMessageNode(msg) {
         else runJsInSandbox(rendered.rawCodes[idx] || '', out, btn);
       });
     });
+    content.querySelectorAll('[data-preview-code]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.previewCode);
+        const box = content.querySelector(`[data-preview-box="${idx}"]`);
+        if (!box) return;
+        if (!box.hidden) {
+          box.hidden = true;
+          box.innerHTML = '';
+          btn.textContent = 'Preview';
+          btn.setAttribute('aria-expanded', 'false');
+          return;
+        }
+        // Opaque-origin sandbox: scripts run, but the preview cannot read
+        // Memo Ai storage/keys, submit forms, or open popups.
+        const frame = document.createElement('iframe');
+        frame.className = 'html-preview-frame';
+        frame.title = 'HTML preview (sandboxed)';
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.setAttribute('loading', 'lazy');
+        frame.srcdoc = buildHtmlPreviewDoc(rendered.rawCodes[idx] || '');
+        box.innerHTML = '';
+        box.appendChild(frame);
+        box.hidden = false;
+        btn.textContent = 'Hide preview';
+        btn.setAttribute('aria-expanded', 'true');
+      });
+    });
+    content.querySelectorAll('[data-download-html]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.downloadHtml);
+        const code = rendered.rawCodes[idx] || '';
+        const url = URL.createObjectURL(new Blob([buildHtmlPreviewDoc(code)], { type: 'text/html' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = htmlPreviewFilename(code);
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast('HTML file downloaded — open it in any browser');
+      });
+    });
     content.querySelectorAll('[data-download-csv]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.downloadCsv);
@@ -3114,7 +3160,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, Listen voice output, Export project .zip on code replies, and Edit (on your messages) / Regenerate (on replies). Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, and Edit (on your messages) / Regenerate (on replies). Mention these only when relevant.');
     }
     const memBlock = memoryPromptBlock(clean);
     if (memBlock) sysParts.push(memBlock);
