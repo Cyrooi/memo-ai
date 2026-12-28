@@ -509,3 +509,39 @@ export function chatExportFilename(chat) {
   const slug = String(chat?.title || 'memo-ai-chat').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'memo-ai-chat';
   return `${slug}.md`;
 }
+
+// ---------- Edit & regenerate (v25) ----------
+// Pure planning helpers: they never mutate the input list. The caller keeps
+// `kept`, then re-sends `text` through the normal send path, so search/agent/
+// memory handling stays identical to a fresh message. Attachment file bodies
+// are not stored in chats (only a "📎 name" note), so that note is stripped
+// and reported via hadAttachments instead of being re-sent as fake content.
+export function stripAttachmentNote(content) {
+  const text = String(content || '');
+  const stripped = text.replace(/\n📎 [^\n]*$/, '');
+  return { text: stripped, hadAttachments: stripped !== text };
+}
+export function planMessageEdit(messages = [], msgId = '', newText = '') {
+  const list = Array.isArray(messages) ? messages : [];
+  const idx = list.findIndex((m) => m && m.id === msgId);
+  if (idx < 0 || list[idx].role !== 'user') return { ok: false, reason: 'Only your own messages can be edited.' };
+  const text = String(newText || '').trim();
+  if (!text) return { ok: false, reason: 'Edited message cannot be empty.' };
+  return { ok: true, kept: list.slice(0, idx), removedCount: list.length - idx, laterCount: list.length - idx - 1, text, hadAttachments: stripAttachmentNote(list[idx].content).hadAttachments };
+}
+export function planRegenerate(messages = [], msgId = '') {
+  const list = Array.isArray(messages) ? messages : [];
+  const idx = list.findIndex((m) => m && m.id === msgId);
+  if (idx < 0 || list[idx].role !== 'assistant') return { ok: false, reason: 'Only an AI reply can be regenerated.' };
+  if (/on this device/i.test(String(list[idx].provider || ''))) {
+    return { ok: false, reason: 'That reply was made on this device (task/reminder/memory) — regenerating would repeat it, so it is kept as is.' };
+  }
+  for (let i = idx - 1; i >= 0; i--) {
+    if (list[i]?.role === 'user') {
+      const { text, hadAttachments } = stripAttachmentNote(list[i].content);
+      if (!text.trim()) return { ok: false, reason: 'No earlier message to regenerate from.' };
+      return { ok: true, kept: list.slice(0, i), removedCount: list.length - i, laterCount: list.length - idx - 1, text: text.trim(), hadAttachments };
+    }
+  }
+  return { ok: false, reason: 'No earlier message to regenerate from.' };
+}

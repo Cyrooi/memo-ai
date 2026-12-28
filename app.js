@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=24';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=25';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=24';
+} from './web-tools.js?v=25';
 import {
   runPython,
   extractPdfText,
@@ -33,10 +33,13 @@ import {
   mergeById,
   searchChats,
   chatToMarkdown,
-  chatExportFilename
-} from './agent-tools.js?v=24';
+  chatExportFilename,
+  stripAttachmentNote,
+  planMessageEdit,
+  planRegenerate
+} from './agent-tools.js?v=25';
 
-const APP_VERSION = 'v24';
+const APP_VERSION = 'v25';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -205,6 +208,7 @@ let pendingGithubWrite = null;
 let chatSearchQuery = '';
 let showArchivedChats = false;
 let expandedChatActionsId = null;
+let editingMsgId = null; // v25 inline edit of a user message
 let pendingFiles = []; // {name, text} attached to next message, on-device only
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
@@ -690,7 +694,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=24' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=25' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2350,10 +2354,53 @@ function createMessageNode(msg) {
   wrapper.dataset.msgId = msg.id;
 
   if (msg.role === 'user') {
+    if (editingMsgId === msg.id) {
+      const editor = document.createElement('div');
+      editor.className = 'msg-edit';
+      const area = document.createElement('textarea');
+      area.className = 'msg-edit-input';
+      area.value = stripAttachmentNote(msg.content).text;
+      area.setAttribute('aria-label', 'Edit your message');
+      area.rows = Math.min(8, Math.max(2, area.value.split('\n').length));
+      const note = document.createElement('p');
+      note.className = 'msg-edit-note';
+      note.textContent = 'Sending the edited message removes the replies after it.';
+      const row = document.createElement('div');
+      row.className = 'msg-edit-actions';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button'; cancelBtn.className = 'msg-action-btn'; cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => { editingMsgId = null; renderMessages(); });
+      const sendBtn2 = document.createElement('button');
+      sendBtn2.type = 'button'; sendBtn2.className = 'msg-action-btn msg-edit-send'; sendBtn2.textContent = 'Send edited';
+      sendBtn2.addEventListener('click', () => submitEditedMessage(msg, area.value));
+      area.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { editingMsgId = null; renderMessages(); }
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submitEditedMessage(msg, area.value);
+      });
+      row.append(cancelBtn, sendBtn2);
+      editor.append(area, note, row);
+      wrapper.appendChild(editor);
+      requestAnimationFrame(() => { area.focus(); area.setSelectionRange(area.value.length, area.value.length); });
+      return wrapper;
+    }
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble';
     bubble.textContent = msg.content;
     wrapper.appendChild(bubble);
+    const meta = document.createElement('div');
+    meta.className = 'msg-meta msg-meta-user';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button'; copyBtn.className = 'msg-action-btn'; copyBtn.textContent = 'Copy';
+    copyBtn.addEventListener('click', () => copyText(stripAttachmentNote(msg.content).text, 'Message copied'));
+    meta.appendChild(copyBtn);
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button'; editBtn.className = 'msg-action-btn'; editBtn.textContent = 'Edit';
+    editBtn.addEventListener('click', () => {
+      if (activeAbortController) { showToast('Wait for the reply to finish, or stop it first'); return; }
+      editingMsgId = msg.id; renderMessages();
+    });
+    meta.appendChild(editBtn);
+    wrapper.appendChild(meta);
     return wrapper;
   }
 
@@ -2561,6 +2608,14 @@ function createMessageNode(msg) {
     copyBtn.textContent = 'Copy';
     copyBtn.addEventListener('click', () => copyText(msg.content, 'Reply copied'));
     meta.appendChild(copyBtn);
+    if (!/on this device/i.test(String(msg.provider || ''))) {
+      const regenBtn = document.createElement('button');
+      regenBtn.type = 'button';
+      regenBtn.className = 'msg-action-btn';
+      regenBtn.textContent = 'Regenerate';
+      regenBtn.addEventListener('click', () => regenerateReply(msg));
+      meta.appendChild(regenBtn);
+    }
 
     if (!msg.error) {
       const listenBtn = document.createElement('button');
@@ -2752,6 +2807,51 @@ async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi 
       messages.push({ role: 'user', content: `[Tool result: ${call.tool}]\n${String(result.text).slice(0, 9000)}\n\nContinue the task. Request another tool only if truly needed; otherwise give the final answer now with a brief check.` });
     }
   }
+}
+
+
+// Edit & regenerate (v25): truncate to the planned point, then re-send through
+// the normal path. A draft/attachments waiting in the composer are preserved
+// and are NOT consumed by the re-send.
+function resendPlanned(chat, plan) {
+  const draft = messageInput.value;
+  const heldFiles = pendingFiles;
+  pendingFiles = [];
+  chat.messages = plan.kept;
+  chat.updatedAt = Date.now();
+  editingMsgId = null;
+  persistChats();
+  renderChatList();
+  renderMessages();
+  const done = sendMessage(plan.text);
+  messageInput.value = draft;
+  pendingFiles = heldFiles;
+  renderAttachmentBar();
+  autoSizeComposer();
+  return done;
+}
+async function submitEditedMessage(msg, newText) {
+  if (activeAbortController) { showToast('Wait for the reply to finish, or stop it first'); return; }
+  const chat = getActiveChat();
+  if (!chat) return;
+  const plan = planMessageEdit(chat.messages, msg.id, newText);
+  if (!plan.ok) { showToast(plan.reason); return; }
+  if (plan.laterCount > 0 && !window.confirm(
+    `Send edited message? ${plan.laterCount} later message${plan.laterCount === 1 ? '' : 's'} in this chat will be removed.`)) return;
+  if (plan.hadAttachments) showToast('Attachments are not re-sent with an edited message');
+  await resendPlanned(chat, plan);
+}
+async function regenerateReply(msg) {
+  if (activeAbortController) { showToast('Wait for the reply to finish, or stop it first'); return; }
+  const chat = getActiveChat();
+  if (!chat) return;
+  const plan = planRegenerate(chat.messages, msg.id);
+  if (!plan.ok) { showToast(plan.reason); return; }
+  const warnings = [];
+  if (plan.laterCount > 0) warnings.push(`${plan.laterCount} later message${plan.laterCount === 1 ? '' : 's'} will be removed`);
+  if (plan.hadAttachments) warnings.push('attachments from that message cannot be re-sent');
+  if (warnings.length && !window.confirm(`Regenerate this reply? ${warnings.join('; ')}.`)) return;
+  await resendPlanned(chat, plan);
 }
 
 async function sendMessage(text, { allowStop = false } = {}) {
@@ -3014,7 +3114,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, Listen voice output, and Export project .zip on code replies. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, Listen voice output, Export project .zip on code replies, and Edit (on your messages) / Regenerate (on replies). Mention these only when relevant.');
     }
     const memBlock = memoryPromptBlock(clean);
     if (memBlock) sysParts.push(memBlock);
