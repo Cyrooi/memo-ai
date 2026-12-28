@@ -1,4 +1,4 @@
-// Memo Ai agent step 2 (v22) — free, lazy-loaded browser tools.
+// Memo Ai agent step 2-3 (v22-v23) — free, lazy-loaded browser tools.
 // Heavy engines (Pyodide / PDF.js / Tesseract.js) download from CDN only on first use.
 // No paid services, no API keys, files stay on-device for PDF/OCR/Python.
 
@@ -318,4 +318,128 @@ export function stripForSpeech(markdown) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 4000);
+}
+
+// ---------- Agent step 3 (v23): calendar .ics, briefing, GitHub write, sync merge ----------
+export function mergeById(local = [], remote = [], limit = 1000) {
+  const map = new Map();
+  for (const item of [...(Array.isArray(remote) ? remote : []), ...(Array.isArray(local) ? local : [])]) {
+    if (!item || typeof item.id !== 'string' || !item.id) continue;
+    const prev = map.get(item.id);
+    const stamp = Number(item.updatedAt || item.createdAt || 0);
+    const prevStamp = Number(prev?.updatedAt || prev?.createdAt || 0);
+    if (!prev || stamp >= prevStamp) map.set(item.id, item);
+  }
+  return [...map.values()].sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0)).slice(0, limit);
+}
+
+export function validateGitHubWrite({ repo, branch = 'main', path, message, content } = {}) {
+  const cleanRepo = String(repo || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/$/, '');
+  const cleanPath = String(path || '').trim().replace(/^\/+/, '');
+  const cleanBranch = String(branch || 'main').trim() || 'main';
+  const cleanMessage = String(message || '').trim();
+  const text = String(content ?? '');
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleanRepo)) return { ok: false, error: 'Repo must look like owner/repo.' };
+  if (!cleanPath || cleanPath.split('/').some((s) => !s || s === '.' || s === '..') || /[\0-\x1f]/.test(cleanPath)) return { ok: false, error: 'File path is invalid (no leading /, empty, . or .. parts).' };
+  if (!/^[A-Za-z0-9._/-]+$/.test(cleanBranch) || cleanBranch.includes('..')) return { ok: false, error: 'Branch name is invalid.' };
+  if (!cleanMessage || cleanMessage.length > 200) return { ok: false, error: 'Commit message is required (max 200 characters).' };
+  if (!text) return { ok: false, error: 'File content is empty.' };
+  if (new TextEncoder().encode(text).length > 900000) return { ok: false, error: 'File is too large for one GitHub web write (max ~900 KB).' };
+  return { ok: true, repo: cleanRepo, branch: cleanBranch, path: cleanPath, message: cleanMessage, content: text };
+}
+
+export function utf8ToBase64(text) {
+  const bytes = new TextEncoder().encode(String(text ?? ''));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+function icsUnescape(s) {
+  return String(s || '').replace(/\\n/gi, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\').trim();
+}
+function icsEscape(s) {
+  return String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+}
+function parseIcsDate(value, params = '') {
+  const v = String(value || '').trim();
+  let m = v.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (m) return { ts: new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime(), allDay: true };
+  m = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, sec = '00', z] = m;
+  // TZID is noted by caller; floating/TZID times are read as device-local (documented limit).
+  const ts = z ? Date.UTC(+y, +mo - 1, +d, +h, +mi, +sec) : new Date(+y, +mo - 1, +d, +h, +mi, +sec).getTime();
+  return { ts, allDay: false, tzid: (params.match(/TZID=([^;:]+)/i) || [])[1] || '' };
+}
+export function parseIcs(text, { limit = 500 } = {}) {
+  const unfolded = String(text || '').replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '');
+  const blocks = unfolded.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) || [];
+  const events = [];
+  for (const block of blocks.slice(0, limit)) {
+    const props = {};
+    for (const line of block.split('\n')) {
+      const idx = line.indexOf(':'); if (idx < 1) continue;
+      const left = line.slice(0, idx); const value = line.slice(idx + 1);
+      const [name, ...params] = left.split(';');
+      props[name.toUpperCase()] = { value, params: params.join(';') };
+    }
+    const start = parseIcsDate(props.DTSTART?.value, props.DTSTART?.params);
+    if (!start || !Number.isFinite(start.ts)) continue;
+    const end = parseIcsDate(props.DTEND?.value, props.DTEND?.params);
+    events.push({
+      id: `cal_${icsUnescape(props.UID?.value) || `${start.ts}_${events.length}`}`.slice(0, 160),
+      title: icsUnescape(props.SUMMARY?.value) || 'Untitled event',
+      startAt: start.ts,
+      endAt: end && end.ts > start.ts ? end.ts : start.ts + (start.allDay ? 86400000 : 3600000),
+      allDay: Boolean(start.allDay),
+      location: icsUnescape(props.LOCATION?.value),
+      description: icsUnescape(props.DESCRIPTION?.value).slice(0, 2000),
+      recurring: Boolean(props.RRULE),
+      source: 'ics', createdAt: Date.now(), updatedAt: Date.now()
+    });
+  }
+  return events.sort((a, b) => a.startAt - b.startAt);
+}
+function icsStamp(ts) { return new Date(ts).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z'); }
+function foldIcsLine(line) {
+  const out = []; let rest = String(line);
+  while (rest.length > 73) { out.push(rest.slice(0, 73)); rest = ' ' + rest.slice(73); }
+  out.push(rest); return out.join('\r\n');
+}
+export function buildIcs({ events = [], reminders = [] } = {}) {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Memo Ai//v23//EN', 'CALSCALE:GREGORIAN'];
+  const pushEvent = ({ uid, title, startAt, endAt, location = '', description = '', alarm = false }) => {
+    lines.push('BEGIN:VEVENT', `UID:${icsEscape(uid)}@memo-ai`, `DTSTAMP:${icsStamp(Date.now())}`,
+      `DTSTART:${icsStamp(startAt)}`, `DTEND:${icsStamp(Math.max(endAt || startAt + 3600000, startAt + 60000))}`,
+      `SUMMARY:${icsEscape(title)}`);
+    if (location) lines.push(`LOCATION:${icsEscape(location)}`);
+    if (description) lines.push(`DESCRIPTION:${icsEscape(description)}`);
+    if (alarm) lines.push('BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(title)}`, 'END:VALARM');
+    lines.push('END:VEVENT');
+  };
+  for (const e of events) if (e && e.title && Number(e.startAt)) pushEvent({ uid: e.id, title: e.title, startAt: Number(e.startAt), endAt: Number(e.endAt), location: e.location, description: e.description });
+  for (const r of reminders) if (r && r.text && Number(r.dueAt) && !r.fired) pushEvent({ uid: r.id, title: `Reminder: ${r.text}`, startAt: Number(r.dueAt), endAt: Number(r.dueAt) + 900000, alarm: true });
+  lines.push('END:VCALENDAR');
+  return lines.map(foldIcsLine).join('\r\n') + '\r\n';
+}
+
+export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], now = new Date() } = {}) {
+  const start = new Date(now); start.setHours(0, 0, 0, 0);
+  const end = start.getTime() + 86400000;
+  const fmt = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const open = tasks.filter((t) => t && !t.done);
+  const todayEvents = calendarEvents.filter((e) => Number(e.startAt) >= start.getTime() && Number(e.startAt) < end).sort((a, b) => a.startAt - b.startAt);
+  const nextEvent = calendarEvents.filter((e) => Number(e.startAt) >= end).sort((a, b) => a.startAt - b.startAt)[0];
+  const due = reminders.filter((r) => r && !r.fired && Number(r.dueAt) < end).sort((a, b) => a.dueAt - b.dueAt);
+  const lines = [`**Daily briefing — ${now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}**`, ''];
+  lines.push(todayEvents.length ? `**Today (${todayEvents.length})**\n${todayEvents.slice(0, 8).map((e) => `- ${e.allDay ? 'All day' : fmt(e.startAt)} — ${e.title}${e.location ? ` (${e.location})` : ''}`).join('\n')}` : '**Today:** no calendar events saved.');
+  if (!todayEvents.length && nextEvent) lines.push(`Next event: ${nextEvent.title} — ${new Date(nextEvent.startAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.`);
+  lines.push('', open.length ? `**Open tasks (${open.length})**\n${open.slice(0, 5).map((t, i) => `${i + 1}. ${t.title}`).join('\n')}` : '**Tasks:** all clear.');
+  lines.push('', due.length ? `**Reminders due (${due.length})**\n${due.slice(0, 5).map((r) => `- ${r.text} — ${Number(r.dueAt) < now.getTime() ? 'overdue' : fmt(r.dueAt)}`).join('\n')}` : '**Reminders:** none due today.');
+  const pinned = memos.find((m) => m.pinned) || memos[0];
+  if (pinned?.title) lines.push('', `**Memo to revisit:** ${pinned.title}`);
+  if (memories.length) lines.push(`Memory: ${memories.length} saved fact${memories.length === 1 ? '' : 's'}.`);
+  lines.push('', 'Built locally from your device — no AI call.');
+  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length } };
 }

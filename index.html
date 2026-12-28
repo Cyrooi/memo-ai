@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=22">
+  <link rel="manifest" href="./manifest.webmanifest?v=23">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=22">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=22">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=22">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=23">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=23">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=23">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=22">
+  <link rel="stylesheet" href="./styles.css?v=23">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -283,8 +283,25 @@
                 <p class="field-hint" id="tasksEmpty">No tasks yet.</p>
               </section>
               <section class="settings-group">
+                <h2 class="settings-heading">Daily briefing</h2>
+                <p class="settings-desc">Built locally from today's calendar, open tasks and due reminders. No AI call.</p>
+                <div id="dailyBriefing" class="briefing-card" aria-live="polite"></div>
+                <div class="settings-actions"><button class="btn-secondary" id="refreshBriefingBtn" type="button">Refresh briefing</button></div>
+              </section>
+              <section class="settings-group">
+                <h2 class="settings-heading">Calendar (.ics)</h2>
+                <p class="settings-desc">Import an .ics file from Apple/Google/Outlook Calendar, or export your saved events + upcoming reminders. Stored only on this device unless you sync to your own Worker. Recurring events import as their first occurrence.</p>
+                <div id="calendarList" class="memory-list"></div>
+                <p class="field-hint" id="calendarEmpty">No calendar events yet.</p>
+                <div class="settings-actions">
+                  <label class="btn-secondary file-label" for="importIcsInput">Import .ics</label>
+                  <input id="importIcsInput" type="file" accept=".ics,text/calendar" hidden>
+                  <button class="btn-secondary" id="exportIcsBtn" type="button">Export .ics</button>
+                </div>
+              </section>
+              <section class="settings-group">
                 <h2 class="settings-heading">Reminders</h2>
-                <p class="settings-desc">In chat say "remind me to … in 30 minutes" or "tomorrow at 9am". Notifications fire while Memo Ai is open or installed and recently used — no background server yet.</p>
+                <p class="settings-desc">In chat say "remind me to … in 30 minutes" or "tomorrow at 9am". Notifications fire while Memo Ai is open or installed and recently used. Optional Worker backend (Settings) can check due reminders by cron.</p>
                 <div id="remindersList" class="memory-list"></div>
                 <p class="field-hint" id="remindersEmpty">No upcoming reminders.</p>
                 <div class="settings-actions">
@@ -403,12 +420,37 @@
               </section>
 
               <section class="settings-group">
-                <h2 class="settings-heading">Agent mode (v22)</h2>
-                <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. It cannot edit repos, use Gmail/Calendar, see image details beyond OCR, or run in the background yet.</p>
+                <h2 class="settings-heading">Agent mode (v23)</h2>
+                <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. GitHub write, calendar .ics, daily briefing and optional Worker sync are below. It still cannot use Gmail, see image details beyond OCR, or push to iPhone in the background without your deployed backend/webhook.</p>
                 <div class="settings-actions">
                   <button class="btn-secondary" id="agentModeSettingBtn" type="button">Agent mode: OFF</button>
                   <button class="btn-secondary" id="voiceOutputSettingBtn" type="button">Speak replies: OFF</button>
                 </div>
+              </section>
+
+              <section class="settings-group">
+                <h2 class="settings-heading">GitHub write (approval first)</h2>
+                <p class="settings-desc">Optional fine-grained GitHub token with Contents read/write for one repo. Saved only on this device, sent only to api.github.com, excluded from backup export. Nothing is written until you review and approve that exact write.</p>
+                <div class="field"><label for="githubTokenInput">GitHub token (local only)</label>
+                  <div class="password-wrap"><input id="githubTokenInput" type="password" placeholder="github_pat_…" autocomplete="off"><button class="text-btn toggle-secret" type="button" data-target="githubTokenInput">Show</button></div>
+                </div>
+                <div class="settings-actions"><button class="btn-secondary" id="saveGithubTokenBtn" type="button">Save token on device</button><button class="btn-danger-ghost" id="forgetGithubTokenBtn" type="button">Forget token</button><span class="test-feedback" id="githubTokenStatus" role="status"></span></div>
+                <div class="field"><label for="githubRepoInput">Repository (owner/repo)</label><input id="githubRepoInput" type="text" placeholder="Cyrooi/memo-ai" autocomplete="off"></div>
+                <div class="field"><label for="githubPathInput">File path</label><input id="githubPathInput" type="text" placeholder="notes/from-memo-ai.md" autocomplete="off"></div>
+                <div class="field"><label for="githubBranchInput">Branch</label><input id="githubBranchInput" type="text" value="main" autocomplete="off"></div>
+                <div class="field"><label for="githubMessageInput">Commit message</label><input id="githubMessageInput" type="text" placeholder="Update from Memo Ai" maxlength="200" autocomplete="off"></div>
+                <div class="field"><label for="githubContentInput">File content</label><textarea id="githubContentInput" rows="7" placeholder="Exact content to create or replace the file with…"></textarea></div>
+                <div class="settings-actions"><button class="btn-primary" id="reviewGithubWriteBtn" type="button">Review approval…</button><span class="test-feedback" id="githubWriteStatus" role="status" aria-live="polite"></span></div>
+              </section>
+
+              <section class="settings-group">
+                <h2 class="settings-heading">Backend sync (your Worker)</h2>
+                <p class="settings-desc">Optional template in the repo under <code>backend/</code> — not deployed for you, no secrets in the repo. After you deploy it free on Cloudflare, paste its URL + your key here. Key stays on this device and is excluded from backup export.</p>
+                <div class="field"><label for="workerUrlInput">Worker URL</label><input id="workerUrlInput" type="url" inputmode="url" placeholder="https://memo-ai-backend.you.workers.dev" autocomplete="off"></div>
+                <div class="field"><label for="workerKeyInput">Backend key (local only)</label>
+                  <div class="password-wrap"><input id="workerKeyInput" type="password" placeholder="Your MEMO_API_KEY" autocomplete="off"><button class="text-btn toggle-secret" type="button" data-target="workerKeyInput">Show</button></div>
+                </div>
+                <div class="settings-actions"><button class="btn-secondary" id="saveWorkerBtn" type="button">Save on device</button><button class="btn-primary" id="syncWorkerBtn" type="button">Sync now</button><button class="btn-danger-ghost" id="forgetWorkerBtn" type="button">Forget</button><span class="test-feedback" id="workerStatus" role="status" aria-live="polite"></span></div>
               </section>
 
               <section class="settings-group">
@@ -435,7 +477,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v22</span>
+                  <span class="version-pill" id="appVersionBadge">v23</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened.</p>
                 <div class="data-actions">
@@ -509,8 +551,23 @@
     </div>
   </dialog>
 
+  <dialog class="modal" id="githubApprovalModal" aria-labelledby="githubApprovalTitle">
+    <div class="modal-card">
+      <div class="modal-header"><h2 id="githubApprovalTitle">Approve GitHub write?</h2></div>
+      <div class="modal-body">
+        <p class="settings-desc">This will create or replace exactly one file. Check every line — approval covers this write only.</p>
+        <pre id="githubApprovalDetails" class="approval-details"></pre>
+        <label class="approval-check"><input type="checkbox" id="githubApprovalCheck"> I approve this one GitHub write</label>
+      </div>
+      <div class="modal-footer"><div class="modal-footer-right">
+        <button class="btn-secondary" id="cancelGithubWriteBtn" type="button">Cancel</button>
+        <button class="btn-primary" id="approveGithubWriteBtn" type="button" disabled>Approve &amp; write</button>
+      </div></div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=22"></script>
+  <script type="module" src="./app.js?v=23"></script>
 </body>
 </html>

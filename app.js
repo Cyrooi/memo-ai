@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=22';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=23';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=22';
+} from './web-tools.js?v=23';
 import {
   runPython,
   extractPdfText,
@@ -24,10 +24,16 @@ import {
   stripToolCalls,
   createZipBlob,
   projectFilesFromMarkdown,
-  stripForSpeech
-} from './agent-tools.js?v=22';
+  stripForSpeech,
+  parseIcs,
+  buildIcs,
+  buildDailyBriefing,
+  validateGitHubWrite,
+  utf8ToBase64,
+  mergeById
+} from './agent-tools.js?v=23';
 
-const APP_VERSION = 'v22';
+const APP_VERSION = 'v23';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -43,7 +49,11 @@ const STORAGE_KEYS = {
   poolCooldowns: 'memo-ai:v1:poolCooldowns',
   poolHealth: 'memo-ai:v1:poolHealth',
   tasks: 'memo-ai:v1:tasks',
-  reminders: 'memo-ai:v1:reminders'
+  reminders: 'memo-ai:v1:reminders',
+  calendarEvents: 'memo-ai:v1:calendarEvents',
+  githubToken: 'memo-ai:v1:githubToken',
+  worker: 'memo-ai:v1:worker',
+  lastBriefingDate: 'memo-ai:v1:lastBriefingDate'
 };
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
@@ -184,6 +194,10 @@ tasks = tasks.filter((t) => t && typeof t.title === 'string' && t.title.trim()).
 let reminders = loadJson(STORAGE_KEYS.reminders, []);
 if (!Array.isArray(reminders)) reminders = [];
 reminders = reminders.filter((r) => r && typeof r.text === 'string' && Number(r.dueAt) > 0).slice(0, 100);
+let calendarEvents = loadJson(STORAGE_KEYS.calendarEvents, []);
+if (!Array.isArray(calendarEvents)) calendarEvents = [];
+calendarEvents = calendarEvents.filter((e) => e && typeof e.title === 'string' && Number(e.startAt) > 0).slice(0, 1000);
+let pendingGithubWrite = null;
 let pendingFiles = []; // {name, text} attached to next message, on-device only
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
@@ -306,6 +320,34 @@ const remindersEmptyEl = el('remindersEmpty');
 const notifyPermBtn = el('notifyPermBtn');
 const agentModeSettingBtn = el('agentModeSettingBtn');
 const voiceOutputSettingBtn = el('voiceOutputSettingBtn');
+const dailyBriefingEl = el('dailyBriefing');
+const refreshBriefingBtn = el('refreshBriefingBtn');
+const calendarListEl = el('calendarList');
+const calendarEmptyEl = el('calendarEmpty');
+const importIcsInput = el('importIcsInput');
+const exportIcsBtn = el('exportIcsBtn');
+const githubTokenInput = el('githubTokenInput');
+const saveGithubTokenBtn = el('saveGithubTokenBtn');
+const forgetGithubTokenBtn = el('forgetGithubTokenBtn');
+const githubTokenStatus = el('githubTokenStatus');
+const githubRepoInput = el('githubRepoInput');
+const githubPathInput = el('githubPathInput');
+const githubBranchInput = el('githubBranchInput');
+const githubMessageInput = el('githubMessageInput');
+const githubContentInput = el('githubContentInput');
+const reviewGithubWriteBtn = el('reviewGithubWriteBtn');
+const githubWriteStatus = el('githubWriteStatus');
+const githubApprovalModal = el('githubApprovalModal');
+const githubApprovalDetails = el('githubApprovalDetails');
+const githubApprovalCheck = el('githubApprovalCheck');
+const approveGithubWriteBtn = el('approveGithubWriteBtn');
+const cancelGithubWriteBtn = el('cancelGithubWriteBtn');
+const workerUrlInput = el('workerUrlInput');
+const workerKeyInput = el('workerKeyInput');
+const saveWorkerBtn = el('saveWorkerBtn');
+const syncWorkerBtn = el('syncWorkerBtn');
+const forgetWorkerBtn = el('forgetWorkerBtn');
+const workerStatus = el('workerStatus');
 const viewMemos = el('viewMemos');
 const viewSettings = el('viewSettings');
 
@@ -523,7 +565,7 @@ function persistReminders() {
 function addTask(title) {
   const clean = String(title || '').replace(/\s+/g, ' ').trim().replace(/\.+$/, '');
   if (clean.length < 2 || clean.length > 200) return null;
-  const item = { id: uid('task'), title: clean, done: false, createdAt: Date.now() };
+  const item = { id: uid('task'), title: clean, done: false, createdAt: Date.now(), updatedAt: Date.now() };
   tasks.unshift(item);
   tasks = tasks.slice(0, 200);
   persistTasks();
@@ -580,7 +622,7 @@ function parseAgentCommand(raw) {
     const open = tasks.filter((t) => !t.done);
     const item = open[Number(m[1]) - 1];
     if (!item) return { reply: 'No open task with that number. Say "my tasks" to see the list.', tool: 'Tasks' };
-    item.done = true; item.doneAt = Date.now(); persistTasks();
+    item.done = true; item.doneAt = Date.now(); item.updatedAt = Date.now(); persistTasks();
     return { reply: `Done: **${item.title}**`, tool: 'Tasks' };
   }
   m = text.match(/^(?:please\s+)?remind me(?:\s+to)?\s+(.+)$/i);
@@ -594,12 +636,28 @@ function parseAgentCommand(raw) {
       .replace(/\b(tomorrow|today|tonight)\b/gi, '')
       .replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(am|pm)?\b/i, '')
       .replace(/\s+/g, ' ').trim().replace(/\.+$/, '') || 'Reminder';
-    const item = { id: uid('rem'), text: cleanText, dueAt, fired: false, createdAt: Date.now() };
+    const item = { id: uid('rem'), text: cleanText, dueAt, fired: false, createdAt: Date.now(), updatedAt: Date.now() };
     reminders.unshift(item);
     reminders = reminders.slice(0, 100);
     persistReminders();
     ensureNotificationPermission();
     return { reply: `Reminder set: **${item.text}** — ${formatDue(dueAt)}.\n\nNotifications fire while Memo Ai is open or installed and recently used; there is no background server yet, so keep the app installed for best results.`, tool: 'Reminders' };
+  }
+  if (/^(daily briefing|today'?s briefing|briefing|plan my day)\??$/.test(lower)) {
+    return { reply: buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories }).text, tool: 'Daily briefing' };
+  }
+  if (/^(my calendar|show( my)? calendar|calendar today|today'?s calendar)\??$/.test(lower)) {
+    const upcoming = [...calendarEvents].filter((e) => Number(e.endAt || e.startAt) >= Date.now()).sort((a, b) => a.startAt - b.startAt).slice(0, 10);
+    return { reply: upcoming.length ? `Upcoming calendar:\n${upcoming.map((e) => `- ${e.title} — ${formatDue(e.startAt)}${e.location ? ` (${e.location})` : ''}`).join('\n')}` : 'No calendar events saved. Import an .ics in Tasks → Calendar, or say "add event Dentist tomorrow at 9am".', tool: 'Calendar' };
+  }
+  m = text.match(/^(?:please\s+)?add event[:\s]+(.+)$/i);
+  if (m && !text.endsWith('?')) {
+    const startAt = parseReminderTime(m[1]);
+    if (!startAt) return { reply: 'When is the event? Try: "add event Dentist tomorrow at 9am".', tool: 'Calendar' };
+    const title = m[1].replace(/\bin\s+\d{1,4}\s*(minutes?|mins?|hours?|hrs?|days?)\b/i, '').replace(/\b(tomorrow|today|tonight)\b/gi, '').replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(am|pm)?\b/i, '').replace(/\s+/g, ' ').trim() || 'Event';
+    const item = { id: uid('cal'), title: title.slice(0, 200), startAt, endAt: startAt + 3600000, allDay: false, location: '', description: '', source: 'chat', createdAt: Date.now(), updatedAt: Date.now() };
+    calendarEvents = mergeById([item], calendarEvents, 1000); persistCalendar();
+    return { reply: `Event added: **${item.title}** — ${formatDue(startAt)}. Export .ics anytime in Tasks → Calendar.`, tool: 'Calendar' };
   }
   if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
     const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
@@ -623,7 +681,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=22' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=23' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -635,6 +693,7 @@ function checkDueReminders() {
   reminders.filter((r) => !r.fired && r.dueAt <= now).forEach((r) => { fireReminder(r); });
 }
 function renderTasks() {
+  renderDailyBriefing(); renderCalendar();
   if (taskCountBadge) taskCountBadge.textContent = String(tasks.filter((t) => !t.done).length);
   if (!tasksListEl) return;
   const sorted = [...tasks].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
@@ -656,6 +715,88 @@ function renderTasks() {
     if (remindersEmptyEl) remindersEmptyEl.hidden = upcoming.length > 0;
   }
 }
+
+function persistCalendar() { saveJson(STORAGE_KEYS.calendarEvents, calendarEvents); renderCalendar(); renderDailyBriefing(); }
+function renderDailyBriefing() {
+  if (!dailyBriefingEl) return;
+  const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories });
+  dailyBriefingEl.innerHTML = renderMarkdown(b.text).html;
+}
+function renderCalendar() {
+  if (!calendarListEl) return;
+  const upcoming = [...calendarEvents].filter((e) => Number(e.endAt || e.startAt) >= Date.now() - 86400000).sort((a, b) => a.startAt - b.startAt).slice(0, 30);
+  calendarListEl.innerHTML = upcoming.map((e) => `
+    <div class="task-row"><span class="task-bell" aria-hidden="true">▦</span>
+      <span class="task-title">${escapeHtml(e.title)}<small class="task-due">${escapeHtml(e.allDay ? new Date(e.startAt).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : formatDue(e.startAt))}${e.location ? ` · ${escapeHtml(e.location)}` : ''}${e.recurring ? ' · recurring (first occurrence)' : ''}</small></span>
+      <button type="button" class="memory-del-btn" data-delete-event="${escapeHtml(e.id)}" aria-label="Delete event">×</button></div>`).join('');
+  if (calendarEmptyEl) calendarEmptyEl.hidden = upcoming.length > 0;
+}
+function downloadTextFile(name, text, type = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+// GitHub write: token local-only, one explicit approval per write, api.github.com only.
+function getGithubToken() { try { return localStorage.getItem(STORAGE_KEYS.githubToken) || ''; } catch { return ''; } }
+function renderGithubTokenStatus() {
+  if (githubTokenStatus) githubTokenStatus.textContent = getGithubToken() ? 'Token saved on this device.' : 'No token saved.';
+  if (githubTokenInput && getGithubToken() && !githubTokenInput.value) githubTokenInput.placeholder = 'Saved — paste to replace';
+}
+async function executeGithubWrite(write) {
+  const token = getGithubToken();
+  if (!token) throw new Error('Save a GitHub token first (Settings → GitHub write).');
+  const [owner, repo] = write.repo.split('/');
+  const path = write.path.split('/').map(encodeURIComponent).join('/');
+  const api = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${path}`;
+  const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' };
+  let sha = null;
+  const existing = await fetch(`${api}?ref=${encodeURIComponent(write.branch)}`, { headers });
+  if (existing.ok) {
+    const data = await existing.json();
+    if (Array.isArray(data) || data.type !== 'file') throw new Error('That path is a folder, not a file.');
+    sha = data.sha;
+  } else if (existing.status !== 404) {
+    throw new Error(existing.status === 401 || existing.status === 403 ? 'GitHub rejected the token or its permissions.' : `GitHub check failed (${existing.status}).`);
+  }
+  const res = await fetch(api, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: write.message, content: utf8ToBase64(write.content), branch: write.branch, ...(sha ? { sha } : {}) }) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || `GitHub write failed (${res.status}).`);
+  return { url: data.content?.html_url || `https://github.com/${write.repo}/blob/${write.branch}/${write.path}`, created: !sha, commit: data.commit?.sha?.slice(0, 7) || '' };
+}
+function openGithubApproval(write) {
+  pendingGithubWrite = write;
+  if (githubApprovalDetails) githubApprovalDetails.textContent =
+    `Repo: ${write.repo}\nBranch: ${write.branch}\nFile: ${write.path}\nCommit: ${write.message}\nBytes: ${new TextEncoder().encode(write.content).length}\n\n--- content preview ---\n${write.content.slice(0, 4000)}${write.content.length > 4000 ? '\n…(truncated in preview, full content will be written)' : ''}`;
+  if (githubApprovalCheck) githubApprovalCheck.checked = false;
+  if (approveGithubWriteBtn) approveGithubWriteBtn.disabled = true;
+  githubApprovalModal?.showModal();
+}
+// Optional self-deployed Worker sync: URL+key local-only, excluded from backup.
+function getWorkerConfig() { const w = loadJson(STORAGE_KEYS.worker, {}); return { url: String(w.url || '').replace(/\/+$/, ''), key: String(w.key || '') }; }
+function renderWorkerStatus(msg = '') {
+  const w = getWorkerConfig();
+  if (workerUrlInput && w.url && !workerUrlInput.value) workerUrlInput.value = w.url;
+  if (workerKeyInput && w.key && !workerKeyInput.value) workerKeyInput.placeholder = 'Saved — paste to replace';
+  if (workerStatus) workerStatus.textContent = msg || (w.url && w.key ? 'Saved on this device.' : 'Not configured — template only, nothing deployed.');
+}
+async function syncWithWorker() {
+  const w = getWorkerConfig();
+  if (!w.url || !w.key) throw new Error('Save your Worker URL + key first.');
+  if (!/^https:\/\//i.test(w.url) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(w.url)) throw new Error('Worker URL must be HTTPS.');
+  const headers = { Authorization: `Bearer ${w.key}`, 'Content-Type': 'application/json' };
+  const getRes = await fetch(`${w.url}/state`, { headers });
+  if (!getRes.ok) throw new Error(getRes.status === 401 ? 'Worker rejected the key.' : `Worker read failed (${getRes.status}).`);
+  const remote = await getRes.json();
+  tasks = mergeById(tasks, remote.tasks, 500);
+  reminders = mergeById(reminders, remote.reminders, 300);
+  calendarEvents = mergeById(calendarEvents, remote.calendarEvents, 1000);
+  persistTasks(); persistReminders(); persistCalendar();
+  const putRes = await fetch(`${w.url}/state`, { method: 'PUT', headers, body: JSON.stringify({ tasks, reminders, calendarEvents }) });
+  if (!putRes.ok) throw new Error(`Worker write failed (${putRes.status}).`);
+  return { tasks: tasks.length, reminders: reminders.length, events: calendarEvents.length };
+}
+
 // GitHub public repo read (no token): metadata + README via api.github.com (CORS-enabled, free)
 function parseGitHubRepo(text) {
   const s = String(text || '');
@@ -897,7 +1038,7 @@ function renderMarkdown(raw) {
     const langKey = String(lang || '').toLowerCase();
     const runnable = ['js', 'javascript', 'mjs', 'node', 'py', 'python'].includes(langKey);
     codeBlocks.push(
-      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><span class="code-block-actions">${runnable ? `<button class="code-copy-btn code-run-btn" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}<button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><pre><code>${safeCode}</code></pre>${runnable ? `<pre class="code-run-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
+      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><span class="code-block-actions">${runnable ? `<button class="code-copy-btn code-run-btn" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}<button class="code-copy-btn" type="button" data-github-code="${idx}">GitHub…</button><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><pre><code>${safeCode}</code></pre>${runnable ? `<pre class="code-run-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
     );
     return token;
   });
@@ -2091,7 +2232,7 @@ function renderProactiveHome() {
       ? `I remember ${memories.length} thing${memories.length === 1 ? '' : 's'} about you — ask anything, or tap a suggestion.`
       : 'Instant answers, clean writing, and saved memos right on your phone. Tip: say "remember that …" and I will keep it.';
   }
-  const chips = [];
+  const chips = [{ label: 'Daily briefing', prompt: 'daily briefing' }];
   const recentChat = chats.find((c) => c.id !== activeChatId && c.messages?.length);
   if (recentChat?.title && recentChat.title !== 'New chat') {
     chips.push({ label: `Continue: ${recentChat.title.slice(0, 34)}`, prompt: `Continue helping me with: ${recentChat.title}` });
@@ -2188,6 +2329,17 @@ function createMessageNode(msg) {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.copyCode);
         copyText(rendered.rawCodes[idx] || '', 'Code copied');
+      });
+    });
+    content.querySelectorAll('[data-github-code]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.githubCode);
+        const ext = { js: 'js', javascript: 'js', py: 'py', python: 'py', html: 'html', css: 'css', json: 'json', md: 'md' }[rendered.rawLangs[idx]] || 'txt';
+        if (githubContentInput) githubContentInput.value = rendered.rawCodes[idx] || '';
+        if (githubPathInput && !githubPathInput.value) githubPathInput.value = `memo-snippet.${ext}`;
+        if (githubMessageInput && !githubMessageInput.value) githubMessageInput.value = 'Add file from Memo Ai';
+        switchView('settings');
+        showToast('Review repo/path, then Review approval — nothing written yet');
       });
     });
     content.querySelectorAll('[data-run-code]').forEach((btn) => {
@@ -2800,7 +2952,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading (paste a github.com/owner/repo link), text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, Listen voice output, and Export project .zip on code replies. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, Listen voice output, and Export project .zip on code replies. Mention these only when relevant.');
     }
     const memBlock = memoryPromptBlock(clean);
     if (memBlock) sysParts.push(memBlock);
@@ -3507,13 +3659,90 @@ function bindEvents() {
     const tog = e.target.closest('[data-toggle-task]');
     if (tog) {
       const t = tasks.find((x) => x.id === tog.dataset.toggleTask);
-      if (t) { t.done = !t.done; t.doneAt = t.done ? Date.now() : null; persistTasks(); }
+      if (t) { t.done = !t.done; t.doneAt = t.done ? Date.now() : null; t.updatedAt = Date.now(); persistTasks(); }
       return;
     }
     const delT = e.target.closest('[data-delete-task]');
     if (delT) { tasks = tasks.filter((x) => x.id !== delT.dataset.deleteTask); persistTasks(); return; }
     const delR = e.target.closest('[data-delete-reminder]');
     if (delR) { reminders = reminders.filter((x) => x.id !== delR.dataset.deleteReminder); persistReminders(); }
+  });
+  refreshBriefingBtn?.addEventListener('click', () => { renderDailyBriefing(); showToast('Briefing refreshed locally'); });
+  importIcsInput?.addEventListener('change', async () => {
+    const file = importIcsInput.files?.[0]; importIcsInput.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error('Calendar file too large (max 2 MB).');
+      const imported = parseIcs(await file.text());
+      if (!imported.length) throw new Error('No events found in that .ics file.');
+      const before = calendarEvents.length;
+      calendarEvents = mergeById(imported, calendarEvents, 1000);
+      persistCalendar();
+      showToast(`Imported ${imported.length} event${imported.length === 1 ? '' : 's'} (${calendarEvents.length - before} new)`);
+    } catch (err) { showToast(err.message || 'Could not import calendar'); }
+  });
+  exportIcsBtn?.addEventListener('click', () => {
+    if (!calendarEvents.length && !reminders.some((r) => !r.fired)) { showToast('Nothing to export yet'); return; }
+    downloadTextFile(`memo-ai-calendar-${new Date().toISOString().slice(0, 10)}.ics`, buildIcs({ events: calendarEvents, reminders }), 'text/calendar');
+    showToast('Calendar .ics exported');
+  });
+  calendarListEl?.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-delete-event]'); if (!del) return;
+    calendarEvents = calendarEvents.filter((x) => x.id !== del.dataset.deleteEvent); persistCalendar();
+  });
+  saveGithubTokenBtn?.addEventListener('click', () => {
+    const token = githubTokenInput.value.trim();
+    if (!token) { showToast(getGithubToken() ? 'Token already saved on device' : 'Paste a token first'); return; }
+    try { localStorage.setItem(STORAGE_KEYS.githubToken, token); } catch { showToast('Could not save token on this device'); return; }
+    githubTokenInput.value = ''; renderGithubTokenStatus(); showToast('GitHub token saved on this device only');
+  });
+  forgetGithubTokenBtn?.addEventListener('click', () => {
+    try { localStorage.removeItem(STORAGE_KEYS.githubToken); } catch {}
+    if (githubTokenInput) { githubTokenInput.value = ''; githubTokenInput.placeholder = 'github_pat_…'; }
+    renderGithubTokenStatus(); showToast('GitHub token forgotten');
+  });
+  reviewGithubWriteBtn?.addEventListener('click', () => {
+    const write = validateGitHubWrite({ repo: githubRepoInput.value, branch: githubBranchInput.value, path: githubPathInput.value, message: githubMessageInput.value, content: githubContentInput.value });
+    if (!write.ok) { if (githubWriteStatus) githubWriteStatus.textContent = write.error; showToast(write.error); return; }
+    if (!getGithubToken()) { const msg = 'Save a GitHub token first — nothing written.'; if (githubWriteStatus) githubWriteStatus.textContent = msg; showToast(msg); return; }
+    if (githubWriteStatus) githubWriteStatus.textContent = '';
+    openGithubApproval(write);
+  });
+  githubApprovalCheck?.addEventListener('change', () => { if (approveGithubWriteBtn) approveGithubWriteBtn.disabled = !githubApprovalCheck.checked; });
+  cancelGithubWriteBtn?.addEventListener('click', () => { pendingGithubWrite = null; githubApprovalModal?.close(); showToast('GitHub write cancelled — nothing written'); });
+  approveGithubWriteBtn?.addEventListener('click', async () => {
+    if (!pendingGithubWrite || !githubApprovalCheck.checked) return;
+    const write = pendingGithubWrite; pendingGithubWrite = null;
+    approveGithubWriteBtn.disabled = true; approveGithubWriteBtn.textContent = 'Writing…';
+    try {
+      const result = await executeGithubWrite(write);
+      githubApprovalModal?.close();
+      if (githubWriteStatus) githubWriteStatus.innerHTML = `${result.created ? 'Created' : 'Updated'} ${escapeHtml(write.path)}${result.commit ? ` (${escapeHtml(result.commit)})` : ''} — <a href="${escapeHtml(result.url)}" target="_blank" rel="noopener noreferrer">open on GitHub</a>`;
+      showToast('GitHub write done');
+    } catch (err) {
+      githubApprovalModal?.close();
+      if (githubWriteStatus) githubWriteStatus.textContent = err.message || 'GitHub write failed';
+      showToast(err.message || 'GitHub write failed');
+    } finally { approveGithubWriteBtn.textContent = 'Approve & write'; }
+  });
+  saveWorkerBtn?.addEventListener('click', () => {
+    const prev = getWorkerConfig();
+    const url = workerUrlInput.value.trim().replace(/\/+$/, '') || prev.url;
+    const key = workerKeyInput.value.trim() || prev.key;
+    if (!url || !key) { renderWorkerStatus('Paste Worker URL + key first.'); return; }
+    saveJson(STORAGE_KEYS.worker, { url, key }); workerKeyInput.value = '';
+    renderWorkerStatus('Saved on this device only.');
+  });
+  forgetWorkerBtn?.addEventListener('click', () => {
+    try { localStorage.removeItem(STORAGE_KEYS.worker); } catch {}
+    if (workerUrlInput) workerUrlInput.value = ''; if (workerKeyInput) { workerKeyInput.value = ''; workerKeyInput.placeholder = 'Your MEMO_API_KEY'; }
+    renderWorkerStatus('Forgotten on this device.');
+  });
+  syncWorkerBtn?.addEventListener('click', async () => {
+    syncWorkerBtn.disabled = true; renderWorkerStatus('Syncing…');
+    try { const r = await syncWithWorker(); renderWorkerStatus(`Synced: ${r.tasks} tasks, ${r.reminders} reminders, ${r.events} events.`); showToast('Backend sync done'); }
+    catch (err) { renderWorkerStatus(err.message || 'Sync failed'); showToast(err.message || 'Sync failed'); }
+    finally { syncWorkerBtn.disabled = false; }
   });
   notifyPermBtn?.addEventListener('click', async () => {
     const perm = await ensureNotificationPermission();
@@ -3785,7 +4014,8 @@ function bindEvents() {
       memos,
       memories,
       tasks,
-      reminders
+      reminders,
+      calendarEvents
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -3844,7 +4074,12 @@ function bindEvents() {
             .map((r) => ({ id: typeof r.id === 'string' ? r.id : uid('rem'), text: r.text.slice(0, 200), dueAt: Number(r.dueAt), fired: false, createdAt: r.createdAt || Date.now() }))
             .slice(0, 100)
         : null;
-      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders) {
+      const validCalendar = Array.isArray(data.calendarEvents)
+        ? data.calendarEvents.filter((e) => e && typeof e.title === 'string' && Number(e.startAt) > 0)
+            .map((e) => ({ id: typeof e.id === 'string' ? e.id : uid('cal'), title: e.title.slice(0, 200), startAt: Number(e.startAt), endAt: Number(e.endAt) || Number(e.startAt) + 3600000, allDay: Boolean(e.allDay), location: String(e.location || '').slice(0, 200), description: String(e.description || '').slice(0, 2000), recurring: Boolean(e.recurring), source: 'backup', createdAt: e.createdAt || Date.now(), updatedAt: e.updatedAt || Date.now() }))
+            .slice(0, 1000)
+        : null;
+      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -3860,6 +4095,7 @@ function bindEvents() {
       if (validMemories) { memories = validMemories; persistMemories(); }
       if (validTasks) { tasks = validTasks; persistTasks(); }
       if (validReminders) { reminders = validReminders; persistReminders(); }
+      if (validCalendar) { calendarEvents = validCalendar; persistCalendar(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -3917,12 +4153,15 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos, memories, tasks and reminders saved on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events and saved GitHub/Worker tokens on this device?')) return;
     chats = [];
     memos = [];
     memories = [];
     tasks = [];
     reminders = [];
+    calendarEvents = [];
+    try { localStorage.removeItem(STORAGE_KEYS.githubToken); localStorage.removeItem(STORAGE_KEYS.worker); localStorage.removeItem(STORAGE_KEYS.lastBriefingDate); } catch {}
+    persistCalendar(); renderGithubTokenStatus(); renderWorkerStatus('Forgotten on this device.');
     persistTasks();
     persistReminders();
     persistMemories();
@@ -4177,6 +4416,19 @@ function init() {
   renderAttachmentBar();
   persistMemos();
   persistTasks();
+  persistCalendar();
+  renderGithubTokenStatus();
+  renderWorkerStatus();
+  try {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    if (new Date().getHours() >= 6 && localStorage.getItem(STORAGE_KEYS.lastBriefingDate) !== todayKey) {
+      localStorage.setItem(STORAGE_KEYS.lastBriefingDate, todayKey);
+      const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories });
+      if (b.counts.openTasks || b.counts.todayEvents || b.counts.dueReminders) {
+        setTimeout(() => showToast(`Daily briefing ready: ${b.counts.todayEvents} events, ${b.counts.openTasks} tasks, ${b.counts.dueReminders} reminders`), 800);
+      }
+    }
+  } catch {}
   checkDueReminders();
   setInterval(checkDueReminders, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDueReminders(); });
