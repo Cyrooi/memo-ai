@@ -694,3 +694,70 @@ export function feedbackGuidance(messages = []) {
   if (ups >= 2 && downs === 0) return 'The user marked recent replies as helpful. Keep the same clear style and level of detail.';
   return '';
 }
+
+
+// ---------- Slash commands (v30) ----------
+// Muse-style "/" menu in the composer. Pure helpers: matching for the
+// menu, and expansion of a sent command into the plain phrase/prompt the
+// existing on-device tools and AI already understand. No extra AI call.
+export const SLASH_COMMANDS = [
+  { name: 'help', hint: 'List all slash commands', usage: '/help', needsArg: false },
+  { name: 'briefing', hint: "Today's briefing — tasks, reminders, calendar", usage: '/briefing', needsArg: false },
+  { name: 'tasks', hint: 'Show your open tasks', usage: '/tasks', needsArg: false },
+  { name: 'task', hint: 'Add a task', usage: '/task Buy milk', needsArg: true },
+  { name: 'remind', hint: 'Set a reminder', usage: '/remind call home in 30 minutes', needsArg: true },
+  { name: 'calendar', hint: 'Show upcoming calendar events', usage: '/calendar', needsArg: false },
+  { name: 'event', hint: 'Add a calendar event', usage: '/event Dentist tomorrow at 9am', needsArg: true },
+  { name: 'remember', hint: 'Save a fact to memory on this device', usage: '/remember I prefer short replies', needsArg: true },
+  { name: 'memory', hint: 'What Memo Ai remembers about you', usage: '/memory', needsArg: false },
+  { name: 'image', hint: 'Generate a free image', usage: '/image a cat astronaut', needsArg: true },
+  { name: 'search', hint: 'Search the web with sources', usage: '/search latest Chennai weather', needsArg: true },
+  { name: 'explain', hint: 'Explain simply, with an example', usage: '/explain how flights are priced', needsArg: true },
+  { name: 'summarise', hint: 'Summarise text in short bullets', usage: '/summarise <paste text>', needsArg: true },
+  { name: 'code', hint: 'Write code with a Run button', usage: '/code a stopwatch in JavaScript', needsArg: true }
+];
+
+// Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
+export function matchSlashCommands(input = '') {
+  const m = String(input || '').match(/^\/([a-z-]*)$/i);
+  if (!m) return [];
+  const q = m[1].toLowerCase();
+  return SLASH_COMMANDS.filter((c) => c.name.startsWith(q));
+}
+
+export function slashHelpText() {
+  const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar and memory run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+}
+
+// Expand a sent "/command args" message.
+// Returns { text } to run through the normal path, { reply } to answer
+// on-device, or null when it is not a known slash command (sent as-is).
+export function expandSlashCommand(input = '') {
+  const m = String(input || '').trim().match(/^\/([a-z-]+)(?:\s+([\s\S]+))?$/i);
+  if (!m) return null;
+  const name = m[1].toLowerCase();
+  const arg = (m[2] || '').trim();
+  const cmd = SLASH_COMMANDS.find((c) => c.name === name);
+  if (!cmd) return null;
+  if (name === 'help') return { reply: slashHelpText() };
+  if (cmd.needsArg && !arg) {
+    return { reply: `Add something after it, like \`${cmd.usage}\`. Type \`/help\` to see all commands.` };
+  }
+  switch (name) {
+    case 'briefing': return { text: 'daily briefing' };
+    case 'tasks': return { text: 'my tasks' };
+    case 'task': return { text: `add task ${arg}` };
+    case 'remind': return { text: `remind me to ${arg.replace(/^to\s+/i, '')}` };
+    case 'calendar': return { text: 'my calendar' };
+    case 'event': return { text: `add event ${arg}` };
+    case 'remember': return { text: `remember that ${arg.replace(/^that\s+/i, '')}` };
+    case 'memory': return { text: 'what do you remember?' };
+    case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
+    case 'search': return { text: `Search the web for: ${arg}` };
+    case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
+    case 'summarise': return { text: `Summarise this in short bullets, keeping the key facts:\n\n${arg}` };
+    case 'code': return { text: `Write ${arg}. Give one complete runnable code block (JavaScript or Python where it fits, so the Run button works), then a one-line note on how to use it.` };
+    default: return null;
+  }
+}

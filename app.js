@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=29';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=30';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=29';
+} from './web-tools.js?v=30';
 import {
   runPython,
   extractPdfText,
@@ -43,10 +43,12 @@ import {
   branchChatFrom,
   followUpSuggestions,
   toggleFeedback,
-  feedbackGuidance
-} from './agent-tools.js?v=29';
+  feedbackGuidance,
+  matchSlashCommands,
+  expandSlashCommand
+} from './agent-tools.js?v=30';
 
-const APP_VERSION = 'v29';
+const APP_VERSION = 'v30';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -382,6 +384,7 @@ const setupBanner = el('setupBanner');
 const bannerSetupBtn = el('bannerSetupBtn');
 const messagesEl = el('messages');
 const composerForm = el('composerForm');
+const slashMenu = el('slashMenu');
 const messageInput = el('messageInput');
 const webSearchBtn = el('webSearchBtn');
 const voiceInputBtn = el('voiceInputBtn');
@@ -701,7 +704,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=29' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=30' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3037,19 +3040,22 @@ async function sendMessage(text, { allowStop = false } = {}) {
   }
 
   const attached = pendingFiles.slice();
-  const clean = text.trim() || (attached.length ? 'Summarize the attached file(s) and list key points.' : '');
-  if (!clean) return;
+  const displayClean = text.trim() || (attached.length ? 'Summarize the attached file(s) and list key points.' : '');
+  if (!displayClean) return;
+  // Slash commands (v30): bubble keeps "/task …", tools/AI get the expanded text
+  const slash = attached.length ? null : expandSlashCommand(displayClean);
+  let clean = displayClean;
 
   let chat = getActiveChat();
   if (!chat) {
-    chat = createNewChat(clean.slice(0, 42));
+    chat = createNewChat(displayClean.slice(0, 42));
   } else if (chat.messages.length === 0) {
-    chat.title = clean.slice(0, 42);
+    chat.title = displayClean.slice(0, 42);
   }
   if (chat.archived) { chat.archived = false; showArchivedChats = false; }
   const targetChatId = chat.id;
 
-  const userMsg = { id: uid('m'), role: 'user', content: attached.length ? `${clean}\n📎 ${attached.map((f) => f.name).join(', ')}` : clean, createdAt: Date.now() };
+  const userMsg = { id: uid('m'), role: 'user', content: attached.length ? `${displayClean}\n📎 ${attached.map((f) => f.name).join(', ')}` : displayClean, createdAt: Date.now() };
   const assistantMsg = {
     id: uid('m'),
     role: 'assistant',
@@ -3070,6 +3076,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
   renderMessages();
 
   messageInput.value = '';
+  hideSlashMenu();
   pendingFiles = [];
   renderAttachmentBar();
   autoSizeComposer();
@@ -3109,6 +3116,16 @@ async function sendMessage(text, { allowStop = false } = {}) {
     const prevUserTexts = chat.messages
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
+
+    // Slash commands (v30): /help and missing-arg usage answer on-device;
+    // the rest expand into the normal tool/AI path below.
+    if (slash?.reply) {
+      assistantMsg.provider = 'Slash commands · on this device';
+      assistantMsg.content = slash.reply;
+      assistantMsg.pending = false;
+      return;
+    }
+    if (slash?.text) clean = slash.text;
 
     // Agent local tools first: tasks/reminders answered instantly on-device
     const agentCmd = parseAgentCommand(clean);
@@ -3287,7 +3304,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), and 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /help) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const fbGuide = feedbackGuidance(chat.messages);
     if (fbGuide) sysParts.push(fbGuide);
@@ -3878,6 +3895,37 @@ function autoSizeComposer() {
   });
 }
 
+// Slash command menu (v30): typing "/" lists commands, tap or arrow keys pick.
+// Picking only fills the composer — the user still taps Send.
+let slashActiveIndex = 0;
+let slashDismissedFor = '';
+function hideSlashMenu() {
+  if (slashMenu) { slashMenu.hidden = true; slashMenu.innerHTML = ''; }
+}
+function renderSlashMenu() {
+  if (!slashMenu) return;
+  const value = messageInput.value;
+  const matches = value === slashDismissedFor ? [] : matchSlashCommands(value);
+  if (!matches.length) { hideSlashMenu(); return; }
+  slashActiveIndex = Math.max(0, Math.min(slashActiveIndex, matches.length - 1));
+  slashMenu.innerHTML = matches.map((c, i) => `
+    <button type="button" class="slash-item${i === slashActiveIndex ? ' active' : ''}" data-slash="${c.name}" role="option" aria-selected="${i === slashActiveIndex}">
+      <span class="slash-name">/${c.name}</span>
+      <span class="slash-hint">${escapeHtml(c.hint)}</span>
+      <span class="slash-usage">${escapeHtml(c.usage)}</span>
+    </button>`).join('');
+  slashMenu.hidden = false;
+}
+function pickSlashCommand(name) {
+  const cmd = matchSlashCommands('/').find((c) => c.name === name);
+  if (!cmd) return;
+  messageInput.value = cmd.needsArg ? `/${cmd.name} ` : `/${cmd.name}`;
+  slashDismissedFor = '';
+  hideSlashMenu();
+  autoSizeComposer();
+  messageInput.focus();
+}
+
 // Event bindings
 function bindEvents() {
   openDrawerBtn.addEventListener('click', () => setDrawerOpen(true));
@@ -3960,8 +4008,33 @@ function bindEvents() {
     shouldAutoScroll = isNearBottom(chatScroll);
   }, { passive: true });
 
-  messageInput.addEventListener('input', autoSizeComposer);
+  messageInput.addEventListener('input', () => { slashActiveIndex = 0; autoSizeComposer(); renderSlashMenu(); });
+  slashMenu?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-slash]');
+    if (btn) pickSlashCommand(btn.dataset.slash);
+  });
   messageInput.addEventListener('keydown', (e) => {
+    if (slashMenu && !slashMenu.hidden) {
+      const matches = matchSlashCommands(messageInput.value);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        slashActiveIndex = (slashActiveIndex + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+        renderSlashMenu();
+        return;
+      }
+      if (e.key === 'Escape') {
+        slashDismissedFor = messageInput.value;
+        hideSlashMenu();
+        return;
+      }
+      const active = matches[slashActiveIndex];
+      const typed = messageInput.value.slice(1).toLowerCase();
+      if (active && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && (active.needsArg || active.name !== typed)))) {
+        e.preventDefault();
+        pickSlashCommand(active.name);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (!activeAbortController) {
