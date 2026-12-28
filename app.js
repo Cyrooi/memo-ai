@@ -1,5 +1,8 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=11';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=12';
+
+const APP_VERSION = 'v12';
+const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
   chats: 'memo-ai:v1:chats',
@@ -127,6 +130,11 @@ let activeSkillCategory = 'All';
 let deferredInstallPrompt = null;
 let activeSpeech = null;
 let toastTimer = null;
+let shouldAutoScroll = true;
+let swRegistration = null;
+let pendingUpdateVersion = null;
+let reloadingForUpdate = false;
+let lastUpdateCheckAt = 0;
 
 // DOM cache
 const el = (id) => document.getElementById(id);
@@ -200,8 +208,13 @@ const nativeInstallBtn = el('nativeInstallBtn');
 const systemPromptInput = el('systemPromptInput');
 const exportDataBtn = el('exportDataBtn');
 const importDataInput = el('importDataInput');
+const appVersionBadge = el('appVersionBadge');
+const checkUpdateBtn = el('checkUpdateBtn');
 const resetCacheBtn = el('resetCacheBtn');
 const clearAllDataBtn = el('clearAllDataBtn');
+const updateBanner = el('updateBanner');
+const updateBannerText = el('updateBannerText');
+const applyUpdateBtn = el('applyUpdateBtn');
 
 const memoModal = el('memoModal');
 const memoModalTitle = el('memoModalTitle');
@@ -432,7 +445,27 @@ function setDrawerOpen(open) {
   appShell.classList.toggle('drawer-open', open);
 }
 
+function persistDraftInputs() {
+  if (settings.mode === 'freellmapi') {
+    settings.gatewayUrl = normalizeBaseUrl(gatewayUrlInput.value);
+    settings.gatewayKey = gatewayKeyInput.value.trim();
+  } else if (settings.mode === 'direct') {
+    directProvidersList.querySelectorAll('[data-direct-key]').forEach((input) => {
+      settings.directKeys[input.dataset.directKey] = input.value.trim();
+    });
+  }
+  settings.systemPrompt = systemPromptInput.value.trim();
+  saveJson(STORAGE_KEYS.settings, settings);
+}
+
+function isNearBottom(container, threshold = 96) {
+  return container.scrollHeight - container.scrollTop - container.clientHeight <= threshold;
+}
+
 function switchView(view) {
+  if (activeView === 'settings' && view !== 'settings') {
+    persistDraftInputs();
+  }
   activeView = view;
   setDrawerOpen(false);
 
@@ -788,28 +821,49 @@ function getCompletionTargets() {
 }
 
 // Call AI with streaming SSE + automatic fast failover
+const STREAM_TTFB_TIMEOUT_MS = 14000;
+const STREAM_IDLE_TIMEOUT_MS = 30000;
+
 async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
   const targets = getCompletionTargets();
   const errors = [];
 
   for (const target of targets) {
-    // Fast 14s timeout to first response headers; once connected, stream freely
-    const { signal: ttfbSignal, cleanup: cleanupTtfb } = createTimeoutSignal(14000, signal);
+    const attemptController = new AbortController();
+    let timeoutTimer = 0;
+    const armTimeout = (ms, reason) => {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      timeoutTimer = setTimeout(() => attemptController.abort(new Error(reason)), ms);
+    };
+    const clearAttemptTimeout = () => {
+      if (timeoutTimer) {
+        clearTimeout(timeoutTimer);
+        timeoutTimer = 0;
+      }
+    };
+    const onExternalAbort = () => attemptController.abort(signal?.reason);
+    if (signal) {
+      if (signal.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
+      signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
     let reader = null;
+    let streamDone = false;
     try {
+      armTimeout(STREAM_TTFB_TIMEOUT_MS, `Request timed out after ${STREAM_TTFB_TIMEOUT_MS / 1000}s`);
       const res = await fetch(target.url, {
         method: 'POST',
         headers: target.headers,
-        signal: ttfbSignal,
+        signal: attemptController.signal,
         body: JSON.stringify({
           model: target.model,
           messages,
           stream: true
         })
       });
-      cleanupTtfb();
 
       if (!res.ok) {
+        clearAttemptTimeout();
         if (res.status === 429 && target.id) {
           // Cool down rate-limited free gateway for 3 minutes so next replies stay instant
           providerCooldowns.set(target.id, Date.now() + 180000);
@@ -832,14 +886,17 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
       const contentType = res.headers.get('content-type') || '';
       onMeta(routedVia || `${target.label} · ${target.model}`);
 
-      // Non-streaming JSON fallback
+      // Non-streaming JSON fallback (guarded by idle timeout)
       if (!contentType.includes('text/event-stream') || !res.body) {
+        armTimeout(STREAM_IDLE_TIMEOUT_MS, `Response timed out after ${STREAM_IDLE_TIMEOUT_MS / 1000}s`);
         const data = await res.json();
+        clearAttemptTimeout();
         const content = data?.choices?.[0]?.message?.content || '';
         const servedModel = data?.model ? `${target.label} · ${data.model}` : routedVia || target.label;
         onMeta(servedModel);
         if (!content) throw new Error(`${target.label}: empty reply returned.`);
         onToken(content);
+        streamDone = true;
         return;
       }
 
@@ -850,8 +907,12 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
       let reportedModel = false;
 
       while (true) {
+        armTimeout(STREAM_IDLE_TIMEOUT_MS, `Stream stalled for ${STREAM_IDLE_TIMEOUT_MS / 1000}s`);
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) {
+          streamDone = true;
+          break;
+        }
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
@@ -882,6 +943,8 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
         }
       }
 
+      clearAttemptTimeout();
+
       // Process any trailing buffered SSE line
       if (buffer.trim().startsWith('data:')) {
         const payload = buffer.trim().slice(5).trim();
@@ -908,11 +971,14 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
       if (signal?.aborted) throw err;
       errors.push(err?.message || String(err));
     } finally {
+      clearAttemptTimeout();
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
       if (reader) {
-        try { await reader.cancel(); } catch { /* ignore */ }
+        if (!streamDone) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+        }
         try { reader.releaseLock(); } catch { /* ignore */ }
       }
-      cleanupTtfb();
     }
   }
 
@@ -979,8 +1045,10 @@ function renderChatList() {
   chatList.innerHTML = chats
     .map(
       (c) => `
-      <div class="chat-list-item ${c.id === activeChatId ? 'active' : ''}" role="listitem" data-chat-id="${escapeHtml(c.id)}">
-        <span class="chat-list-title">${escapeHtml(c.title || 'New chat')}</span>
+      <div class="chat-list-item ${c.id === activeChatId ? 'active' : ''}" role="listitem">
+        <button class="chat-list-open" type="button" data-chat-id="${escapeHtml(c.id)}">
+          <span class="chat-list-title">${escapeHtml(c.title || 'New chat')}</span>
+        </button>
         <button class="chat-del-btn" type="button" data-delete-chat="${escapeHtml(c.id)}" aria-label="Delete chat">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
@@ -1000,6 +1068,7 @@ function renderMessages() {
   for (const msg of chat.messages) {
     messagesEl.appendChild(createMessageNode(msg));
   }
+  shouldAutoScroll = true;
   scrollToBottom();
 }
 
@@ -1019,7 +1088,7 @@ function createMessageNode(msg) {
   const head = document.createElement('div');
   head.className = 'msg-assistant-head';
   const avatar = document.createElement('img');
-  avatar.src = './icons/icon-192.png?v=11';
+  avatar.src = './icons/icon-192.png?v=12';
   avatar.alt = '';
   avatar.className = 'msg-avatar';
   avatar.width = 22;
@@ -1138,10 +1207,12 @@ async function copyText(text, label = 'Copied') {
   }
 }
 
-async function sendMessage(text) {
+async function sendMessage(text, { allowStop = false } = {}) {
   if (activeAbortController) {
-    activeAbortController.abort();
-    activeAbortController = null;
+    if (allowStop) {
+      activeAbortController.abort();
+      activeAbortController = null;
+    }
     return;
   }
 
@@ -1154,6 +1225,7 @@ async function sendMessage(text) {
   } else if (chat.messages.length === 0) {
     chat.title = clean.slice(0, 42);
   }
+  const targetChatId = chat.id;
 
   const userMsg = { id: uid('m'), role: 'user', content: clean, createdAt: Date.now() };
   const assistantMsg = {
@@ -1163,6 +1235,7 @@ async function sendMessage(text) {
     provider: '',
     pending: true,
     error: false,
+    stopped: false,
     createdAt: Date.now()
   };
 
@@ -1170,6 +1243,7 @@ async function sendMessage(text) {
   chat.updatedAt = Date.now();
   persistChats();
   renderChatList();
+  shouldAutoScroll = true;
   renderMessages();
 
   messageInput.value = '';
@@ -1190,27 +1264,33 @@ async function sendMessage(text) {
     apiMessages.push({ role: 'system', content: sysParts.join('\n\n') });
   }
   // Keep recent context window lightweight on mobile for faster TTFB
-  const history = chat.messages.filter((m) => !m.pending && !m.error).slice(-16);
+  const history = chat.messages.filter((m) => !m.pending && !m.error && !m.stopped).slice(-16);
   for (const m of history) {
     apiMessages.push({ role: m.role, content: m.content });
   }
 
   // Throttle DOM markdown updates (~35ms) for silky 60-120fps streaming on iOS Safari
   let updateTimer = 0;
+  let renderRaf = 0;
   let lastRenderAt = 0;
   const flushStreamUi = () => {
+    renderRaf = 0;
     updateTimer = 0;
     lastRenderAt = performance.now();
+    if (activeChatId !== targetChatId) return;
     updateStreamingNode(assistantMsg);
-    scrollToBottom();
+    if (shouldAutoScroll) scrollToBottom();
   };
   const scheduleUpdate = () => {
     const elapsed = performance.now() - lastRenderAt;
     if (elapsed >= 36) {
       if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
-      requestAnimationFrame(flushStreamUi);
+      if (!renderRaf) renderRaf = requestAnimationFrame(flushStreamUi);
     } else if (!updateTimer) {
-      updateTimer = setTimeout(() => requestAnimationFrame(flushStreamUi), 36 - elapsed);
+      updateTimer = setTimeout(() => {
+        updateTimer = 0;
+        if (!renderRaf) renderRaf = requestAnimationFrame(flushStreamUi);
+      }, 36 - elapsed);
     }
   };
 
@@ -1232,7 +1312,10 @@ async function sendMessage(text) {
   } catch (err) {
     assistantMsg.pending = false;
     if (controller.signal.aborted) {
-      if (!assistantMsg.content) assistantMsg.content = 'Stopped.';
+      if (!assistantMsg.content) {
+        assistantMsg.content = 'Stopped.';
+        assistantMsg.stopped = true;
+      }
     } else {
       assistantMsg.error = true;
       assistantMsg.content = err.message || 'Could not reach an AI provider. Check your connection in Setup.';
@@ -1240,14 +1323,17 @@ async function sendMessage(text) {
       updateConnectionUi();
     }
   } finally {
-    if (updateTimer) clearTimeout(updateTimer);
+    if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
+    if (renderRaf) { cancelAnimationFrame(renderRaf); renderRaf = 0; }
     activeAbortController = null;
     sendBtn.classList.remove('streaming');
     sendBtn.dataset.empty = messageInput.value.trim().length === 0 ? 'true' : 'false';
     sendBtn.setAttribute('aria-label', 'Send message');
     persistChats();
-    updateStreamingNode(assistantMsg);
-    scrollToBottom();
+    if (activeChatId === targetChatId) {
+      updateStreamingNode(assistantMsg);
+      if (shouldAutoScroll) scrollToBottom();
+    }
   }
 }
 
@@ -1419,7 +1505,13 @@ function toggleDictation(targetTextarea, btn) {
       targetTextarea.dispatchEvent(new Event('input'));
     }
   };
-  recognition.onerror = () => {
+  recognition.onerror = (event) => {
+    const code = event?.error || '';
+    if (code === 'aborted' || code === 'no-speech') return;
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      showToast('Microphone permission denied — allow access or use your keyboard mic.');
+      return;
+    }
     showToast('Voice input unavailable — try your keyboard microphone.');
   };
   recognition.onend = () => {
@@ -1439,9 +1531,15 @@ function toggleDictation(targetTextarea, btn) {
 // Settings UI
 function renderSettingsForm() {
   const mode = settings.mode || 'instant';
-  modeInstantBtn.classList.toggle('active', mode === 'instant');
-  modeFreellmapiBtn.classList.toggle('active', mode === 'freellmapi');
-  modeDirectBtn.classList.toggle('active', mode === 'direct');
+  const modeMap = [
+    [modeInstantBtn, mode === 'instant'],
+    [modeFreellmapiBtn, mode === 'freellmapi'],
+    [modeDirectBtn, mode === 'direct']
+  ];
+  for (const [btn, isActive] of modeMap) {
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-checked', String(isActive));
+  }
   panelInstant.hidden = mode !== 'instant';
   panelFreellmapi.hidden = mode !== 'freellmapi';
   panelDirect.hidden = mode !== 'direct';
@@ -1451,23 +1549,28 @@ function renderSettingsForm() {
   gatewayKeyInput.value = settings.gatewayKey || '';
   systemPromptInput.value = settings.systemPrompt || '';
 
-  directProvidersList.innerHTML = DIRECT_PROVIDERS.map(
-    (p) => `
+  directProvidersList.innerHTML = DIRECT_PROVIDERS.map((p) => {
+    const inputId = `directKey_${escapeHtml(p.id)}`;
+    return `
       <div class="direct-provider-row">
         <div class="direct-provider-head">
-          <span class="direct-provider-title">${escapeHtml(p.name)}</span>
+          <label class="direct-provider-title" for="${inputId}">${escapeHtml(p.name)}</label>
           <a class="direct-provider-link" href="${escapeHtml(p.docsUrl)}" target="_blank" rel="noopener noreferrer">Get free key</a>
         </div>
-        <input
-          type="password"
-          data-direct-key="${escapeHtml(p.id)}"
-          value="${escapeHtml(settings.directKeys[p.id] || '')}"
-          placeholder="${escapeHtml(p.placeholder)}"
-          autocomplete="off"
-        >
+        <div class="password-wrap">
+          <input
+            id="${inputId}"
+            type="password"
+            data-direct-key="${escapeHtml(p.id)}"
+            value="${escapeHtml(settings.directKeys[p.id] || '')}"
+            placeholder="${escapeHtml(p.placeholder)}"
+            autocomplete="off"
+          >
+          <button class="text-btn toggle-secret" type="button" data-target="${inputId}">Show</button>
+        </div>
         ${p.freeNote ? `<span class="field-hint">${escapeHtml(p.freeNote)}</span>` : ''}
-      </div>`
-  ).join('');
+      </div>`;
+  }).join('');
 }
 
 // GitHub Skills library helpers
@@ -1652,17 +1755,23 @@ function bindEvents() {
     });
   });
 
+  chatScroll.addEventListener('scroll', () => {
+    shouldAutoScroll = isNearBottom(chatScroll);
+  }, { passive: true });
+
   messageInput.addEventListener('input', autoSizeComposer);
   messageInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      sendMessage(messageInput.value);
+      if (!activeAbortController) {
+        sendMessage(messageInput.value, { allowStop: false });
+      }
     }
   });
 
   composerForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    sendMessage(messageInput.value);
+    sendMessage(messageInput.value, { allowStop: true });
   });
 
   voiceInputBtn.addEventListener('click', () => toggleDictation(messageInput, voiceInputBtn));
@@ -1692,15 +1801,6 @@ function bindEvents() {
     }
     const card = e.target.closest('[data-memo-id]');
     if (card) openMemoModal(card.dataset.memoId);
-  });
-
-  memosList.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    const card = e.target.closest('[data-memo-id]');
-    if (card && e.target === card) {
-      e.preventDefault();
-      openMemoModal(card.dataset.memoId);
-    }
   });
 
   memoForm.addEventListener('submit', (e) => {
@@ -1766,18 +1866,6 @@ function bindEvents() {
     messageInput.focus();
   });
 
-  const persistDraftInputs = () => {
-    if (settings.mode === 'freellmapi') {
-      settings.gatewayUrl = normalizeBaseUrl(gatewayUrlInput.value);
-      settings.gatewayKey = gatewayKeyInput.value.trim();
-    } else if (settings.mode === 'direct') {
-      directProvidersList.querySelectorAll('[data-direct-key]').forEach((input) => {
-        settings.directKeys[input.dataset.directKey] = input.value.trim();
-      });
-    }
-    saveJson(STORAGE_KEYS.settings, settings);
-  };
-
   // Settings
   const switchConnectionMode = (nextMode) => {
     persistDraftInputs();
@@ -1794,14 +1882,18 @@ function bindEvents() {
   modeFreellmapiBtn.addEventListener('click', () => switchConnectionMode('freellmapi'));
   modeDirectBtn.addEventListener('click', () => switchConnectionMode('direct'));
 
-  document.querySelectorAll('.toggle-secret').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = el(btn.dataset.target);
-      if (!target) return;
-      const reveal = target.type === 'password';
-      target.type = reveal ? 'text' : 'password';
-      btn.textContent = reveal ? 'Hide' : 'Show';
-    });
+  viewSettings.addEventListener('click', (e) => {
+    const btn = e.target.closest('.toggle-secret');
+    if (!btn) return;
+    const target = el(btn.dataset.target);
+    if (!target) return;
+    const reveal = target.type === 'password';
+    target.type = reveal ? 'text' : 'password';
+    btn.textContent = reveal ? 'Hide' : 'Show';
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (activeView === 'settings') persistDraftInputs();
   });
 
   saveConnectionBtn.addEventListener('click', async () => {
@@ -1875,6 +1967,14 @@ function bindEvents() {
       if (!validChats && !validMemos) {
         throw new Error('No valid chats or memos found in file.');
       }
+      const replacingChats = Boolean(validChats && chats.length > 0);
+      const replacingMemos = Boolean(validMemos && memos.length > 0);
+      if (replacingChats || replacingMemos) {
+        const targets = [replacingChats ? 'chats' : '', replacingMemos ? 'memos' : ''].filter(Boolean).join(' and ');
+        if (!window.confirm(`Importing this backup will replace your existing ${targets}. Continue?`)) {
+          return;
+        }
+      }
       if (validChats) chats = validChats;
       if (validMemos) memos = validMemos;
       activeChatId = chats[0]?.id || null;
@@ -1891,7 +1991,32 @@ function bindEvents() {
     }
   });
 
+  checkUpdateBtn?.addEventListener('click', async () => {
+    checkUpdateBtn.disabled = true;
+    const orig = checkUpdateBtn.textContent;
+    checkUpdateBtn.textContent = 'Checking…';
+    try {
+      await checkForAppUpdate({ manual: true });
+    } finally {
+      checkUpdateBtn.disabled = false;
+      checkUpdateBtn.textContent = orig;
+    }
+  });
+
+  applyUpdateBtn?.addEventListener('click', () => {
+    if (activeView === 'settings') persistDraftInputs();
+    if (swRegistration?.waiting) {
+      swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+    requestAppUpdateReload(pendingUpdateVersion, { force: true });
+  });
+
   resetCacheBtn.addEventListener('click', async () => {
+    try {
+      sessionStorage.removeItem(SW_RELOAD_GUARD_KEY);
+    } catch {
+      // ignore storage errors
+    }
     try {
       if ('caches' in window) {
         const keys = await caches.keys();
@@ -1953,10 +2078,138 @@ function bindEvents() {
   skillSearchInput?.addEventListener('input', renderSkillsList);
 }
 
+// Mobile PWA auto-update helpers
+function isUserBusyForReload() {
+  return (
+    Boolean(activeAbortController) ||
+    Boolean(memoAiAbortController) ||
+    Boolean(memoModal?.open) ||
+    messageInput.value.trim().length > 0 ||
+    activeView === 'settings'
+  );
+}
+
+function showUpdateBanner(version) {
+  if (!updateBanner) return;
+  if (updateBannerText) {
+    updateBannerText.textContent = version
+      ? `Memo Ai ${version} is ready.`
+      : 'A new version of Memo Ai is ready.';
+  }
+  updateBanner.hidden = false;
+}
+
+function requestAppUpdateReload(version = null, { force = false } = {}) {
+  if (reloadingForUpdate) return;
+  if (!force && version && version === APP_VERSION) return;
+
+  const guardKey = version || 'controllerchange';
+  let alreadyReloadedForKey = false;
+  try {
+    alreadyReloadedForKey = sessionStorage.getItem(SW_RELOAD_GUARD_KEY) === guardKey;
+  } catch {
+    alreadyReloadedForKey = false;
+  }
+
+  if (!force && (isUserBusyForReload() || alreadyReloadedForKey)) {
+    pendingUpdateVersion = version || pendingUpdateVersion;
+    showUpdateBanner(version);
+    return;
+  }
+
+  try {
+    sessionStorage.setItem(SW_RELOAD_GUARD_KEY, guardKey);
+  } catch {
+    // ignore storage errors
+  }
+  reloadingForUpdate = true;
+  if (updateBanner) updateBanner.hidden = true;
+  showToast(version ? `Updating Memo Ai to ${version}…` : 'Updating Memo Ai…');
+  setTimeout(() => location.reload(), 250);
+}
+
+function querySwVersion(worker) {
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const timer = setTimeout(() => done(null), 1500);
+    try {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = (event) => {
+        clearTimeout(timer);
+        done(event?.data?.version || null);
+      };
+      worker.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
+    } catch {
+      clearTimeout(timer);
+      done(null);
+    }
+  });
+}
+
+async function checkForAppUpdate({ manual = false } = {}) {
+  if (!('serviceWorker' in navigator)) {
+    if (manual) showToast('Updates are managed by your browser');
+    return;
+  }
+  if (!manual && Date.now() - lastUpdateCheckAt < 5000) return;
+  lastUpdateCheckAt = Date.now();
+
+  try {
+    if (!swRegistration) {
+      swRegistration =
+        (await navigator.serviceWorker.getRegistration('./sw.js')) ||
+        (await navigator.serviceWorker.getRegistration()) ||
+        null;
+    }
+    if (!swRegistration) {
+      if (manual) showToast(`Up to date (${APP_VERSION})`);
+      return;
+    }
+
+    await swRegistration.update();
+
+    if (swRegistration.waiting) {
+      swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+      if (manual) showToast('Installing update…');
+      return;
+    }
+
+    if (swRegistration.installing) {
+      if (manual) showToast('Downloading update…');
+      return;
+    }
+
+    const activeVersion = await querySwVersion(swRegistration.active);
+    if (activeVersion && activeVersion !== APP_VERSION) {
+      requestAppUpdateReload(activeVersion, { force: manual });
+      return;
+    }
+
+    if (manual && !reloadingForUpdate && !pendingUpdateVersion) {
+      showToast(`Up to date (${APP_VERSION})`);
+    }
+  } catch {
+    if (manual) {
+      showToast(
+        navigator.onLine === false
+          ? 'Offline — will check when back online'
+          : 'Could not check right now — try Refresh app cache'
+      );
+    }
+  }
+}
+
 // Init
 function init() {
   const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
   if (savedTheme) applyTheme(savedTheme);
+  if (appVersionBadge) appVersionBadge.textContent = APP_VERSION;
 
   bindEvents();
   persistMemos();
@@ -1971,27 +2224,56 @@ function init() {
   // Register offline service worker & auto-update installed Home Screen apps seamlessly
   if ('serviceWorker' in navigator) {
     let hadController = Boolean(navigator.serviceWorker.controller);
-    let reloadingForUpdate = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
+
+    navigator.serviceWorker.addEventListener('controllerchange', async () => {
       if (!hadController) {
         hadController = true;
         return;
       }
-      if (reloadingForUpdate || activeAbortController) return;
-      reloadingForUpdate = true;
-      showToast('Updating Memo Ai…');
-      setTimeout(() => location.reload(), 450);
+      const activeVersion = await querySwVersion(navigator.serviceWorker.controller);
+      requestAppUpdateReload(activeVersion);
+    });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      const data = event?.data;
+      if (!data || data.type !== 'MEMO_AI_SW_UPDATED') return;
+      if (data.version && data.version !== APP_VERSION) {
+        requestAppUpdateReload(data.version);
+      }
     });
 
     navigator.serviceWorker
       .register('./sw.js', { updateViaCache: 'none' })
       .then((reg) => {
-        reg.update().catch(() => {});
-        // Installed iOS/Android PWAs stay suspended — re-check whenever user returns
-        document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) reg.update().catch(() => {});
+        swRegistration = reg;
+        if (reg.waiting) {
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              worker.postMessage({ type: 'SKIP_WAITING' });
+            }
+          });
         });
-        setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+
+        checkForAppUpdate({ manual: false });
+        // Installed iOS/Android PWAs stay suspended or in bfcache — re-check whenever user returns
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden) checkForAppUpdate({ manual: false });
+        });
+        window.addEventListener('pageshow', (e) => {
+          if (e.persisted) checkForAppUpdate({ manual: false });
+        });
+        window.addEventListener('focus', () => {
+          if (Date.now() - lastUpdateCheckAt > 30000) checkForAppUpdate({ manual: false });
+        });
+        window.addEventListener('online', () => {
+          checkForAppUpdate({ manual: false });
+        });
+        setInterval(() => checkForAppUpdate({ manual: false }), 30 * 60 * 1000);
       })
       .catch(() => {});
   }

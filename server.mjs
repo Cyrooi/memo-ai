@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,13 @@ const PORT = Number(process.env.PORT || 5174);
 const HOST = process.env.HOST || '127.0.0.1';
 const FREELLMAPI_TARGET = new URL(process.env.FREELLMAPI_URL || 'http://127.0.0.1:3001');
 const UPSTREAM_TIMEOUT_MS = Number(process.env.UPSTREAM_TIMEOUT_MS || 120000);
+const NO_CACHE_FILES = new Set([
+  'sw.js',
+  'app.js',
+  'styles.css',
+  'skills-data.js',
+  'manifest.webmanifest'
+]);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -34,23 +42,27 @@ function sendJsonError(res, status, message) {
 }
 
 function proxyToFreeLLMAPI(req, res) {
-  const upstreamPath = (req.url || '/').replace(/^\/llm/, '') || '/';
+  const rawUpstream = (req.url || '/').replace(/^\/llm(?=\/|\?|$)/, '') || '/';
+  const basePath = FREELLMAPI_TARGET.pathname.replace(/\/+$/, '');
+  const upstreamPath = `${basePath}${rawUpstream.startsWith('/') ? rawUpstream : `/${rawUpstream}`}`;
   const headers = { ...req.headers, host: FREELLMAPI_TARGET.host };
   // Drop hop-by-hop connection headers that confuse proxying
   delete headers.connection;
   delete headers['keep-alive'];
 
+  const isHttps = FREELLMAPI_TARGET.protocol === 'https:';
+  const transport = isHttps ? https : http;
   const options = {
     protocol: FREELLMAPI_TARGET.protocol,
     hostname: FREELLMAPI_TARGET.hostname,
-    port: FREELLMAPI_TARGET.port || (FREELLMAPI_TARGET.protocol === 'https:' ? 443 : 80),
+    port: FREELLMAPI_TARGET.port || (isHttps ? 443 : 80),
     path: upstreamPath,
     method: req.method,
     headers,
     timeout: UPSTREAM_TIMEOUT_MS
   };
 
-  const proxyReq = http.request(options, (proxyRes) => {
+  const proxyReq = transport.request(options, (proxyRes) => {
     const resHeaders = { ...proxyRes.headers };
     // Avoid buffering SSE responses through proxies
     if (String(resHeaders['content-type'] || '').includes('text/event-stream')) {
@@ -132,8 +144,9 @@ function serveStatic(req, res) {
 
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const normalizedRel = path.relative(__dirname, filePath).split(path.sep).join('/');
   const cacheControl =
-    ext === '.html' || safePath === '/sw.js' || safePath === '/app.js' || safePath === '/styles.css'
+    ext === '.html' || NO_CACHE_FILES.has(normalizedRel)
       ? 'no-cache'
       : 'public, max-age=86400';
 
@@ -162,7 +175,7 @@ function serveStatic(req, res) {
 }
 
 const server = http.createServer((req, res) => {
-  if (req.url && req.url.startsWith('/llm/')) {
+  if (req.url && /^\/llm(?:\/|\?|$)/.test(req.url)) {
     return proxyToFreeLLMAPI(req, res);
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {

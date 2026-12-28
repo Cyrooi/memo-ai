@@ -7,23 +7,23 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=11">
+  <link rel="manifest" href="./manifest.webmanifest?v=12">
   <meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0A0C10" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=11">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=11">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=11">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=12">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=12">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=12">
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=11">
+  <link rel="stylesheet" href="./styles.css?v=12">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -33,7 +33,7 @@
     <aside class="sidebar" id="sidebar" aria-label="Conversations and navigation">
       <div class="sidebar-header">
         <div class="brand">
-          <img src="./icons/icon-192.png?v=11" alt="Memo Ai icon" class="brand-icon" width="32" height="32">
+          <img src="./icons/icon-192.png?v=12" alt="Memo Ai icon" class="brand-icon" width="32" height="32">
           <div class="brand-copy">
             <span class="brand-name">Memo Ai</span>
             <span class="brand-sub">Free personal AI</span>
@@ -101,7 +101,7 @@
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
           </button>
           <div class="topbar-brand">
-            <img src="./icons/icon-192.png?v=11" alt="" class="topbar-icon mobile-only" id="topbarIcon" width="24" height="24">
+            <img src="./icons/icon-192.png?v=12" alt="" class="topbar-icon mobile-only" id="topbarIcon" width="24" height="24">
             <h1 class="topbar-title" id="topbarTitle">Memo Ai</h1>
           </div>
         </div>
@@ -117,6 +117,11 @@
         </div>
       </header>
 
+      <div class="update-banner" id="updateBanner" role="status" aria-live="polite" hidden>
+        <span class="update-banner-text" id="updateBannerText">A new version of Memo Ai is ready.</span>
+        <button class="btn-primary update-banner-btn" id="applyUpdateBtn" type="button">Update now</button>
+      </div>
+
       <main class="view-host">
         <!-- VIEW: CHAT -->
         <section class="view active" id="viewChat" aria-label="Chat">
@@ -125,7 +130,7 @@
               <!-- Centered Hero Empty State -->
               <section class="empty-state" id="chatEmptyState">
                 <div class="hero-icon-wrap">
-                  <img src="./icons/icon-192.png?v=11" alt="Memo Ai" class="empty-icon" width="76" height="76">
+                  <img src="./icons/icon-192.png?v=12" alt="Memo Ai" class="empty-icon" width="76" height="76">
                 </div>
                 <h2 class="empty-title">Ask Memo Ai anything</h2>
                 <p class="empty-subtitle">Instant answers, clean writing, and saved memos right on your phone.</p>
@@ -255,9 +260,9 @@
                 <p class="settings-desc">Choose how Memo Ai connects to free models. Optional keys stay saved strictly on this device.</p>
 
                 <div class="mode-switch" role="radiogroup" aria-label="Connection mode">
-                  <button class="mode-btn active" type="button" data-mode="instant" id="modeInstantBtn">Free Instant</button>
-                  <button class="mode-btn" type="button" data-mode="direct" id="modeDirectBtn">Direct keys</button>
-                  <button class="mode-btn" type="button" data-mode="freellmapi" id="modeFreellmapiBtn">FreeLLMAPI</button>
+                  <button class="mode-btn active" type="button" role="radio" aria-checked="true" data-mode="instant" id="modeInstantBtn">Free Instant</button>
+                  <button class="mode-btn" type="button" role="radio" aria-checked="false" data-mode="direct" id="modeDirectBtn">Direct keys</button>
+                  <button class="mode-btn" type="button" role="radio" aria-checked="false" data-mode="freellmapi" id="modeFreellmapiBtn">FreeLLMAPI</button>
                 </div>
 
                 <!-- Free Instant Mode -->
@@ -326,12 +331,16 @@
               </section>
 
               <section class="settings-group">
-                <h2 class="settings-heading">Data &amp; cache</h2>
-                <p class="settings-desc">Chats and memos stay private on this device. Export a backup anytime or refresh the app cache if a screen looks outdated.</p>
+                <div class="settings-heading-row">
+                  <h2 class="settings-heading">Data &amp; cache</h2>
+                  <span class="version-pill" id="appVersionBadge">v12</span>
+                </div>
+                <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened.</p>
                 <div class="data-actions">
                   <button class="btn-secondary" id="exportDataBtn" type="button">Export backup</button>
                   <label class="btn-secondary file-label" for="importDataInput">Import backup</label>
                   <input id="importDataInput" type="file" accept="application/json" hidden>
+                  <button class="btn-secondary" id="checkUpdateBtn" type="button">Check for updates</button>
                   <button class="btn-secondary" id="resetCacheBtn" type="button">Refresh app cache</button>
                   <button class="btn-danger-ghost" id="clearAllDataBtn" type="button">Delete all data</button>
                 </div>
@@ -400,6 +409,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=11"></script>
+  <script type="module" src="./app.js?v=12"></script>
 </body>
 </html>
