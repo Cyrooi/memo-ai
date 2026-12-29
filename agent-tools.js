@@ -723,7 +723,8 @@ export const SLASH_COMMANDS = [
   { name: 'goals', hint: 'Show your goals and progress', usage: '/goals', needsArg: false },
   { name: 'goal', hint: 'Add a goal to track', usage: '/goal Learn Galileo commands', needsArg: true },
   { name: 'habits', hint: 'Show habits, streaks and today', usage: '/habits', needsArg: false },
-  { name: 'habit', hint: 'Add a daily habit', usage: '/habit Read 10 minutes', needsArg: true }
+  { name: 'habit', hint: 'Add a daily habit', usage: '/habit Read 10 minutes', needsArg: true },
+  { name: 'find', hint: 'Search everything on this device', usage: '/find Galileo', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -736,7 +737,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals and habits run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -767,6 +768,7 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'goal': return { text: `add goal ${arg}` };
     case 'habits': return { text: 'my habits' };
     case 'habit': return { text: `add habit ${arg}` };
+    case 'find': return { text: `find ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -963,5 +965,54 @@ export function habitsText(existing = [], now = Date.now()) {
   const lines = ['Your habits:'];
   habits.forEach((h, i) => lines.push(`${i + 1}. ${h.checkins.includes(today) ? '✓' : '○'} **${h.title}** — ${habitStreak(h, now)} day streak${h.checkins.includes(today) ? ' · done today' : ''}`));
   lines.push('', 'Check in: "done habit 1" (again to undo today), add: "add habit …".');
+  return lines.join('\n');
+}
+
+
+// ---------- Find everything (v34) ----------
+// Muse-style search across everything saved on this device: chats, memos,
+// memory, tasks, reminders, calendar, goals, habits and saved prompts.
+// Pure/on-device: no AI call, nothing leaves the device. Every word in the
+// query must match somewhere in an item (AND); title hits rank first.
+export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
+  const terms = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [];
+  const rows = [];
+  const add = (kind, id, title, body, at = 0) => {
+    const t = String(title || '').replace(/\s+/g, ' ').trim();
+    const b = String(body || '').replace(/\s+/g, ' ').trim();
+    const hay = `${t} ${b}`.toLowerCase();
+    if (!terms.every((term) => hay.includes(term))) return;
+    const titleHit = terms.every((term) => t.toLowerCase().includes(term));
+    let snippet = '';
+    if (b) {
+      const atIdx = Math.max(0, b.toLowerCase().indexOf(terms[0]) - 40);
+      snippet = `${atIdx > 0 ? '…' : ''}${b.slice(atIdx, atIdx + 120)}${atIdx + 120 < b.length ? '…' : ''}`;
+    }
+    rows.push({ kind, id: String(id || ''), title: t || kind, snippet, score: titleHit ? 2 : 1, at: Number(at) || 0 });
+  };
+  for (const c of Array.isArray(data.chats) ? data.chats : []) {
+    const msgs = (Array.isArray(c?.messages) ? c.messages : []).map((m) => String(m?.content || '')).join(' ');
+    add(c?.archived ? 'Archived chat' : 'Chat', c?.id, c?.title || 'New chat', msgs, c?.updatedAt || c?.createdAt);
+  }
+  for (const m of Array.isArray(data.memos) ? data.memos : []) add('Memo', m?.id, m?.title || 'Untitled memo', `${m?.body || ''} ${(Array.isArray(m?.tags) ? m.tags : []).join(' ')}`, m?.updatedAt);
+  for (const m of Array.isArray(data.memories) ? data.memories : []) add('Memory', m?.id, m?.text, '', m?.createdAt);
+  for (const t of Array.isArray(data.tasks) ? data.tasks : []) add(t?.done ? 'Task (done)' : 'Task', t?.id, t?.title, '', t?.updatedAt || t?.createdAt);
+  for (const r of Array.isArray(data.reminders) ? data.reminders : []) add('Reminder', r?.id, r?.text, '', r?.dueAt);
+  for (const e of Array.isArray(data.calendarEvents) ? data.calendarEvents : []) add('Calendar', e?.id, e?.title, `${e?.location || ''} ${e?.description || ''}`, e?.startAt);
+  for (const g of normalizeGoals(data.goals || [])) add(g.status === 'done' ? 'Goal (done)' : 'Goal', g.id, `${g.title} — ${g.progress}%`, g.log.map((e) => e.text).join(' '), g.updatedAt);
+  for (const h of normalizeHabits(data.habits || [])) add('Habit', h.id, h.title, '', h.updatedAt);
+  for (const p of normalizeSavedPrompts(data.savedPrompts || [])) add('Saved prompt', p.id, p.title, p.text, p.createdAt);
+  rows.sort((a, b) => b.score - a.score || b.at - a.at);
+  return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
+}
+
+export function findEverythingText(data = {}, query = '') {
+  const q = String(query || '').trim();
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits and saved prompts on this device. No AI call.';
+  const rows = searchEverything(data, q);
+  if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
+  const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];
+  for (const r of rows) lines.push(`- **${r.kind}:** ${r.title}${r.snippet && r.snippet !== r.title ? `\n  ${r.snippet}` : ''}`);
   return lines.join('\n');
 }

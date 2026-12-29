@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=33';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=34';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=33';
+} from './web-tools.js?v=34';
 import {
   runPython,
   extractPdfText,
@@ -58,10 +58,12 @@ import {
   habitStreak,
   habitDayKey,
   toggleHabitToday,
-  habitsText
-} from './agent-tools.js?v=33';
+  habitsText,
+  searchEverything,
+  findEverythingText
+} from './agent-tools.js?v=34';
 
-const APP_VERSION = 'v33';
+const APP_VERSION = 'v34';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -373,6 +375,9 @@ const habitForm = el('habitForm');
 const habitTitleInput = el('habitTitleInput');
 const habitsListEl = el('habitsList');
 const habitsEmptyEl = el('habitsEmpty');
+const findForm = el('findForm');
+const findInput = el('findInput');
+const findResultsEl = el('findResults');
 const importIcsInput = el('importIcsInput');
 const exportIcsBtn = el('exportIcsBtn');
 const githubTokenInput = el('githubTokenInput');
@@ -704,6 +709,21 @@ function renderHabits() {
   }).join('');
   if (habitsEmptyEl) habitsEmptyEl.hidden = habits.length > 0;
 }
+function renderFindResults(query) {
+  if (!findResultsEl) return;
+  const q = String(query || '').trim();
+  if (!q) { findResultsEl.innerHTML = ''; return; }
+  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts }, q);
+  if (!rows.length) { findResultsEl.innerHTML = `<p class="field-hint">Nothing on this device matches “${escapeHtml(q)}”. Try fewer words.</p>`; return; }
+  findResultsEl.innerHTML = rows.map((r) => {
+    const action = (r.kind === 'Chat' || r.kind === 'Archived chat') && r.id ? ` data-find-chat="${escapeHtml(r.id)}"`
+      : r.kind === 'Memo' && r.id ? ` data-find-memo="${escapeHtml(r.id)}"` : '';
+    const inner = `<span class="find-kind">${escapeHtml(r.kind)}</span><span class="task-title">${escapeHtml(r.title)}${r.snippet && r.snippet !== r.title ? `<small class="task-due">${escapeHtml(r.snippet)}</small>` : ''}</span>`;
+    return action
+      ? `<button type="button" class="find-row" ${action}>${inner}</button>`
+      : `<div class="find-row">${inner}</div>`;
+  }).join('');
+}
 function parseAgentCommand(raw) {
   const text = String(raw || '').trim();
   const lower = text.toLowerCase();
@@ -804,6 +824,10 @@ function parseAgentCommand(raw) {
     habits = res.habits; persistHabits();
     return { reply: res.doneToday ? `✓ **${res.habit.title}** done today — ${res.streak} day streak.` : `Undone for today: **${res.habit.title}** — ${res.streak} day streak.`, tool: 'Habits' };
   }
+  m = text.match(/^(?:please\s+)?(?:find|search my (?:stuff|device|notes|chats|memos)|look up in my (?:stuff|notes))[:\s]+(.+)$/i);
+  if (m && !text.endsWith('?')) {
+    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts }, m[1].trim()), tool: 'Find everything' };
+  }
   if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
     const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
     return { reply: upcoming.length
@@ -826,7 +850,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=33' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=34' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3427,7 +3451,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits and saved prompts on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const fbGuide = feedbackGuidance(chat.messages);
     if (fbGuide) sysParts.push(fbGuide);
@@ -4272,12 +4296,21 @@ function bindEvents() {
     const made = addHabit(habitTitleInput.value);
     if (made.ok) { habitTitleInput.value = ''; showToast('Habit added'); } else showToast(made.reason);
   });
+  findForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    renderFindResults(findInput?.value || '');
+  });
+  findInput?.addEventListener('input', () => renderFindResults(findInput.value));
   taskForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     const item = addTask(taskTitleInput.value);
     if (item) { taskTitleInput.value = ''; showToast('Task added'); }
   });
   viewTasks?.addEventListener('click', (e) => {
+    const findChat = e.target.closest('[data-find-chat]');
+    if (findChat) { activeChatId = findChat.dataset.findChat; switchView('chat'); renderChatList(); renderMessages(); return; }
+    const findMemo = e.target.closest('[data-find-memo]');
+    if (findMemo) { switchView('memos'); openMemoModal(findMemo.dataset.findMemo); return; }
     const tog = e.target.closest('[data-toggle-task]');
     if (tog) {
       const t = tasks.find((x) => x.id === tog.dataset.toggleTask);
