@@ -2848,3 +2848,7 @@ button.find-row{cursor:pointer}
 .reading-link { display: inline-block; padding: 6px 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 .reading-row.is-read .reading-link { opacity: .65; }
 .reading-row .goal-actions { margin-top: 6px; }
+
+/* Expenses (v41) */
+#expenseForm .field { margin-bottom: 12px; }
+.expense-row .goal-pct { flex: 0 0 auto; }

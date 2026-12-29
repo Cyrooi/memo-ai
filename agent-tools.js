@@ -424,7 +424,7 @@ export function buildIcs({ events = [], reminders = [] } = {}) {
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
-export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], now = new Date() } = {}) {
+export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], expenses = [], now = new Date() } = {}) {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const end = start.getTime() + 86400000;
   const fmt = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -445,9 +445,11 @@ export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents 
   if (habitRows.length) { const today = habitDayKey(now.getTime()); lines.push('', `**Habits today (${habitRows.filter((h) => h.checkins.includes(today)).length}/${habitRows.length} done)**\n${habitRows.slice(0, 5).map((h) => `- ${h.checkins.includes(today) ? '✓' : '○'} ${h.title} — ${habitStreak(h, now.getTime())} day streak`).join('\n')}`); }
   const unreadReading = normalizeReadingList(readingList).filter((r) => !r.read);
   if (unreadReading.length) lines.push('', `**Reading list (${unreadReading.length} unread)**\n${unreadReading.slice(0, 3).map((r) => `- ${r.title}`).join('\n')}`);
+  const expStats = expenseStats(expenses, now.getTime());
+  if (expStats.todayCount) lines.push('', `**Expenses today: ${formatMoney(expStats.todayPaise)}** (${expStats.todayCount} item${expStats.todayCount === 1 ? '' : 's'} · this month ${formatMoney(expStats.monthPaise)})`);
   if (memories.length) lines.push(`Memory: ${memories.length} saved fact${memories.length === 1 ? '' : 's'}.`);
   lines.push('', 'Built locally from your device — no AI call.');
-  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length } };
+  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length, todayExpensesPaise: expStats.todayPaise } };
 }
 
 // ---------- Conversation library (v24): search, pin/archive sort, Markdown export ----------
@@ -736,7 +738,9 @@ export const SLASH_COMMANDS = [
   { name: 'focus', hint: 'Start a focus timer', usage: '/focus 25 Galileo study', needsArg: false },
   { name: 'focuslog', hint: 'Your focus sessions and today total', usage: '/focuslog', needsArg: false },
   { name: 'reading', hint: 'Your reading list — links to read later', usage: '/reading', needsArg: false },
-  { name: 'readlater', hint: 'Save a link to read later', usage: '/readlater https://example.com/article', needsArg: true }
+  { name: 'readlater', hint: 'Save a link to read later', usage: '/readlater https://example.com/article', needsArg: true },
+  { name: 'expenses', hint: 'Your expenses — today and this month totals', usage: '/expenses', needsArg: false },
+  { name: 'expense', hint: 'Add an expense in rupees', usage: '/expense 250 lunch #food', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -749,7 +753,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -791,6 +795,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'focuslog': return { text: 'my focus sessions' };
     case 'reading': return { text: 'my reading list' };
     case 'readlater': return { text: `add reading ${arg}` };
+    case 'expenses': return { text: 'my expenses' };
+    case 'expense': return { text: `add expense ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -1541,9 +1547,117 @@ export function readingListText(existing = []) {
   return lines.join('\n');
 }
 
+// ---------- Expenses (v41) ----------
+// Muse-style spending log on-device: add in Tasks → Expenses or in chat
+// "add expense 250 lunch #food" / "spent ₹250 on lunch", list with
+// "my expenses" or /expenses, remove with "delete expense 1". Amounts are
+// stored as integer paise (no float rounding), newest first everywhere so
+// chat numbers match the Tasks view. Oversize amounts/titles/categories are
+// refused with a reason, never truncated. No AI call, no server, rides in
+// backup; today's total shows in the daily briefing.
+const EXPENSES_MAX = 500;
+const EXPENSE_MAX_RUPEES = 100000000;
+const EXPENSE_MAX_TITLE = 80;
+const EXPENSE_MAX_CATEGORY = 30;
+export function formatMoney(paise = 0) {
+  const p = Math.round(Number(paise) || 0);
+  const rupees = p / 100;
+  return `₹${rupees.toLocaleString('en-IN', { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
+}
+function cleanExpenseText(t) {
+  return String(t || '').replace(/\s+/g, ' ').replace(/^[\s|:\-–—,]+|[\s|:\-–—,]+$/g, '').trim();
+}
+// Parse "250 lunch", "lunch ₹1,250.50", "250 for lunch #food" or a bare
+// amount. Category comes from a #tag. Returns { amount, title, category }
+// with amount as a rupee number (NaN when no amount was found).
+export function parseExpenseInput(raw = '') {
+  let s = String(raw || '').trim();
+  let category = '';
+  const tag = s.match(/#([a-z0-9][a-z0-9_-]{0,29})\b/i);
+  if (tag) { category = tag[1].replace(/[_-]+/g, ' '); s = `${s.slice(0, tag.index)} ${s.slice(tag.index + tag[0].length)}`; }
+  if (/(?:^|\s)-\s*(?:₹|rs\.?|inr)?\s*\d/i.test(s)) return { amount: NaN, title: cleanExpenseText(s), category };
+  const m = s.match(/(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr)?/i);
+  if (!m) return { amount: NaN, title: cleanExpenseText(s), category };
+  const amount = Number(m[1].replace(/,/g, ''));
+  let title = cleanExpenseText(`${s.slice(0, m.index)} ${s.slice(m.index + m[0].length)}`);
+  title = cleanExpenseText(title.replace(/^(for|on|at)\s+/i, ''));
+  return { amount, title, category };
+}
+export function normalizeExpenses(list = []) {
+  const seenIds = new Set();
+  const out = [];
+  for (const e of Array.isArray(list) ? list : []) {
+    const paise = Math.round(Number(e?.amountPaise));
+    if (!Number.isFinite(paise) || paise <= 0 || paise > EXPENSE_MAX_RUPEES * 100) continue;
+    const title = cleanExpenseText(e?.title) || 'Expense';
+    if (title.length > EXPENSE_MAX_TITLE) continue;
+    let category = cleanExpenseText(e?.category);
+    if (category.length > EXPENSE_MAX_CATEGORY) category = '';
+    let id = typeof e?.id === 'string' && e.id ? e.id : '';
+    if (id && seenIds.has(id)) continue;
+    if (!id) {
+      id = `expense_${out.length}`;
+      let n = 2;
+      while (seenIds.has(id)) id = `expense_${out.length}_${n++}`;
+    }
+    seenIds.add(id);
+    out.push({ id, amountPaise: paise, title, category, createdAt: Number(e?.createdAt) || 0, _order: out.length });
+  }
+  out.sort((x, y) => (y.createdAt - x.createdAt) || (x._order - y._order));
+  const capped = out.slice(0, EXPENSES_MAX);
+  for (const e of capped) delete e._order;
+  return capped;
+}
+export function makeExpense(input = {}, existing = [], { id = '', now = Date.now() } = {}) {
+  const given = typeof input === 'string' ? parseExpenseInput(input) : (input || {});
+  const amount = typeof given.amount === 'string'
+    ? Number(given.amount.replace(/[₹,\s]/g, '').replace(/^(rs\.?|inr)/i, ''))
+    : Number(given.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return { ok: false, reason: 'Give me an amount in rupees, like "add expense 250 lunch" or "spent ₹250 on lunch". Nothing was saved.' };
+  if (amount > EXPENSE_MAX_RUPEES) return { ok: false, reason: `That amount is too large (max ${formatMoney(EXPENSE_MAX_RUPEES * 100)}). Nothing was saved.` };
+  const title = cleanExpenseText(given.title) || 'Expense';
+  if (title.length > EXPENSE_MAX_TITLE) return { ok: false, reason: `Expense name is too long (max ${EXPENSE_MAX_TITLE} characters; this is ${title.length}). Shorten it and try again — nothing was saved.` };
+  const category = cleanExpenseText(given.category);
+  if (category.length > EXPENSE_MAX_CATEGORY) return { ok: false, reason: `Category is too long (max ${EXPENSE_MAX_CATEGORY} characters). Shorten it and try again — nothing was saved.` };
+  if (normalizeExpenses(existing).length >= EXPENSES_MAX) return { ok: false, reason: `Expense log is full (${EXPENSES_MAX} items). Delete one in Tasks → Expenses first.` };
+  return { ok: true, expense: { id: id || `expense_${now}`, amountPaise: Math.round(amount * 100), title, category, createdAt: now } };
+}
+export function expenseStats(existing = [], now = Date.now()) {
+  const items = normalizeExpenses(existing);
+  const d = new Date(now);
+  const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const monthStart = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+  let todayPaise = 0, todayCount = 0, monthPaise = 0, monthCount = 0, totalPaise = 0;
+  const byCategory = new Map();
+  for (const e of items) {
+    totalPaise += e.amountPaise;
+    if (e.createdAt >= monthStart) {
+      monthPaise += e.amountPaise; monthCount += 1;
+      const cat = e.category || 'Other';
+      byCategory.set(cat, (byCategory.get(cat) || 0) + e.amountPaise);
+    }
+    if (e.createdAt >= dayStart) { todayPaise += e.amountPaise; todayCount += 1; }
+  }
+  const topCategory = [...byCategory.entries()].sort((a, b) => b[1] - a[1])[0] || null;
+  return { todayPaise, todayCount, monthPaise, monthCount, totalPaise, totalCount: items.length, topCategory: topCategory ? { name: topCategory[0], amountPaise: topCategory[1] } : null };
+}
+export function expensesText(existing = [], now = Date.now()) {
+  const items = normalizeExpenses(existing);
+  if (!items.length) return 'No expenses logged yet. Say "add expense 250 lunch" or "spent ₹250 on lunch", or add one in Tasks → Expenses. Kept only on this device.';
+  const stats = expenseStats(items, now);
+  const lines = [`Expenses — today: **${formatMoney(stats.todayPaise)}** (${stats.todayCount} item${stats.todayCount === 1 ? '' : 's'}) · this month: **${formatMoney(stats.monthPaise)}** (${stats.monthCount})${stats.topCategory ? ` · top this month: ${stats.topCategory.name} ${formatMoney(stats.topCategory.amountPaise)}` : ''}`, 'Recent (newest first):'];
+  items.slice(0, 15).forEach((e, i) => {
+    const when = e.createdAt ? new Date(e.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+    lines.push(`${i + 1}. **${formatMoney(e.amountPaise)}** — ${e.title}${e.category ? ` · ${e.category}` : ''}${when ? ` · ${when}` : ''}`);
+  });
+  if (items.length > 15) lines.push(`…and ${items.length - 15} older in Tasks → Expenses.`);
+  lines.push('', 'Say "add expense 250 lunch #food" to add one, or "delete expense 1" to remove one.');
+  return lines.join('\n');
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
-// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions and reading list.
+// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list and expenses.
 // Pure/on-device: no AI call, nothing leaves the device. Every word in the
 // query must match somewhere in an item (AND); title hits rank first.
 export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
@@ -1581,13 +1695,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const c of normalizeChecklists(data.checklists || [])) add('Checklist', c.id, c.title, c.items.map((x) => x.text).join(' '), c.updatedAt || c.createdAt);
   for (const f of normalizeFocusSessions(data.focusSessions || [])) add('Focus session', f.id, `${f.label} — ${f.minutes} min`, '', f.endedAt);
   for (const r of normalizeReadingList(data.readingList || [])) add('Reading list', r.id, r.title, `${r.url} ${r.read ? 'read' : 'unread'}`, r.createdAt);
+  for (const e of normalizeExpenses(data.expenses || [])) add('Expense', e.id, `${formatMoney(e.amountPaise)} — ${e.title}`, e.category, e.createdAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions and reading list on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list and expenses on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];

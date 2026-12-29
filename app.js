@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=40';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=41';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=40';
+} from './web-tools.js?v=41';
 import {
   runPython,
   extractPdfText,
@@ -88,10 +88,16 @@ import {
   parseReadingInput,
   setReadingItemRead,
   readingListText,
-  readingHostname
-} from './agent-tools.js?v=40';
+  readingHostname,
+  normalizeExpenses,
+  makeExpense,
+  parseExpenseInput,
+  expenseStats,
+  expensesText,
+  formatMoney
+} from './agent-tools.js?v=41';
 
-const APP_VERSION = 'v40';
+const APP_VERSION = 'v41';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -122,6 +128,7 @@ const STORAGE_KEYS = {
   checklists: 'memo-ai:v1:checklists',
   focusSessions: 'memo-ai:v1:focusSessions',
   readingList: 'memo-ai:v1:readingList',
+  expenses: 'memo-ai:v1:expenses',
   focusTimer: 'memo-ai:v1:focusTimer'
 };
 
@@ -277,6 +284,7 @@ let savedMessages = normalizeSavedMessages(loadJson(STORAGE_KEYS.savedMessages, 
 let checklists = normalizeChecklists(loadJson(STORAGE_KEYS.checklists, []));
 let focusSessions = normalizeFocusSessions(loadJson(STORAGE_KEYS.focusSessions, []));
 let readingList = normalizeReadingList(loadJson(STORAGE_KEYS.readingList, []));
+let expenses = normalizeExpenses(loadJson(STORAGE_KEYS.expenses, []));
 let focusTimer = (() => {
   const t = loadJson(STORAGE_KEYS.focusTimer, null);
   if (!t || typeof t !== 'object') return null;
@@ -466,6 +474,13 @@ const readingUrlInput = el('readingUrlInput');
 const readingListEl = el('readingList');
 const readingEmptyEl = el('readingEmpty');
 const readingUnreadCountEl = el('readingUnreadCount');
+const expenseForm = el('expenseForm');
+const expenseAmountInput = el('expenseAmountInput');
+const expenseTitleInput = el('expenseTitleInput');
+const expenseCategoryInput = el('expenseCategoryInput');
+const expensesListEl = el('expensesList');
+const expensesEmptyEl = el('expensesEmpty');
+const expenseTotalsEl = el('expenseTotals');
 const importIcsInput = el('importIcsInput');
 const exportIcsBtn = el('exportIcsBtn');
 const githubTokenInput = el('githubTokenInput');
@@ -1001,7 +1016,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=40' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=41' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1078,11 +1093,38 @@ function renderReadingList() {
   }).join('');
   if (readingEmptyEl) readingEmptyEl.hidden = readingList.length > 0;
 }
+function persistExpenses() { saveJson(STORAGE_KEYS.expenses, expenses); renderExpenses(); renderDailyBriefing(); }
+function addExpense(input) {
+  const made = makeExpense(typeof input === 'string' ? parseExpenseInput(input) : input, expenses, { id: uid('expense') });
+  if (!made.ok) return made;
+  expenses = [made.expense, ...expenses];
+  persistExpenses();
+  return made;
+}
+function renderExpenses() {
+  if (!expensesListEl) return;
+  const stats = expenseStats(expenses);
+  if (expenseTotalsEl) expenseTotalsEl.textContent = expenses.length
+    ? `Today ${formatMoney(stats.todayPaise)} (${stats.todayCount}) · This month ${formatMoney(stats.monthPaise)} (${stats.monthCount})${stats.topCategory ? ` · Top: ${stats.topCategory.name} ${formatMoney(stats.topCategory.amountPaise)}` : ''}${expenses.length > 50 ? ' · Showing newest 50' : ''}`
+    : '';
+  expensesListEl.innerHTML = expenses.slice(0, 50).map((e) => {
+    const when = e.createdAt ? new Date(e.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    const meta = [e.category, when].filter(Boolean).join(' · ');
+    return `
+    <div class="task-row expense-row">
+      <span class="task-bell" aria-hidden="true">₹</span>
+      <span class="task-title">${escapeHtml(e.title)}${meta ? `<small class="task-due">${escapeHtml(meta)}</small>` : ''}</span>
+      <span class="goal-pct">${escapeHtml(formatMoney(e.amountPaise))}</span>
+      <button type="button" class="memory-del-btn" data-delete-expense="${escapeHtml(e.id)}" aria-label="Delete expense ${escapeHtml(e.title)}">×</button>
+    </div>`;
+  }).join('');
+  if (expensesEmptyEl) expensesEmptyEl.hidden = expenses.length > 0;
+}
 function renderFindResults(query) {
   if (!findResultsEl) return;
   const q = String(query || '').trim();
   if (!q) { findResultsEl.innerHTML = ''; return; }
-  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions, readingList }, q);
+  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions, readingList, expenses }, q);
   if (!rows.length) { findResultsEl.innerHTML = `<p class="field-hint">Nothing on this device matches “${escapeHtml(q)}”. Try fewer words.</p>`; return; }
   findResultsEl.innerHTML = rows.map((r) => {
     const action = (r.kind === 'Chat' || r.kind === 'Archived chat') && r.id ? ` data-find-chat="${escapeHtml(r.id)}"`
@@ -1134,7 +1176,7 @@ function parseAgentCommand(raw) {
     return { reply: `Reminder set: **${item.text}** — ${formatDue(dueAt)}.\n\nNotifications fire while Memo Ai is open or installed and recently used; there is no background server yet, so keep the app installed for best results.`, tool: 'Reminders' };
   }
   if (/^(daily briefing|today'?s briefing|briefing|plan my day)\??$/.test(lower)) {
-    return { reply: buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList }).text, tool: 'Daily briefing' };
+    return { reply: buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses }).text, tool: 'Daily briefing' };
   }
   if (/^(my calendar|show( my)? calendar|calendar today|today'?s calendar)\??$/.test(lower)) {
     const upcoming = [...calendarEvents].filter((e) => Number(e.endAt || e.startAt) >= Date.now()).sort((a, b) => a.startAt - b.startAt).slice(0, 10);
@@ -1317,9 +1359,30 @@ function parseAgentCommand(raw) {
     persistReadingList();
     return { reply: `Deleted from reading list: **${gone.title}**`, tool: 'Reading list' };
   }
+  if (/^(add expense|new expense|expense)$/.test(lower)) {
+    return { reply: 'Give me an amount and what it was for, like "add expense 250 lunch" or "spent ₹250 on lunch #food".', tool: 'Expenses' };
+  }
+  m = text.match(/^(?:please\s+)?(?:add expense|new expense|expense)[:\s]+(.+)$/i)
+    || (/\d/.test(text) ? text.match(/^(?:please\s+)?(?:i\s+)?(?:spent|paid)[:\s]+(.+)$/i) : null);
+  if (m && !text.endsWith('?')) {
+    const made = addExpense(m[1]);
+    const stats = expenseStats(expenses);
+    return { reply: made.ok ? `Expense added: **${formatMoney(made.expense.amountPaise)}** — ${made.expense.title}${made.expense.category ? ` · ${made.expense.category}` : ''}\n\nToday: **${formatMoney(stats.todayPaise)}** · This month: **${formatMoney(stats.monthPaise)}**. Say "my expenses" to see the list.` : made.reason, tool: 'Expenses' };
+  }
+  if (/^(my expenses|expenses|show( my)? expenses|list expenses|expense log|how much (did i|have i) spent( today| this month)?)\??$/.test(lower)) {
+    return { reply: expensesText(expenses), tool: 'Expenses' };
+  }
+  m = lower.match(/^(?:delete|remove) expense\s+(\d{1,3})$/);
+  if (m) {
+    const gone = expenses[Number(m[1]) - 1];
+    if (!gone) return { reply: 'No expense with that number. Say "my expenses" to see the list.', tool: 'Expenses' };
+    expenses = expenses.filter((x) => x.id !== gone.id);
+    persistExpenses();
+    return { reply: `Deleted expense: **${formatMoney(gone.amountPaise)}** — ${gone.title}`, tool: 'Expenses' };
+  }
   m = text.match(/^(?:please\s+)?(?:find|search my (?:stuff|device|notes|chats|memos)|look up in my (?:stuff|notes))[:\s]+(.+)$/i);
   if (m && !text.endsWith('?')) {
-    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions, readingList }, m[1].trim()), tool: 'Find everything' };
+    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions, readingList, expenses }, m[1].trim()), tool: 'Find everything' };
   }
   if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
     const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
@@ -1343,7 +1406,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=40' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=41' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1355,7 +1418,7 @@ function checkDueReminders() {
   reminders.filter((r) => !r.fired && r.dueAt <= now).forEach((r) => { fireReminder(r); });
 }
 function renderTasks() {
-  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects(); renderSavedMessages(); renderChecklists(); renderFocus(); renderReadingList();
+  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects(); renderSavedMessages(); renderChecklists(); renderFocus(); renderReadingList(); renderExpenses();
   if (taskCountBadge) taskCountBadge.textContent = String(tasks.filter((t) => !t.done).length);
   if (!tasksListEl) return;
   const sorted = [...tasks].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
@@ -1381,7 +1444,7 @@ function renderTasks() {
 function persistCalendar() { saveJson(STORAGE_KEYS.calendarEvents, calendarEvents); renderCalendar(); renderDailyBriefing(); }
 function renderDailyBriefing() {
   if (!dailyBriefingEl) return;
-  const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList });
+  const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses });
   dailyBriefingEl.innerHTML = renderMarkdown(b.text).html;
 }
 function renderCalendar() {
@@ -3953,7 +4016,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /checklists /focus /reading /readlater /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists code blocks saved with the Save button on a code block, kept in Tasks → Artifacts with Preview for HTML, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and checklists (\"add checklist Packing: passport, charger\", \"my checklists\" or /checklists, \"tick checklist 1 item 2\" — tick-off lists in Tasks → Checklists), and focus timer (\"start focus 25 Galileo study\" or /focus 25 …, \"pause/resume/stop focus\", \"my focus sessions\" — timed work sessions logged on-device in Tasks → Focus timer, rings while the app is open), and reading list (\"read later https://…\", \"save link Title | https://…\", \"my reading list\" or /reading, \"done reading 1\", \"unread reading 1\" — links to read later in Tasks → Reading list, only http/https, unread count in the daily briefing), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions and reading list on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /checklists /focus /reading /readlater /expenses /expense /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists code blocks saved with the Save button on a code block, kept in Tasks → Artifacts with Preview for HTML, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and checklists (\"add checklist Packing: passport, charger\", \"my checklists\" or /checklists, \"tick checklist 1 item 2\" — tick-off lists in Tasks → Checklists), and focus timer (\"start focus 25 Galileo study\" or /focus 25 …, \"pause/resume/stop focus\", \"my focus sessions\" — timed work sessions logged on-device in Tasks → Focus timer, rings while the app is open), and reading list (\"read later https://…\", \"save link Title | https://…\", \"my reading list\" or /reading, \"done reading 1\", \"unread reading 1\" — links to read later in Tasks → Reading list, only http/https, unread count in the daily briefing), and expenses (\"add expense 250 lunch #food\", \"spent ₹250 on lunch\", \"my expenses\" or /expenses, \"delete expense 1\" — rupee spending log in Tasks → Expenses with today/month totals, daily total in the briefing), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list and expenses on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const projectBlock = activeProjectPrompt(projects, activeProjectId);
     if (projectBlock) sysParts.push(projectBlock);
@@ -4951,6 +5014,14 @@ function bindEvents() {
       showToast(gone ? `Deleted from reading list: ${gone.title}` : 'Reading link deleted');
       return;
     }
+    const delExpense = e.target.closest('[data-delete-expense]');
+    if (delExpense) {
+      const gone = expenses.find((x) => x.id === delExpense.dataset.deleteExpense);
+      expenses = expenses.filter((x) => x.id !== delExpense.dataset.deleteExpense);
+      persistExpenses();
+      showToast(gone ? `Expense deleted: ${gone.title}` : 'Expense deleted');
+      return;
+    }
     const delR = e.target.closest('[data-delete-reminder]');
     if (delR) { reminders = reminders.filter((x) => x.id !== delR.dataset.deleteReminder); persistReminders(); }
   });
@@ -4999,6 +5070,15 @@ function bindEvents() {
     readingTitleInput.value = '';
     readingUrlInput.value = '';
     showToast(`Saved to reading list: ${made.readingItem.title}`);
+  });
+  expenseForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const made = addExpense({ amount: expenseAmountInput.value, title: expenseTitleInput.value, category: expenseCategoryInput.value });
+    if (!made.ok) { showToast(made.reason.replace(/\*\*/g, '')); return; }
+    expenseAmountInput.value = '';
+    expenseTitleInput.value = '';
+    expenseCategoryInput.value = '';
+    showToast(`Expense added: ${formatMoney(made.expense.amountPaise)} — ${made.expense.title}`);
   });
   refreshBriefingBtn?.addEventListener('click', () => { renderDailyBriefing(); showToast('Briefing refreshed locally'); });
   importIcsInput?.addEventListener('change', async () => {
@@ -5358,7 +5438,8 @@ function bindEvents() {
       savedMessages,
       checklists,
       focusSessions,
-      readingList
+      readingList,
+      expenses
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -5431,7 +5512,8 @@ function bindEvents() {
       const validChecklists = Array.isArray(data.checklists) ? normalizeChecklists(data.checklists) : null;
       const validFocusSessions = Array.isArray(data.focusSessions) ? normalizeFocusSessions(data.focusSessions) : null;
       const validReadingList = Array.isArray(data.readingList) ? normalizeReadingList(data.readingList) : null;
-      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects && !validSavedMessages && !validChecklists && !validFocusSessions && !validReadingList) {
+      const validExpenses = Array.isArray(data.expenses) ? normalizeExpenses(data.expenses) : null;
+      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects && !validSavedMessages && !validChecklists && !validFocusSessions && !validReadingList && !validExpenses) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -5461,6 +5543,7 @@ function bindEvents() {
       if (validChecklists) { checklists = validChecklists; persistChecklists(); }
       if (validFocusSessions) { focusSessions = validFocusSessions; persistFocusSessions(); }
       if (validReadingList) { readingList = validReadingList; persistReadingList(); }
+      if (validExpenses) { expenses = validExpenses; persistExpenses(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -5518,7 +5601,7 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists, focus sessions, reading list and saved GitHub/Worker tokens on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses and saved GitHub/Worker tokens on this device?')) return;
     chats = [];
     memos = [];
     memories = [];
@@ -5535,10 +5618,12 @@ function bindEvents() {
     checklists = [];
     focusSessions = [];
     readingList = [];
+    expenses = [];
     focusTimer = null;
     persistFocusTimer();
     persistFocusSessions();
     persistReadingList();
+    persistExpenses();
     persistChecklists();
     persistSavedMessages();
     persistProjects();
@@ -5809,7 +5894,7 @@ function init() {
     const todayKey = new Date().toISOString().slice(0, 10);
     if (new Date().getHours() >= 6 && localStorage.getItem(STORAGE_KEYS.lastBriefingDate) !== todayKey) {
       localStorage.setItem(STORAGE_KEYS.lastBriefingDate, todayKey);
-      const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList });
+      const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses });
       if (b.counts.openTasks || b.counts.todayEvents || b.counts.dueReminders) {
         setTimeout(() => showToast(`Daily briefing ready: ${b.counts.todayEvents} events, ${b.counts.openTasks} tasks, ${b.counts.dueReminders} reminders`), 800);
       }
