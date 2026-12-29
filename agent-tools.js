@@ -727,7 +727,8 @@ export const SLASH_COMMANDS = [
   { name: 'find', hint: 'Search everything on this device', usage: '/find Galileo', needsArg: true },
   { name: 'artifacts', hint: 'Your saved artifacts (code blocks)', usage: '/artifacts', needsArg: false },
   { name: 'projects', hint: 'Your projects and which one is active', usage: '/projects', needsArg: false },
-  { name: 'project', hint: 'Add a project, or /project off', usage: '/project SkyRaahi | Keep replies short', needsArg: true }
+  { name: 'project', hint: 'Add a project, or /project off', usage: '/project SkyRaahi | Keep replies short', needsArg: true },
+  { name: 'saved', hint: 'Your saved messages (bookmarks)', usage: '/saved', needsArg: false }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -740,7 +741,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -775,6 +776,7 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'artifacts': return { text: 'my artifacts' };
     case 'projects': return { text: 'my projects' };
     case 'project': return /^(off|none|stop)$/i.test(arg) ? { text: 'project off' } : { text: `add project ${arg}` };
+    case 'saved': return { text: 'my saved' };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -1167,9 +1169,73 @@ export function activeProjectPrompt(existing = [], activeId = '') {
   return `[Active Project: ${p.name}] The user switched this project on. Follow these project instructions in every reply until they switch it off${p.instructions ? `:\n${p.instructions}` : ' (no extra instructions saved for it)'}`;
 }
 
+
+// ---------- Saved messages (v37) ----------
+// Muse-style bookmarks, on-device only: tap Save (☆) on any message to keep
+// a copy in Tasks → Saved messages, even if the chat is later deleted. No AI
+// call, no server, rides in backup. Long messages are refused, never cut.
+const SAVED_MESSAGE_MAX = 100;
+const SAVED_MESSAGE_MAX_TEXT = 5000;
+export function normalizeSavedMessages(list = []) {
+  const seenIds = new Set();
+  const seenText = new Set();
+  const out = [];
+  for (const m of Array.isArray(list) ? list : []) {
+    const text = String(m?.text || '').trim();
+    if (!text || text.length > SAVED_MESSAGE_MAX_TEXT || seenText.has(text)) continue;
+    let id = typeof m?.id === 'string' && m.id ? m.id : '';
+    if (id && seenIds.has(id)) continue;
+    if (!id) {
+      id = `saved_${out.length}`;
+      let n = 2;
+      while (seenIds.has(id)) id = `saved_${out.length}_${n++}`;
+    }
+    seenIds.add(id);
+    seenText.add(text);
+    out.push({
+      id,
+      text,
+      role: m?.role === 'user' ? 'user' : 'assistant',
+      chatTitle: String(m?.chatTitle || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      savedAt: Number(m?.savedAt) || 0
+    });
+    if (out.length >= SAVED_MESSAGE_MAX) break;
+  }
+  return out;
+}
+export function makeSavedMessage(input = {}, existing = [], { id = '', now = Date.now() } = {}) {
+  const text = String(input?.text || '').trim();
+  if (!text) return { ok: false, reason: 'That message is empty, so there is nothing to save.' };
+  if (text.length > SAVED_MESSAGE_MAX_TEXT) {
+    return { ok: false, reason: `That message is too long to save (max ${SAVED_MESSAGE_MAX_TEXT.toLocaleString('en-US')} characters; this is ${text.length.toLocaleString('en-US')}). Nothing was saved — use Copy or Save to Memos for long replies.` };
+  }
+  const saved = normalizeSavedMessages(existing);
+  if (saved.some((m) => m.text === text)) return { ok: false, reason: 'That message is already in Saved messages (Tasks → Saved messages).' };
+  if (saved.length >= SAVED_MESSAGE_MAX) return { ok: false, reason: `Saved messages is full (${SAVED_MESSAGE_MAX} saved). Delete one in Tasks → Saved messages first.` };
+  return { ok: true, savedMessage: {
+    id: id || `saved_${now}`,
+    text,
+    role: input?.role === 'user' ? 'user' : 'assistant',
+    chatTitle: String(input?.chatTitle || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+    savedAt: now
+  } };
+}
+export function savedMessagesText(existing = []) {
+  const saved = normalizeSavedMessages(existing);
+  if (!saved.length) return 'No saved messages yet. Tap **☆ Save** under any message (yours or Memo Ai\'s) and a copy is kept in Tasks → Saved messages on this device.';
+  const lines = ['Your saved messages (newest first):'];
+  saved.forEach((m, i) => {
+    const preview = m.text.replace(/\s+/g, ' ');
+    const when = m.savedAt ? ` · ${new Date(m.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
+    lines.push(`${i + 1}. ${preview.slice(0, 160)}${preview.length > 160 ? '…' : ''}\n   ${m.role === 'user' ? 'You' : 'Memo Ai'}${m.chatTitle ? ` · ${m.chatTitle}` : ''}${when}`);
+  });
+  lines.push('', 'Say "delete saved 1" to remove one, or open Tasks → Saved messages to copy or delete.');
+  return lines.join('\n');
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
-// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts and projects.
+// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects and saved messages.
 // Pure/on-device: no AI call, nothing leaves the device. Every word in the
 // query must match somewhere in an item (AND); title hits rank first.
 export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
@@ -1203,13 +1269,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const p of normalizeSavedPrompts(data.savedPrompts || [])) add('Saved prompt', p.id, p.title, p.text, p.createdAt);
   for (const a of normalizeArtifacts(data.artifacts || [])) add('Artifact', a.id, a.title, a.code, a.updatedAt || a.createdAt);
   for (const p of normalizeProjects(data.projects || [])) add('Project', p.id, p.name, p.instructions, p.updatedAt || p.createdAt);
+  for (const s of normalizeSavedMessages(data.savedMessages || [])) add('Saved message', s.id, s.text.replace(/\s+/g, ' ').slice(0, 80), `${s.text} ${s.chatTitle}`, s.savedAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts and projects on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects and saved messages on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];

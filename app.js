@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=36';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=37';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=36';
+} from './web-tools.js?v=37';
 import {
   runPython,
   extractPdfText,
@@ -68,10 +68,13 @@ import {
   normalizeProjects,
   makeProject,
   projectsText,
-  activeProjectPrompt
-} from './agent-tools.js?v=36';
+  activeProjectPrompt,
+  normalizeSavedMessages,
+  makeSavedMessage,
+  savedMessagesText
+} from './agent-tools.js?v=37';
 
-const APP_VERSION = 'v36';
+const APP_VERSION = 'v37';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -97,7 +100,8 @@ const STORAGE_KEYS = {
   habits: 'memo-ai:v1:habits',
   artifacts: 'memo-ai:v1:artifacts',
   projects: 'memo-ai:v1:projects',
-  activeProjectId: 'memo-ai:v1:activeProjectId'
+  activeProjectId: 'memo-ai:v1:activeProjectId',
+  savedMessages: 'memo-ai:v1:savedMessages'
 };
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
@@ -248,6 +252,7 @@ let artifacts = normalizeArtifacts(loadJson(STORAGE_KEYS.artifacts, []));
 let projects = normalizeProjects(loadJson(STORAGE_KEYS.projects, []));
 let activeProjectId = localStorage.getItem(STORAGE_KEYS.activeProjectId) || '';
 if (!projects.some((p) => p.id === activeProjectId)) activeProjectId = '';
+let savedMessages = normalizeSavedMessages(loadJson(STORAGE_KEYS.savedMessages, []));
 let pendingGithubWrite = null;
 // Conversation library (v24)
 let chatSearchQuery = '';
@@ -400,6 +405,8 @@ const projectNameInput = el('projectNameInput');
 const projectInstructionsInput = el('projectInstructionsInput');
 const projectsListEl = el('projectsList');
 const projectsEmptyEl = el('projectsEmpty');
+const savedMessagesListEl = el('savedMessagesList');
+const savedMessagesEmptyEl = el('savedMessagesEmpty');
 const importIcsInput = el('importIcsInput');
 const exportIcsBtn = el('exportIcsBtn');
 const githubTokenInput = el('githubTokenInput');
@@ -798,11 +805,64 @@ function renderProjects() {
   }).join('');
   if (projectsEmptyEl) projectsEmptyEl.hidden = projects.length > 0;
 }
+function persistSavedMessages() { saveJson(STORAGE_KEYS.savedMessages, savedMessages); renderSavedMessages(); }
+function savedMessageTextOf(msg) {
+  return (msg.role === 'user' ? stripAttachmentNote(msg.content).text : String(msg.content || '')).trim();
+}
+function renderSavedMessages() {
+  if (!savedMessagesListEl) return;
+  savedMessagesListEl.innerHTML = savedMessages.map((m) => {
+    const preview = m.text.replace(/\s+/g, ' ');
+    const when = m.savedAt ? new Date(m.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    const meta = [m.role === 'user' ? 'You' : 'Memo Ai', m.chatTitle, when].filter(Boolean).join(' · ');
+    return `
+    <div class="goal-row">
+      <div class="goal-head"><span class="task-title">★ ${escapeHtml(preview.slice(0, 240))}${preview.length > 240 ? '…' : ''}</span></div>
+      <small class="task-due">${escapeHtml(meta)}</small>
+      <div class="goal-actions">
+        <button type="button" class="btn-secondary goal-btn" data-saved-copy="${escapeHtml(m.id)}">Copy</button>
+        <button type="button" class="btn-secondary goal-btn" data-saved-delete="${escapeHtml(m.id)}">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+  if (savedMessagesEmptyEl) savedMessagesEmptyEl.hidden = savedMessages.length > 0;
+}
+// ☆ Save / ★ Saved toggle on a message, matched by exact text so the same
+// message cannot be saved twice. Returns the button for the action row.
+function makeSaveMessageBtn(msg) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'msg-action-btn';
+  const paint = () => {
+    const isSaved = savedMessages.some((m) => m.text === savedMessageTextOf(msg));
+    btn.textContent = isSaved ? '★ Saved' : '☆ Save';
+    btn.title = isSaved ? 'Remove from Saved messages' : 'Keep a copy in Tasks → Saved messages';
+    btn.setAttribute('aria-pressed', String(isSaved));
+  };
+  paint();
+  btn.addEventListener('click', () => {
+    const text = savedMessageTextOf(msg);
+    if (savedMessages.some((m) => m.text === text)) {
+      savedMessages = savedMessages.filter((m) => m.text !== text);
+      persistSavedMessages();
+      paint();
+      showToast('Removed from saved messages');
+      return;
+    }
+    const made = makeSavedMessage({ text, role: msg.role, chatTitle: getActiveChat()?.title || '' }, savedMessages, { id: uid('saved') });
+    if (!made.ok) { showToast(made.reason); return; }
+    savedMessages = [made.savedMessage, ...savedMessages];
+    persistSavedMessages();
+    paint();
+    showToast('Saved — see Tasks → Saved messages');
+  });
+  return btn;
+}
 function renderFindResults(query) {
   if (!findResultsEl) return;
   const q = String(query || '').trim();
   if (!q) { findResultsEl.innerHTML = ''; return; }
-  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects }, q);
+  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages }, q);
   if (!rows.length) { findResultsEl.innerHTML = `<p class="field-hint">Nothing on this device matches “${escapeHtml(q)}”. Try fewer words.</p>`; return; }
   findResultsEl.innerHTML = rows.map((r) => {
     const action = (r.kind === 'Chat' || r.kind === 'Archived chat') && r.id ? ` data-find-chat="${escapeHtml(r.id)}"`
@@ -938,9 +998,21 @@ function parseAgentCommand(raw) {
     setActiveProject(found.id);
     return { reply: `Project **${found.name}** is active now ✓${found.instructions ? `\nReplies will follow: ${found.instructions}` : ''}\n\nSay "project off" to switch it off.`, tool: 'Projects' };
   }
+  if (/^(my saved|saved messages|show( my)? saved( messages)?|list saved( messages)?|what are my saved messages)\??$/.test(lower)) {
+    return { reply: savedMessagesText(savedMessages), tool: 'Saved messages' };
+  }
+  m = lower.match(/^(?:delete|remove|unsave) saved(?: message)?\s+(\d{1,3})$/);
+  if (m) {
+    const gone = savedMessages[Number(m[1]) - 1];
+    if (!gone) return { reply: 'No saved message with that number. Say "my saved" to see the list.', tool: 'Saved messages' };
+    savedMessages = savedMessages.filter((x) => x.id !== gone.id);
+    persistSavedMessages();
+    const preview = gone.text.replace(/\s+/g, ' ');
+    return { reply: `Deleted saved message ${m[1]}: ${preview.slice(0, 120)}${preview.length > 120 ? '…' : ''}`, tool: 'Saved messages' };
+  }
   m = text.match(/^(?:please\s+)?(?:find|search my (?:stuff|device|notes|chats|memos)|look up in my (?:stuff|notes))[:\s]+(.+)$/i);
   if (m && !text.endsWith('?')) {
-    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects }, m[1].trim()), tool: 'Find everything' };
+    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages }, m[1].trim()), tool: 'Find everything' };
   }
   if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
     const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
@@ -964,7 +1036,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=36' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=37' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -976,7 +1048,7 @@ function checkDueReminders() {
   reminders.filter((r) => !r.fired && r.dueAt <= now).forEach((r) => { fireReminder(r); });
 }
 function renderTasks() {
-  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects();
+  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects(); renderSavedMessages();
   if (taskCountBadge) taskCountBadge.textContent = String(tasks.filter((t) => !t.done).length);
   if (!tasksListEl) return;
   const sorted = [...tasks].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
@@ -2705,6 +2777,7 @@ function createMessageNode(msg) {
     branchBtn.title = 'Start a new chat from here, keeping this chat as is';
     branchBtn.addEventListener('click', () => branchFromMessage(msg));
     meta.appendChild(branchBtn);
+    meta.appendChild(makeSaveMessageBtn(msg));
     if (!msg.error) {
       // Reply feedback (v29): 👍/👎 stored on-device on the message;
       // recent feedback quietly steers the next reply's style.
@@ -3000,6 +3073,7 @@ function createMessageNode(msg) {
     branchBtn.title = 'Start a new chat from here, keeping this chat as is';
     branchBtn.addEventListener('click', () => branchFromMessage(msg));
     meta.appendChild(branchBtn);
+    meta.appendChild(makeSaveMessageBtn(msg));
     if (!msg.error) {
       // Reply feedback (v29): 👍/👎 stored on-device on the message;
       // recent feedback quietly steers the next reply's style.
@@ -3572,7 +3646,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists code blocks saved with the Save button on a code block, kept in Tasks → Artifacts with Preview for HTML, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts and projects on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists code blocks saved with the Save button on a code block, kept in Tasks → Artifacts with Preview for HTML, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects and saved messages on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const projectBlock = activeProjectPrompt(projects, activeProjectId);
     if (projectBlock) sysParts.push(projectBlock);
@@ -4523,6 +4597,20 @@ function bindEvents() {
       showToast(gone ? `Project deleted: ${gone.name}` : 'Project deleted');
       return;
     }
+    const savedCopy = e.target.closest('[data-saved-copy]');
+    if (savedCopy) {
+      const sm = savedMessages.find((x) => x.id === savedCopy.dataset.savedCopy);
+      if (sm) copyText(sm.text, 'Saved message copied');
+      return;
+    }
+    const savedDelete = e.target.closest('[data-saved-delete]');
+    if (savedDelete) {
+      savedMessages = savedMessages.filter((x) => x.id !== savedDelete.dataset.savedDelete);
+      persistSavedMessages();
+      renderMessages();
+      showToast('Saved message deleted');
+      return;
+    }
     const delR = e.target.closest('[data-delete-reminder]');
     if (delR) { reminders = reminders.filter((x) => x.id !== delR.dataset.deleteReminder); persistReminders(); }
   });
@@ -4880,7 +4968,8 @@ function bindEvents() {
       habits,
       artifacts,
       projects,
-      activeProjectId
+      activeProjectId,
+      savedMessages
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -4949,7 +5038,8 @@ function bindEvents() {
       const validHabits = Array.isArray(data.habits) ? normalizeHabits(data.habits) : null;
       const validArtifacts = Array.isArray(data.artifacts) ? normalizeArtifacts(data.artifacts) : null;
       const validProjects = Array.isArray(data.projects) ? normalizeProjects(data.projects) : null;
-      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects) {
+      const validSavedMessages = Array.isArray(data.savedMessages) ? normalizeSavedMessages(data.savedMessages) : null;
+      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects && !validSavedMessages) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -4975,6 +5065,7 @@ function bindEvents() {
         activeProjectId = typeof data.activeProjectId === 'string' && projects.some((p) => p.id === data.activeProjectId) ? data.activeProjectId : '';
         persistProjects();
       }
+      if (validSavedMessages) { savedMessages = validSavedMessages; persistSavedMessages(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -5032,7 +5123,7 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects and saved GitHub/Worker tokens on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages and saved GitHub/Worker tokens on this device?')) return;
     chats = [];
     memos = [];
     memories = [];
@@ -5045,6 +5136,8 @@ function bindEvents() {
     artifacts = [];
     projects = [];
     activeProjectId = '';
+    savedMessages = [];
+    persistSavedMessages();
     persistProjects();
     persistSavedPrompts();
     persistGoals();

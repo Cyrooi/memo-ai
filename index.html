@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=36">
+  <link rel="manifest" href="./manifest.webmanifest?v=37">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=36">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=36">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=36">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=37">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=37">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=37">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=36">
+  <link rel="stylesheet" href="./styles.css?v=37">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -284,7 +284,7 @@
             <div class="page-inner settings-stack">
               <section class="settings-group">
                 <h2 class="settings-heading">Find everything</h2>
-                <p class="settings-desc">Search chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts and projects — all on this device, no AI call. In chat say "find Galileo" or type /find. Tap a chat or memo result to open it.</p>
+                <p class="settings-desc">Search chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects and saved messages — all on this device, no AI call. In chat say "find Galileo" or type /find. Tap a chat or memo result to open it.</p>
                 <form class="task-form" id="findForm">
                   <input id="findInput" type="search" placeholder="Search everything on this device…" maxlength="120" aria-label="Search everything on this device">
                   <button class="btn-primary" type="submit">Find</button>
@@ -339,6 +339,12 @@
                 </form>
                 <div id="projectsList" class="memory-list"></div>
                 <p class="field-hint" id="projectsEmpty">No projects yet. Add one above, then tap "Use this project".</p>
+              </section>
+              <section class="settings-group">
+                <h2 class="settings-heading">Saved messages</h2>
+                <p class="settings-desc">Bookmarks kept only on this device: tap <strong>☆ Save</strong> under any message (yours or Memo Ai's) and a copy is kept here, even if the chat is later deleted. Tap <strong>★ Saved</strong> again to remove it. In chat say "my saved" or type /saved; "delete saved 1" removes one.</p>
+                <div id="savedMessagesList" class="memory-list"></div>
+                <p class="field-hint" id="savedMessagesEmpty">No saved messages yet. Tap ☆ Save under any message and it will appear here.</p>
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Daily briefing</h2>
@@ -478,8 +484,8 @@
               </section>
 
               <section class="settings-group">
-                <h2 class="settings-heading">Agent mode (v36)</h2>
-                <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. GitHub write, calendar .ics, daily briefing and optional Worker sync are below. History (left) searches inside chats, with Pin / Rename / Archive / Export .md under each chat's ··· menu. Your messages have Edit and replies have Regenerate — both ask first if later messages would be removed. HTML replies get a sandboxed Preview (scripts run, but cannot read your chats or keys) plus Download .html — ask for a website or game and tap Preview. Branch on any message forks a new chat from that point (original kept); Duplicate in History copies a whole chat. Type / in the message box for slash commands (/briefing, /task, /remind, /image, /search, /explain, /code, /prompts, /habits, /find, /artifacts, /projects, /help). Projects (Tasks → Projects) are named instruction sets: switch one on and every reply follows its instructions until you say "project off" — in chat "add project Name | instructions", "my projects", "use project 1". Code blocks have a Save button — saved artifacts live in Tasks → Artifacts with Preview (HTML), Download, Copy code and Delete, or say "my artifacts" / type /artifacts. The bookmark button opens your prompt library — built-in templates plus prompts you save on this device; tapping one only fills the message box. It still cannot use Gmail, see image details beyond OCR, or push to iPhone in the background without your deployed backend/webhook.</p>
+                <h2 class="settings-heading">Agent mode (v37)</h2>
+                <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. GitHub write, calendar .ics, daily briefing and optional Worker sync are below. History (left) searches inside chats, with Pin / Rename / Archive / Export .md under each chat's ··· menu. Your messages have Edit and replies have Regenerate — both ask first if later messages would be removed. HTML replies get a sandboxed Preview (scripts run, but cannot read your chats or keys) plus Download .html — ask for a website or game and tap Preview. Branch on any message forks a new chat from that point (original kept); Duplicate in History copies a whole chat. Type / in the message box for slash commands (/briefing, /task, /remind, /image, /search, /explain, /code, /prompts, /habits, /find, /artifacts, /projects, /saved, /help). Projects (Tasks → Projects) are named instruction sets: switch one on and every reply follows its instructions until you say "project off" — in chat "add project Name | instructions", "my projects", "use project 1". Code blocks have a Save button — saved artifacts live in Tasks → Artifacts with Preview (HTML), Download, Copy code and Delete, or say "my artifacts" / type /artifacts. ☆ Save under any message bookmarks a copy in Tasks → Saved messages (★ Saved again to remove); say "my saved" or type /saved, "delete saved 1" removes one. The bookmark button opens your prompt library — built-in templates plus prompts you save on this device; tapping one only fills the message box. It still cannot use Gmail, see image details beyond OCR, or push to iPhone in the background without your deployed backend/webhook.</p>
                 <div class="settings-actions">
                   <button class="btn-secondary" id="agentModeSettingBtn" type="button">Agent mode: OFF</button>
                   <button class="btn-secondary" id="voiceOutputSettingBtn" type="button">Speak replies: OFF</button>
@@ -535,7 +541,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v36</span>
+                  <span class="version-pill" id="appVersionBadge">v37</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened.</p>
                 <div class="data-actions">
@@ -626,6 +632,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=36"></script>
+  <script type="module" src="./app.js?v=37"></script>
 </body>
 </html>
