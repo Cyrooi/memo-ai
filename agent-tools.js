@@ -724,7 +724,8 @@ export const SLASH_COMMANDS = [
   { name: 'goal', hint: 'Add a goal to track', usage: '/goal Learn Galileo commands', needsArg: true },
   { name: 'habits', hint: 'Show habits, streaks and today', usage: '/habits', needsArg: false },
   { name: 'habit', hint: 'Add a daily habit', usage: '/habit Read 10 minutes', needsArg: true },
-  { name: 'find', hint: 'Search everything on this device', usage: '/find Galileo', needsArg: true }
+  { name: 'find', hint: 'Search everything on this device', usage: '/find Galileo', needsArg: true },
+  { name: 'artifacts', hint: 'Your saved artifacts (code blocks)', usage: '/artifacts', needsArg: false }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -737,7 +738,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -769,6 +770,7 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'habits': return { text: 'my habits' };
     case 'habit': return { text: `add habit ${arg}` };
     case 'find': return { text: `find ${arg}` };
+    case 'artifacts': return { text: 'my artifacts' };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -969,9 +971,132 @@ export function habitsText(existing = [], now = Date.now()) {
 }
 
 
+
+// ---------- Artifacts library (v35) ----------
+// Muse-style artifacts: any code block in a reply can be saved with its
+// Save button into a library on this device (Tasks → Artifacts), then
+// previewed (HTML, sandboxed), downloaded, copied or deleted later.
+// Pure/on-device only: no AI call, no server, rides in backup.
+const ARTIFACT_MAX = 50;
+const ARTIFACT_MAX_CODE = 200000;
+const ARTIFACT_MAX_TITLE = 120;
+function cleanArtifactLang(lang) {
+  return String(lang || '').trim().toLowerCase().replace(/[^a-z0-9_+-]/g, '').slice(0, 20);
+}
+function cleanArtifactTitle(title) {
+  return String(title || '')
+    .replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"').replace(/&#0?39;|&apos;/gi, "'")
+    .replace(/[`*]/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, ARTIFACT_MAX_TITLE);
+}
+// Title from the HTML <title>, else the first markdown heading (md), else
+// the first comment / first meaningful line, else "Untitled artifact".
+export function artifactTitle(lang = '', code = '') {
+  const text = String(code || '');
+  const key = cleanArtifactLang(lang);
+  const htmlTitle = text.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+  if (htmlTitle) {
+    const t = cleanArtifactTitle(htmlTitle.replace(/<[^>]*>/g, ' '));
+    if (t) return t;
+  }
+  if (key === 'md' || key === 'markdown') {
+    const heading = text.match(/^#{1,6}\s+(.+)$/m)?.[1];
+    if (heading && cleanArtifactTitle(heading)) return cleanArtifactTitle(heading);
+  }
+  for (const rawLine of text.split(/\r?\n/)) {
+    let line = rawLine.trim();
+    if (!line || /^#!/.test(line)) continue;
+    if (/^<!doctype\b/i.test(line) || /^<\/?(html|head)\b[^>]*>$/i.test(line) || /^<\?xml\b/i.test(line)) continue;
+    line = line
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^<!--\s*/, '').replace(/\s*-->$/, '')
+      .replace(/^\/\*+\s*/, '').replace(/\s*\*+\/$/, '')
+      .replace(/^\/\/\s*/, '')
+      .replace(/^--\s+/, '')
+      .replace(/^#\s+/, '')
+      .replace(/^\*\s+/, '');
+    if (line.startsWith('<')) line = line.replace(/<[^>]*>/g, ' ');
+    const title = cleanArtifactTitle(line.replace(/^["']|["']$/g, ''));
+    return title && /[a-z0-9]/i.test(title) ? title : 'Untitled artifact';
+  }
+  return 'Untitled artifact';
+}
+export function normalizeArtifacts(list = []) {
+  const seen = new Set();
+  const out = [];
+  for (const a of Array.isArray(list) ? list : []) {
+    const code = typeof a?.code === 'string' ? a.code : '';
+    if (!code.trim() || code.length > ARTIFACT_MAX_CODE) continue;
+    let id = typeof a?.id === 'string' && a.id ? a.id : '';
+    if (id && seen.has(id)) continue;
+    if (!id) {
+      id = `artifact_${out.length}`;
+      let n = 2;
+      while (seen.has(id)) id = `artifact_${out.length}_${n++}`;
+    }
+    seen.add(id);
+    const lang = cleanArtifactLang(a?.lang);
+    const createdAt = Number(a?.createdAt) || 0;
+    out.push({
+      id,
+      title: cleanArtifactTitle(a?.title) || artifactTitle(lang, code),
+      lang,
+      code,
+      createdAt,
+      updatedAt: Number(a?.updatedAt) || createdAt
+    });
+    if (out.length >= ARTIFACT_MAX) break;
+  }
+  return out;
+}
+// Save one code block. Oversize code is rejected with a reason, never
+// truncated silently; an exact code+lang duplicate is not saved twice.
+export function makeArtifact({ code = '', lang = '', title = '' } = {}, existing = [], { id = '', now = Date.now() } = {}) {
+  const text = String(code ?? '');
+  if (!text.trim()) return { ok: false, reason: 'Nothing to save — that code block is empty.' };
+  if (text.length > ARTIFACT_MAX_CODE) {
+    return { ok: false, reason: `That code block is too large to save as an artifact (max ${ARTIFACT_MAX_CODE.toLocaleString('en-US')} characters; this one is ${text.length.toLocaleString('en-US')}).` };
+  }
+  const key = cleanArtifactLang(lang);
+  const artifacts = normalizeArtifacts(existing);
+  if (artifacts.some((a) => a.code === text && a.lang === key)) {
+    return { ok: false, reason: 'That artifact is already saved. See Tasks → Artifacts.' };
+  }
+  if (artifacts.length >= ARTIFACT_MAX) return { ok: false, reason: `Artifacts library is full (${ARTIFACT_MAX} saved). Delete one in Tasks → Artifacts first.` };
+  return {
+    ok: true,
+    artifact: {
+      id: id || `artifact_${now}`,
+      title: cleanArtifactTitle(title) || artifactTitle(key, text),
+      lang: key,
+      code: text,
+      createdAt: now,
+      updatedAt: now
+    }
+  };
+}
+export function artifactExtension(lang = '') {
+  const key = cleanArtifactLang(lang);
+  const extra = { htm: 'html', xhtml: 'html', text: 'txt', plain: 'txt', shell: 'sh', zsh: 'sh', python3: 'py', golang: 'go', rust: 'rs', ruby: 'rb', kotlin: 'kt', swift: 'swift', scss: 'css', less: 'css', svg: 'svg' };
+  return extra[key] || LANG_EXT[key] || 'txt';
+}
+export function artifactsText(existing = []) {
+  const artifacts = normalizeArtifacts(existing);
+  if (!artifacts.length) return 'No artifacts yet. Tap **Save** on any code block in a reply and it will be kept here on this device — then say "my artifacts" or open Tasks → Artifacts to preview, download or copy it.';
+  const lines = ['Your artifacts:'];
+  artifacts.forEach((a, i) => {
+    const size = a.code.length < 1024 ? `${a.code.length} chars` : `${(a.code.length / 1024).toFixed(1)} KB`;
+    const when = a.createdAt ? ` · ${new Date(a.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
+    lines.push(`${i + 1}. **${a.title}** — ${a.lang || 'code'} · ${size}${when}`);
+  });
+  lines.push('', 'Open Tasks → Artifacts to Preview (HTML), Download, Copy code or Delete.');
+  return lines.join('\n');
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
-// memory, tasks, reminders, calendar, goals, habits and saved prompts.
+// memory, tasks, reminders, calendar, goals, habits, saved prompts and artifacts.
 // Pure/on-device: no AI call, nothing leaves the device. Every word in the
 // query must match somewhere in an item (AND); title hits rank first.
 export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
@@ -1003,13 +1128,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const g of normalizeGoals(data.goals || [])) add(g.status === 'done' ? 'Goal (done)' : 'Goal', g.id, `${g.title} — ${g.progress}%`, g.log.map((e) => e.text).join(' '), g.updatedAt);
   for (const h of normalizeHabits(data.habits || [])) add('Habit', h.id, h.title, '', h.updatedAt);
   for (const p of normalizeSavedPrompts(data.savedPrompts || [])) add('Saved prompt', p.id, p.title, p.text, p.createdAt);
+  for (const a of normalizeArtifacts(data.artifacts || [])) add('Artifact', a.id, a.title, a.code, a.updatedAt || a.createdAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits and saved prompts on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts and artifacts on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];
