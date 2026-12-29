@@ -424,7 +424,7 @@ export function buildIcs({ events = [], reminders = [] } = {}) {
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
-export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], expenses = [], people = [], now = new Date() } = {}) {
+export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], expenses = [], people = [], countdowns = [], now = new Date() } = {}) {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const end = start.getTime() + 86400000;
   const fmt = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -449,9 +449,11 @@ export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents 
   if (expStats.todayCount) lines.push('', `**Expenses today: ${formatMoney(expStats.todayPaise)}** (${expStats.todayCount} item${expStats.todayCount === 1 ? '' : 's'} · this month ${formatMoney(expStats.monthPaise)})`);
   const bdays = upcomingBirthdays(people, now.getTime(), 7);
   if (bdays.length) lines.push('', `**Birthdays coming up**\n${bdays.map((b) => `- ${b.person.name} — ${b.days === 0 ? 'today 🎂' : b.days === 1 ? 'tomorrow' : `in ${b.days} days`} (${formatBirthday(b.person.birthday)})`).join('\n')}`);
+  const cds = upcomingCountdowns(countdowns, now.getTime(), 30);
+  if (cds.length) lines.push('', `**Countdowns**\n${cds.slice(0, 3).map((c) => `- ${c.item.title} — ${countdownWhenText(c.days)} (${formatCountdownDate(c.item.date)})`).join('\n')}`);
   if (memories.length) lines.push(`Memory: ${memories.length} saved fact${memories.length === 1 ? '' : 's'}.`);
   lines.push('', 'Built locally from your device — no AI call.');
-  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length, todayExpensesPaise: expStats.todayPaise, upcomingBirthdays: bdays.length } };
+  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length, todayExpensesPaise: expStats.todayPaise, upcomingBirthdays: bdays.length, upcomingCountdowns: cds.length } };
 }
 
 // ---------- Conversation library (v24): search, pin/archive sort, Markdown export ----------
@@ -744,7 +746,9 @@ export const SLASH_COMMANDS = [
   { name: 'expenses', hint: 'Your expenses — today and this month totals', usage: '/expenses', needsArg: false },
   { name: 'expense', hint: 'Add an expense in rupees', usage: '/expense 250 lunch #food', needsArg: true },
   { name: 'people', hint: 'People you saved notes about', usage: '/people', needsArg: false },
-  { name: 'person', hint: 'Add a person, or a note about them', usage: '/person Twinkle | likes making cakes', needsArg: true }
+  { name: 'person', hint: 'Add a person, or a note about them', usage: '/person Twinkle | likes making cakes', needsArg: true },
+  { name: 'countdowns', hint: 'Your countdowns — days until each date', usage: '/countdowns', needsArg: false },
+  { name: 'countdown', hint: 'Add a countdown to a date', usage: '/countdown Japan trip | 2027-04-03', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -757,7 +761,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses, people and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses, people, countdowns and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -803,6 +807,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'expense': return { text: `add expense ${arg}` };
     case 'people': return { text: 'my people' };
     case 'person': return { text: `add person ${arg}` };
+    case 'countdowns': return { text: 'my countdowns' };
+    case 'countdown': return { text: `add countdown ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -1865,9 +1871,161 @@ export function peoplePromptBlock(existing = [], query = '') {
   return `People the user saved notes about (on their device; use naturally when relevant, never recite unprompted):\n${lines.join('\n')}`;
 }
 
+// ---------- Countdowns (v43) ----------
+// Muse-style tracked dates on-device: days until a trip, exam or deadline.
+// Add in Tasks → Countdowns or in chat "add countdown Japan trip |
+// 2027-04-03" / "add countdown Exam on 3 Apr 2027" / "add countdown Trip in
+// 30 days", list with "my countdowns" or /countdowns, remove with "delete
+// countdown 1". Soonest first; ones within 30 days show in the daily
+// briefing. Dates it cannot understand and oversize titles are refused with
+// a reason, never guessed. No server; rides in backup.
+const COUNTDOWNS_MAX = 50;
+const COUNTDOWN_TITLE_MAX = 80;
+function cleanCountdownText(t) {
+  return String(t || '').replace(/\s+/g, ' ').trim();
+}
+function countdownDateString(y, m, d) {
+  if (!Number.isInteger(y) || y < 1970 || y > 2100 || !validMonthDay(m, d)) return null;
+  if (m === 2 && d === 29 && !((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0)) return null;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+// "2027-04-03", "3 Apr 2027", "Apr 3, 2027", "3/4/2027" (day/month),
+// "tomorrow", "in 30 days", "in 2 weeks". Returns 'YYYY-MM-DD' or null.
+export function parseCountdownDate(raw = '', now = Date.now()) {
+  const s = cleanCountdownText(raw).replace(/^(on\s+)/i, '').replace(/[.!]+$/, '');
+  if (!s) return null;
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return countdownDateString(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = s.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s/-]+([a-z]{3,9})\.?[\s,/-]+(\d{4})$/i);
+  if (m) {
+    const month = MONTH_NAMES.findIndex((n) => m[2].toLowerCase().startsWith(n.toLowerCase())) + 1;
+    return month ? countdownDateString(Number(m[3]), month, Number(m[1])) : null;
+  }
+  m = s.match(/^([a-z]{3,9})\.?[\s/-]+(\d{1,2})(?:st|nd|rd|th)?[\s,/-]+(\d{4})$/i);
+  if (m) {
+    const month = MONTH_NAMES.findIndex((n) => m[1].toLowerCase().startsWith(n.toLowerCase())) + 1;
+    return month ? countdownDateString(Number(m[3]), month, Number(m[2])) : null;
+  }
+  m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (m) return countdownDateString(Number(m[3]), Number(m[2]), Number(m[1]));
+  const base = new Date(now);
+  const plusDays = (n) => {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
+    return countdownDateString(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  };
+  if (/^today$/i.test(s)) return plusDays(0);
+  if (/^tomorrow$/i.test(s)) return plusDays(1);
+  m = s.match(/^in\s+(\d{1,4})\s+(day|days|week|weeks)$/i);
+  if (m) {
+    const n = Number(m[1]) * (/^week/i.test(m[2]) ? 7 : 1);
+    return n <= 3650 ? plusDays(n) : null;
+  }
+  return null;
+}
+export function formatCountdownDate(date = '') {
+  const m = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  return `${Number(m[3])} ${MONTH_NAMES[Number(m[2]) - 1]} ${m[1]}`;
+}
+export function daysUntilCountdown(date = '', now = Date.now()) {
+  const m = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m || !countdownDateString(Number(m[1]), Number(m[2]), Number(m[3]))) return null;
+  const today = new Date(now);
+  const startUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.round((Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - startUtc) / 86400000);
+}
+export function countdownWhenText(days) {
+  if (days === null || days === undefined) return '';
+  if (days === 0) return 'today 🎉';
+  if (days === 1) return 'tomorrow';
+  if (days > 1) return `in ${days} days`;
+  if (days === -1) return 'yesterday';
+  return `${-days} days ago`;
+}
+export function normalizeCountdowns(list = []) {
+  const byKey = new Map();
+  const seenIds = new Set();
+  for (const c of Array.isArray(list) ? list : []) {
+    const title = cleanCountdownText(c?.title);
+    const date = typeof c?.date === 'string' ? parseCountdownDate(c.date) : null;
+    if (!title || title.length > COUNTDOWN_TITLE_MAX || !date) continue;
+    const key = `${title.toLowerCase()}|${date}`;
+    if (byKey.has(key)) continue;
+    let id = typeof c?.id === 'string' ? c.id : '';
+    if (id && seenIds.has(id)) id = '';
+    if (!id) {
+      id = `countdown_${byKey.size}`;
+      let n = 2;
+      while (seenIds.has(id)) id = `countdown_${byKey.size}_${n++}`;
+    }
+    seenIds.add(id);
+    byKey.set(key, {
+      id, title, date,
+      createdAt: Number(c?.createdAt) || 0,
+      updatedAt: Number(c?.updatedAt) || Number(c?.createdAt) || 0
+    });
+    if (byKey.size >= COUNTDOWNS_MAX) break;
+  }
+  return [...byKey.values()].sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+}
+// "Japan trip | 2027-04-03" or "Japan trip on 3 Apr 2027" → { title, date }
+// date is 'YYYY-MM-DD', or null when the date part cannot be understood.
+export function parseCountdownInput(raw = '', now = Date.now()) {
+  const s = cleanCountdownText(raw);
+  if (s.includes('|')) {
+    const parts = s.split('|').map((x) => x.trim());
+    return { title: cleanCountdownText(parts[0]), date: parseCountdownDate(parts.slice(1).join(' | '), now) };
+  }
+  const m = s.match(/^(.+?)\s+(?:on\s+|for\s+)?(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:st|nd|rd|th)?[\s/-]+[a-z]{3,9}\.?[\s,/-]+\d{4}|[a-z]{3,9}\.?[\s/-]+\d{1,2}(?:st|nd|rd|th)?[\s,/-]+\d{4}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|today|tomorrow|in\s+\d{1,4}\s+(?:days?|weeks?))$/i);
+  if (m) return { title: cleanCountdownText(m[1]), date: parseCountdownDate(m[2], now) };
+  return { title: s, date: null };
+}
+export function makeCountdown(input = {}, existing = [], { id = '', now = Date.now() } = {}) {
+  const parsed = typeof input === 'string' ? parseCountdownInput(input, now) : input;
+  const title = cleanCountdownText(parsed?.title);
+  if (!title) return { ok: false, reason: 'Give me a name and a date, like "add countdown Japan trip | 2027-04-03".' };
+  if (title.length > COUNTDOWN_TITLE_MAX) return { ok: false, reason: `That name is too long (max ${COUNTDOWN_TITLE_MAX} characters). Nothing was saved.` };
+  let date = parsed?.date;
+  if (typeof date === 'string' && date) date = parseCountdownDate(date, now);
+  if (!date) return { ok: false, reason: 'I could not understand that date. Try "add countdown Japan trip | 2027-04-03", "… on 3 Apr 2027", "… 3/4/2027" (day/month), or "… in 30 days". Nothing was saved.' };
+  const countdowns = normalizeCountdowns(existing);
+  const found = countdowns.find((c) => c.title.toLowerCase() === title.toLowerCase() && c.date === date);
+  if (found) return { ok: true, duplicate: true, item: found };
+  if (countdowns.length >= COUNTDOWNS_MAX) return { ok: false, reason: `You already have ${COUNTDOWNS_MAX} countdowns saved (the max). Delete one first.` };
+  return { ok: true, duplicate: false, item: { id: id || `countdown_${now}`, title, date, createdAt: now, updatedAt: now } };
+}
+export function findCountdown(existing = [], query = '') {
+  const countdowns = normalizeCountdowns(existing);
+  const q = cleanCountdownText(query).replace(/\?+$/, '');
+  if (!q) return null;
+  if (/^\d{1,3}$/.test(q)) return countdowns[Number(q) - 1] || null;
+  const exact = countdowns.find((c) => c.title.toLowerCase() === q.toLowerCase());
+  if (exact) return exact;
+  const partial = countdowns.filter((c) => c.title.toLowerCase().includes(q.toLowerCase()));
+  return partial.length === 1 ? partial[0] : null;
+}
+export function upcomingCountdowns(existing = [], now = Date.now(), withinDays = 30) {
+  return normalizeCountdowns(existing)
+    .map((item) => ({ item, days: daysUntilCountdown(item.date, now) }))
+    .filter((c) => c.days !== null && c.days >= 0 && c.days <= withinDays)
+    .sort((a, b) => a.days - b.days || a.item.title.localeCompare(b.item.title));
+}
+export function countdownsText(existing = [], now = Date.now()) {
+  const countdowns = normalizeCountdowns(existing);
+  if (!countdowns.length) return 'No countdowns saved yet. Say "add countdown Japan trip | 2027-04-03", or add one in Tasks → Countdowns. Kept only on this device.';
+  const lines = [`Countdowns (${countdowns.length}) — soonest first:`];
+  countdowns.slice(0, 20).forEach((c, i) => {
+    const days = daysUntilCountdown(c.date, now);
+    lines.push(`${i + 1}. **${c.title}** · ${formatCountdownDate(c.date)} — ${countdownWhenText(days)}`);
+  });
+  if (countdowns.length > 20) lines.push(`…and ${countdowns.length - 20} more in Tasks → Countdowns.`);
+  lines.push('', 'Say "delete countdown 1" to remove one.');
+  return lines.join('\n');
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
-// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses and people.
+// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people and countdowns.
 // Pure/on-device: no AI call, nothing leaves the device. Every word in the
 // query must match somewhere in an item (AND); title hits rank first.
 export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
@@ -1907,13 +2065,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const r of normalizeReadingList(data.readingList || [])) add('Reading list', r.id, r.title, `${r.url} ${r.read ? 'read' : 'unread'}`, r.createdAt);
   for (const e of normalizeExpenses(data.expenses || [])) add('Expense', e.id, `${formatMoney(e.amountPaise)} — ${e.title}`, e.category, e.createdAt);
   for (const p of normalizePeople(data.people || [])) add('Person', p.id, p.name, `${p.notes.join(' ')}${p.birthday ? ` birthday ${formatBirthday(p.birthday)}` : ''}`, p.updatedAt);
+  for (const c of normalizeCountdowns(data.countdowns || [])) add('Countdown', c.id, c.title, `${formatCountdownDate(c.date)} ${c.date}`, c.updatedAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses and people on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people and countdowns on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];

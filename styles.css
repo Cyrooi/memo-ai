@@ -2857,3 +2857,7 @@ button.find-row{cursor:pointer}
 #personForm .field { margin-bottom: 12px; }
 .person-row { align-items: flex-start; }
 .person-note { display: block; }
+
+/* Countdowns (v43) */
+#countdownForm .field { margin-bottom: 12px; }
+.countdown-row { align-items: flex-start; }
