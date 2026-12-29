@@ -2852,3 +2852,8 @@ button.find-row{cursor:pointer}
 /* Expenses (v41) */
 #expenseForm .field { margin-bottom: 12px; }
 .expense-row .goal-pct { flex: 0 0 auto; }
+
+/* People (v42) */
+#personForm .field { margin-bottom: 12px; }
+.person-row { align-items: flex-start; }
+.person-note { display: block; }

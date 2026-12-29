@@ -424,7 +424,7 @@ export function buildIcs({ events = [], reminders = [] } = {}) {
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
-export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], expenses = [], now = new Date() } = {}) {
+export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], expenses = [], people = [], now = new Date() } = {}) {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const end = start.getTime() + 86400000;
   const fmt = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -447,9 +447,11 @@ export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents 
   if (unreadReading.length) lines.push('', `**Reading list (${unreadReading.length} unread)**\n${unreadReading.slice(0, 3).map((r) => `- ${r.title}`).join('\n')}`);
   const expStats = expenseStats(expenses, now.getTime());
   if (expStats.todayCount) lines.push('', `**Expenses today: ${formatMoney(expStats.todayPaise)}** (${expStats.todayCount} item${expStats.todayCount === 1 ? '' : 's'} · this month ${formatMoney(expStats.monthPaise)})`);
+  const bdays = upcomingBirthdays(people, now.getTime(), 7);
+  if (bdays.length) lines.push('', `**Birthdays coming up**\n${bdays.map((b) => `- ${b.person.name} — ${b.days === 0 ? 'today 🎂' : b.days === 1 ? 'tomorrow' : `in ${b.days} days`} (${formatBirthday(b.person.birthday)})`).join('\n')}`);
   if (memories.length) lines.push(`Memory: ${memories.length} saved fact${memories.length === 1 ? '' : 's'}.`);
   lines.push('', 'Built locally from your device — no AI call.');
-  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length, todayExpensesPaise: expStats.todayPaise } };
+  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length, todayExpensesPaise: expStats.todayPaise, upcomingBirthdays: bdays.length } };
 }
 
 // ---------- Conversation library (v24): search, pin/archive sort, Markdown export ----------
@@ -740,7 +742,9 @@ export const SLASH_COMMANDS = [
   { name: 'reading', hint: 'Your reading list — links to read later', usage: '/reading', needsArg: false },
   { name: 'readlater', hint: 'Save a link to read later', usage: '/readlater https://example.com/article', needsArg: true },
   { name: 'expenses', hint: 'Your expenses — today and this month totals', usage: '/expenses', needsArg: false },
-  { name: 'expense', hint: 'Add an expense in rupees', usage: '/expense 250 lunch #food', needsArg: true }
+  { name: 'expense', hint: 'Add an expense in rupees', usage: '/expense 250 lunch #food', needsArg: true },
+  { name: 'people', hint: 'People you saved notes about', usage: '/people', needsArg: false },
+  { name: 'person', hint: 'Add a person, or a note about them', usage: '/person Twinkle | likes making cakes', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -753,7 +757,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses, people and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -797,6 +801,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'readlater': return { text: `add reading ${arg}` };
     case 'expenses': return { text: 'my expenses' };
     case 'expense': return { text: `add expense ${arg}` };
+    case 'people': return { text: 'my people' };
+    case 'person': return { text: `add person ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -1655,9 +1661,213 @@ export function expensesText(existing = [], now = Date.now()) {
   return lines.join('\n');
 }
 
+// ---------- People (v42) ----------
+// Muse-style people memory on-device: a page per person with notes and an
+// optional birthday. Add in Tasks → People or in chat "add person Twinkle |
+// likes making cakes | birthday 2 Jan", add more with "note about Twinkle:
+// …", list with "my people" or /people, ask "who is Twinkle?", remove with
+// "delete person 1". Adding an existing name merges into that person instead
+// of duplicating. Birthdays within 7 days show in the daily briefing, and
+// when a saved person is mentioned in chat their notes are included in the
+// reply context (like memory). Oversize names/notes and invalid birthdays
+// are refused with a reason, never truncated. No server; rides in backup.
+const PEOPLE_MAX = 100;
+const PERSON_NAME_MAX = 60;
+const PERSON_NOTE_MAX = 240;
+const PERSON_NOTES_MAX = 20;
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function cleanPersonText(t) {
+  return String(t || '').replace(/\s+/g, ' ').trim();
+}
+function validMonthDay(month, day) {
+  return Number.isInteger(month) && Number.isInteger(day) && month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN_MONTH[month - 1];
+}
+function monthDayString(month, day) {
+  return `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+// User-typed birthday: "2 Jan", "Jan 2", "2/1" (day/month), "2027-01-02".
+// Returns 'MM-DD', '' when blank, or null when it cannot be understood.
+export function parseBirthday(raw = '') {
+  const s = cleanPersonText(raw).replace(/^(on\s+)/i, '');
+  if (!s) return '';
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return validMonthDay(Number(m[2]), Number(m[3])) ? monthDayString(Number(m[2]), Number(m[3])) : null;
+  m = s.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s/-]+([a-z]{3,9})\.?$/i);
+  if (m) {
+    const month = MONTH_NAMES.findIndex((n) => m[2].toLowerCase().startsWith(n.toLowerCase())) + 1;
+    return month && validMonthDay(month, Number(m[1])) ? monthDayString(month, Number(m[1])) : null;
+  }
+  m = s.match(/^([a-z]{3,9})\.?[\s/-]+(\d{1,2})(?:st|nd|rd|th)?$/i);
+  if (m) {
+    const month = MONTH_NAMES.findIndex((n) => m[1].toLowerCase().startsWith(n.toLowerCase())) + 1;
+    return month && validMonthDay(month, Number(m[2])) ? monthDayString(month, Number(m[2])) : null;
+  }
+  m = s.match(/^(\d{1,2})[/-](\d{1,2})$/);
+  if (m) return validMonthDay(Number(m[2]), Number(m[1])) ? monthDayString(Number(m[2]), Number(m[1])) : null;
+  return null;
+}
+export function formatBirthday(birthday = '') {
+  const m = String(birthday || '').match(/^(\d{2})-(\d{2})$/);
+  if (!m || !validMonthDay(Number(m[1]), Number(m[2]))) return '';
+  return `${Number(m[2])} ${MONTH_NAMES[Number(m[1]) - 1]}`;
+}
+export function daysUntilBirthday(birthday = '', now = Date.now()) {
+  const m = String(birthday || '').match(/^(\d{2})-(\d{2})$/);
+  if (!m || !validMonthDay(Number(m[1]), Number(m[2]))) return null;
+  const month = Number(m[1]);
+  const day = Number(m[2]);
+  const today = new Date(now);
+  const startUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  // 29 Feb birthdays are marked on 28 Feb in non-leap years.
+  const occurrence = (year) => {
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    const d = month === 2 && day === 29 && !leap ? 28 : day;
+    return Date.UTC(year, month - 1, d);
+  };
+  let next = occurrence(today.getFullYear());
+  if (next < startUtc) next = occurrence(today.getFullYear() + 1);
+  return Math.round((next - startUtc) / 86400000);
+}
+export function normalizePeople(list = []) {
+  const byName = new Map();
+  const seenIds = new Set();
+  for (const p of Array.isArray(list) ? list : []) {
+    const name = cleanPersonText(p?.name);
+    if (!name || name.length > PERSON_NAME_MAX) continue;
+    const key = name.toLowerCase();
+    const notes = [];
+    const seenNotes = new Set();
+    for (const n of Array.isArray(p?.notes) ? p.notes : []) {
+      const note = cleanPersonText(n);
+      if (!note || note.length > PERSON_NOTE_MAX || seenNotes.has(note.toLowerCase())) continue;
+      seenNotes.add(note.toLowerCase());
+      notes.push(note);
+      if (notes.length >= PERSON_NOTES_MAX) break;
+    }
+    const birthday = formatBirthday(p?.birthday) ? String(p.birthday) : '';
+    const existing = byName.get(key);
+    if (existing) {
+      for (const note of notes) {
+        if (existing.notes.length >= PERSON_NOTES_MAX) break;
+        if (!existing.notes.some((x) => x.toLowerCase() === note.toLowerCase())) existing.notes.push(note);
+      }
+      if (!existing.birthday && birthday) existing.birthday = birthday;
+      existing.updatedAt = Math.max(existing.updatedAt, Number(p?.updatedAt) || 0);
+      continue;
+    }
+    let id = typeof p?.id === 'string' && p.id ? p.id : '';
+    if (id && seenIds.has(id)) id = '';
+    if (!id) {
+      id = `person_${byName.size}`;
+      let n = 2;
+      while (seenIds.has(id)) id = `person_${byName.size}_${n++}`;
+    }
+    seenIds.add(id);
+    byName.set(key, {
+      id, name, notes, birthday,
+      createdAt: Number(p?.createdAt) || 0,
+      updatedAt: Number(p?.updatedAt) || Number(p?.createdAt) || 0
+    });
+    if (byName.size >= PEOPLE_MAX) break;
+  }
+  return [...byName.values()].sort((a, b) => (b.updatedAt - a.updatedAt) || a.name.localeCompare(b.name));
+}
+// "Twinkle | likes making cakes | birthday 2 Jan" → { name, notes, birthday }
+// birthday is undefined when not mentioned, 'MM-DD' when parsed, null when bad.
+export function parsePersonInput(raw = '') {
+  const parts = String(raw || '').split('|').map((x) => x.trim());
+  const name = cleanPersonText(parts[0] || '');
+  const notes = [];
+  let birthday;
+  for (const part of parts.slice(1)) {
+    if (!part) continue;
+    const b = part.match(/^birthday[:\s]+(.+)$/i);
+    if (b) { birthday = parseBirthday(b[1]); continue; }
+    notes.push(cleanPersonText(part));
+  }
+  return { name, notes, birthday };
+}
+export function makePerson(input = {}, existing = [], { id = '', now = Date.now() } = {}) {
+  const parsed = typeof input === 'string' ? parsePersonInput(input) : input;
+  const name = cleanPersonText(parsed?.name);
+  if (!name) return { ok: false, reason: 'Give me a name, like "add person Twinkle | likes making cakes".' };
+  if (name.length > PERSON_NAME_MAX) return { ok: false, reason: `That name is too long (max ${PERSON_NAME_MAX} characters). Nothing was saved.` };
+  const rawNotes = Array.isArray(parsed?.notes) ? parsed.notes : (parsed?.note ? [parsed.note] : []);
+  const notes = rawNotes.map(cleanPersonText).filter(Boolean);
+  if (notes.some((n) => n.length > PERSON_NOTE_MAX)) return { ok: false, reason: `A note is too long (max ${PERSON_NOTE_MAX} characters). Nothing was saved.` };
+  let birthday = parsed?.birthday;
+  if (typeof birthday === 'string' && birthday && !formatBirthday(birthday)) birthday = parseBirthday(birthday);
+  if (birthday === null) return { ok: false, reason: 'I could not understand that birthday. Try "birthday 2 Jan" or "birthday 2/1" (day/month). Nothing was saved.' };
+  const people = normalizePeople(existing);
+  const found = people.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (found) {
+    const mergedNotes = [...found.notes];
+    for (const note of notes) {
+      if (mergedNotes.some((x) => x.toLowerCase() === note.toLowerCase())) continue;
+      if (mergedNotes.length >= PERSON_NOTES_MAX) return { ok: false, reason: `${found.name} already has ${PERSON_NOTES_MAX} notes (the max). Delete the person to start again, or keep notes shorter. Nothing was saved.` };
+      mergedNotes.push(note);
+    }
+    return { ok: true, merged: true, person: { ...found, notes: mergedNotes, birthday: birthday || found.birthday, updatedAt: now } };
+  }
+  if (people.length >= PEOPLE_MAX) return { ok: false, reason: `You already have ${PEOPLE_MAX} people saved (the max). Delete one first.` };
+  return { ok: true, merged: false, person: { id: id || `person_${now}`, name, notes: [...new Set(notes)], birthday: birthday || '', createdAt: now, updatedAt: now } };
+}
+// By list number ("1"), exact name, or a unique first name. Null when no match.
+export function findPerson(existing = [], query = '') {
+  const people = normalizePeople(existing);
+  const q = cleanPersonText(query).replace(/\?+$/, '');
+  if (!q) return null;
+  if (/^\d{1,3}$/.test(q)) return people[Number(q) - 1] || null;
+  const exact = people.find((p) => p.name.toLowerCase() === q.toLowerCase());
+  if (exact) return exact;
+  const firstName = people.filter((p) => p.name.split(/\s+/)[0].toLowerCase() === q.toLowerCase());
+  return firstName.length === 1 ? firstName[0] : null;
+}
+export function upcomingBirthdays(existing = [], now = Date.now(), withinDays = 7) {
+  return normalizePeople(existing)
+    .map((person) => ({ person, days: daysUntilBirthday(person.birthday, now) }))
+    .filter((b) => b.days !== null && b.days <= withinDays)
+    .sort((a, b) => a.days - b.days || a.person.name.localeCompare(b.person.name));
+}
+export function personText(person, now = Date.now()) {
+  if (!person) return '';
+  const days = daysUntilBirthday(person.birthday, now);
+  const lines = [`**${person.name}**${person.birthday ? ` — birthday ${formatBirthday(person.birthday)}${days === 0 ? ' (today 🎂)' : days === 1 ? ' (tomorrow)' : ` (in ${days} days)`}` : ''}`];
+  if (person.notes.length) lines.push(...person.notes.map((n) => `- ${n}`));
+  else lines.push('No notes yet. Say "note about ' + person.name + ': …" to add one.');
+  return lines.join('\n');
+}
+export function peopleText(existing = [], now = Date.now()) {
+  const people = normalizePeople(existing);
+  if (!people.length) return 'No people saved yet. Say "add person Twinkle | likes making cakes | birthday 2 Jan", or add one in Tasks → People. Kept only on this device.';
+  const lines = [`People (${people.length}) — most recently updated first:`];
+  people.slice(0, 20).forEach((p, i) => {
+    const days = daysUntilBirthday(p.birthday, now);
+    lines.push(`${i + 1}. **${p.name}**${p.birthday ? ` · 🎂 ${formatBirthday(p.birthday)}${days === 0 ? ' (today)' : days === 1 ? ' (tomorrow)' : days <= 30 ? ` (in ${days} days)` : ''}` : ''}${p.notes.length ? ` · ${p.notes.length} note${p.notes.length === 1 ? '' : 's'}` : ''}`);
+    for (const n of p.notes.slice(0, 3)) lines.push(`   - ${n}`);
+    if (p.notes.length > 3) lines.push(`   - …and ${p.notes.length - 3} more (ask "who is ${p.name}?")`);
+  });
+  if (people.length > 20) lines.push(`…and ${people.length - 20} more in Tasks → People.`);
+  lines.push('', 'Say "note about <name>: …" to add a note, or "delete person 1" to remove one.');
+  return lines.join('\n');
+}
+// Notes for saved people mentioned in the message, for reply context.
+export function peoplePromptBlock(existing = [], query = '') {
+  const q = ` ${String(query || '').toLowerCase()} `;
+  const matched = normalizePeople(existing).filter((p) => {
+    const name = p.name.toLowerCase();
+    const first = name.split(/\s+/)[0];
+    return q.includes(name) || (first.length >= 3 && new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(q));
+  }).slice(0, 5);
+  if (!matched.length) return '';
+  const lines = matched.map((p) => `- ${p.name}${p.birthday ? ` (birthday ${formatBirthday(p.birthday)})` : ''}${p.notes.length ? `: ${p.notes.slice(0, 6).join('; ')}` : ''}`);
+  return `People the user saved notes about (on their device; use naturally when relevant, never recite unprompted):\n${lines.join('\n')}`;
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
-// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list and expenses.
+// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses and people.
 // Pure/on-device: no AI call, nothing leaves the device. Every word in the
 // query must match somewhere in an item (AND); title hits rank first.
 export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
@@ -1696,13 +1906,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const f of normalizeFocusSessions(data.focusSessions || [])) add('Focus session', f.id, `${f.label} — ${f.minutes} min`, '', f.endedAt);
   for (const r of normalizeReadingList(data.readingList || [])) add('Reading list', r.id, r.title, `${r.url} ${r.read ? 'read' : 'unread'}`, r.createdAt);
   for (const e of normalizeExpenses(data.expenses || [])) add('Expense', e.id, `${formatMoney(e.amountPaise)} — ${e.title}`, e.category, e.createdAt);
+  for (const p of normalizePeople(data.people || [])) add('Person', p.id, p.name, `${p.notes.join(' ')}${p.birthday ? ` birthday ${formatBirthday(p.birthday)}` : ''}`, p.updatedAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list and expenses on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses and people on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];
