@@ -52,7 +52,7 @@ jobs:
           console.log(`Stamped deploy version: ${baseVer} -> ${buildVer}`);
           EOF
       - name: Upload static site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: "_site"
       - name: Deploy to GitHub Pages
