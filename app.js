@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=31';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=32';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=31';
+} from './web-tools.js?v=32';
 import {
   runPython,
   extractPdfText,
@@ -48,10 +48,14 @@ import {
   expandSlashCommand,
   BUILTIN_PROMPTS,
   normalizeSavedPrompts,
-  makeSavedPrompt
-} from './agent-tools.js?v=31';
+  makeSavedPrompt,
+  normalizeGoals,
+  makeGoal,
+  applyGoalUpdate,
+  goalsText
+} from './agent-tools.js?v=32';
 
-const APP_VERSION = 'v31';
+const APP_VERSION = 'v32';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -72,7 +76,8 @@ const STORAGE_KEYS = {
   githubToken: 'memo-ai:v1:githubToken',
   worker: 'memo-ai:v1:worker',
   lastBriefingDate: 'memo-ai:v1:lastBriefingDate',
-  savedPrompts: 'memo-ai:v1:savedPrompts'
+  savedPrompts: 'memo-ai:v1:savedPrompts',
+  goals: 'memo-ai:v1:goals'
 };
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
@@ -217,6 +222,7 @@ let calendarEvents = loadJson(STORAGE_KEYS.calendarEvents, []);
 if (!Array.isArray(calendarEvents)) calendarEvents = [];
 calendarEvents = calendarEvents.filter((e) => e && typeof e.title === 'string' && Number(e.startAt) > 0).slice(0, 1000);
 let savedPrompts = normalizeSavedPrompts(loadJson(STORAGE_KEYS.savedPrompts, []));
+let goals = normalizeGoals(loadJson(STORAGE_KEYS.goals, []));
 let pendingGithubWrite = null;
 // Conversation library (v24)
 let chatSearchQuery = '';
@@ -351,6 +357,10 @@ const dailyBriefingEl = el('dailyBriefing');
 const refreshBriefingBtn = el('refreshBriefingBtn');
 const calendarListEl = el('calendarList');
 const calendarEmptyEl = el('calendarEmpty');
+const goalForm = el('goalForm');
+const goalTitleInput = el('goalTitleInput');
+const goalsListEl = el('goalsList');
+const goalsEmptyEl = el('goalsEmpty');
 const importIcsInput = el('importIcsInput');
 const exportIcsBtn = el('exportIcsBtn');
 const githubTokenInput = el('githubTokenInput');
@@ -633,6 +643,31 @@ function parseReminderTime(text, now = new Date()) {
   }
   return null;
 }
+function persistGoals() { saveJson(STORAGE_KEYS.goals, goals); renderGoals(); renderDailyBriefing(); }
+function addGoal(title) {
+  const made = makeGoal(title, goals, { id: uid('goal') });
+  if (!made.ok) return made;
+  goals = [made.goal, ...goals];
+  persistGoals();
+  return made;
+}
+function renderGoals() {
+  if (!goalsListEl) return;
+  const sorted = [...goals].sort((a, b) => (a.status === 'done') - (b.status === 'done') || b.updatedAt - a.updatedAt);
+  goalsListEl.innerHTML = sorted.map((g) => `
+    <div class="goal-row${g.status === 'done' ? ' done' : ''}">
+      <div class="goal-head"><span class="task-title">${escapeHtml(g.title)}</span><span class="goal-pct">${g.progress}%</span>
+      <button type="button" class="memory-del-btn" data-delete-goal="${escapeHtml(g.id)}" aria-label="Delete goal">×</button></div>
+      <div class="goal-bar" role="progressbar" aria-valuenow="${g.progress}" aria-valuemin="0" aria-valuemax="100" aria-label="${escapeHtml(g.title)} progress"><span style="width:${g.progress}%"></span></div>
+      ${g.log.length ? `<small class="task-due">Latest: ${escapeHtml(g.log[g.log.length - 1].text)}</small>` : ''}
+      <div class="goal-actions">
+        ${g.status === 'active' ? `<button type="button" class="btn-secondary goal-btn" data-goal-plus="${escapeHtml(g.id)}">+10%</button>
+        <button type="button" class="btn-secondary goal-btn" data-goal-done="${escapeHtml(g.id)}">Mark done</button>`
+        : `<button type="button" class="btn-secondary goal-btn" data-goal-reopen="${escapeHtml(g.id)}">Reopen</button>`}
+      </div>
+    </div>`).join('');
+  if (goalsEmptyEl) goalsEmptyEl.hidden = goals.length > 0;
+}
 function parseAgentCommand(raw) {
   const text = String(raw || '').trim();
   const lower = text.toLowerCase();
@@ -674,7 +709,7 @@ function parseAgentCommand(raw) {
     return { reply: `Reminder set: **${item.text}** — ${formatDue(dueAt)}.\n\nNotifications fire while Memo Ai is open or installed and recently used; there is no background server yet, so keep the app installed for best results.`, tool: 'Reminders' };
   }
   if (/^(daily briefing|today'?s briefing|briefing|plan my day)\??$/.test(lower)) {
-    return { reply: buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories }).text, tool: 'Daily briefing' };
+    return { reply: buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals }).text, tool: 'Daily briefing' };
   }
   if (/^(my calendar|show( my)? calendar|calendar today|today'?s calendar)\??$/.test(lower)) {
     const upcoming = [...calendarEvents].filter((e) => Number(e.endAt || e.startAt) >= Date.now()).sort((a, b) => a.startAt - b.startAt).slice(0, 10);
@@ -688,6 +723,35 @@ function parseAgentCommand(raw) {
     const item = { id: uid('cal'), title: title.slice(0, 200), startAt, endAt: startAt + 3600000, allDay: false, location: '', description: '', source: 'chat', createdAt: Date.now(), updatedAt: Date.now() };
     calendarEvents = mergeById([item], calendarEvents, 1000); persistCalendar();
     return { reply: `Event added: **${item.title}** — ${formatDue(startAt)}. Export .ics anytime in Tasks → Calendar.`, tool: 'Calendar' };
+  }
+  m = text.match(/^(?:please\s+)?(?:add goal|new goal|goal)[:\s]+(.+)$/i);
+  if (m && !/^\d/.test(m[1].trim()) && !text.endsWith('?')) {
+    const made = addGoal(m[1]);
+    return { reply: made.ok ? `Goal added: **${made.goal.title}** — 0%\n\nUpdate it with "goal 1 50% …", or say "my goals". See Goals in Tasks.` : made.reason, tool: 'Goals' };
+  }
+  if (/^(my goals|show( my)? goals|list goals|what are my goals)\??$/.test(lower)) {
+    return { reply: goalsText(goals), tool: 'Goals' };
+  }
+  m = lower.match(/^(?:done|complete|finish) goal\s+(\d{1,3})$/);
+  if (m) {
+    const res = applyGoalUpdate(goals, { index: Number(m[1]), done: true });
+    if (!res.ok) return { reply: res.reason, tool: 'Goals' };
+    goals = res.goals; persistGoals();
+    return { reply: `Goal completed: **${res.goal.title}** — 100% 🎉`, tool: 'Goals' };
+  }
+  m = text.match(/^log goal\s+(\d{1,3})[:\s]+(.+)$/i);
+  if (m) {
+    const res = applyGoalUpdate(goals, { index: Number(m[1]), note: m[2] });
+    if (!res.ok) return { reply: res.reason, tool: 'Goals' };
+    goals = res.goals; persistGoals();
+    return { reply: `Logged on **${res.goal.title}** (${res.goal.progress}%): ${m[2].trim()}`, tool: 'Goals' };
+  }
+  m = text.match(/^goal\s+(\d{1,3})\s+(\d{1,3})\s*%\s*(.*)$/i);
+  if (m) {
+    const res = applyGoalUpdate(goals, { index: Number(m[1]), percent: Number(m[2]), note: m[3] });
+    if (!res.ok) return { reply: res.reason, tool: 'Goals' };
+    goals = res.goals; persistGoals();
+    return { reply: res.goal.status === 'done' ? `Goal completed: **${res.goal.title}** — 100% 🎉` : `**${res.goal.title}** is now ${res.goal.progress}%.${m[3].trim() ? ` Logged: ${m[3].trim()}` : ''}`, tool: 'Goals' };
   }
   if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
     const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
@@ -711,7 +775,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=31' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=32' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -723,7 +787,7 @@ function checkDueReminders() {
   reminders.filter((r) => !r.fired && r.dueAt <= now).forEach((r) => { fireReminder(r); });
 }
 function renderTasks() {
-  renderDailyBriefing(); renderCalendar();
+  renderDailyBriefing(); renderCalendar(); renderGoals();
   if (taskCountBadge) taskCountBadge.textContent = String(tasks.filter((t) => !t.done).length);
   if (!tasksListEl) return;
   const sorted = [...tasks].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
@@ -749,7 +813,7 @@ function renderTasks() {
 function persistCalendar() { saveJson(STORAGE_KEYS.calendarEvents, calendarEvents); renderCalendar(); renderDailyBriefing(); }
 function renderDailyBriefing() {
   if (!dailyBriefingEl) return;
-  const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories });
+  const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals });
   dailyBriefingEl.innerHTML = renderMarkdown(b.text).html;
 }
 function renderCalendar() {
@@ -3312,7 +3376,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /help), and a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const fbGuide = feedbackGuidance(chat.messages);
     if (fbGuide) sysParts.push(fbGuide);
@@ -4147,6 +4211,11 @@ function bindEvents() {
     pendingFiles.splice(Number(rm.dataset.removeFile), 1);
     renderAttachmentBar();
   });
+  goalForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const made = addGoal(goalTitleInput.value);
+    if (made.ok) { goalTitleInput.value = ''; showToast('Goal added'); } else showToast(made.reason);
+  });
   taskForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     const item = addTask(taskTitleInput.value);
@@ -4161,6 +4230,14 @@ function bindEvents() {
     }
     const delT = e.target.closest('[data-delete-task]');
     if (delT) { tasks = tasks.filter((x) => x.id !== delT.dataset.deleteTask); persistTasks(); return; }
+    const gPlus = e.target.closest('[data-goal-plus]');
+    if (gPlus) { const g = goals.find((x) => x.id === gPlus.dataset.goalPlus); if (g) { g.progress = Math.min(100, g.progress + 10); if (g.progress >= 100) g.status = 'done'; g.updatedAt = Date.now(); goals = normalizeGoals(goals); persistGoals(); } return; }
+    const gDone = e.target.closest('[data-goal-done]');
+    if (gDone) { const g = goals.find((x) => x.id === gDone.dataset.goalDone); if (g) { g.progress = 100; g.status = 'done'; g.updatedAt = Date.now(); persistGoals(); showToast('Goal completed 🎉'); } return; }
+    const gRe = e.target.closest('[data-goal-reopen]');
+    if (gRe) { const g = goals.find((x) => x.id === gRe.dataset.goalReopen); if (g) { g.status = 'active'; g.progress = Math.min(g.progress, 90); g.updatedAt = Date.now(); persistGoals(); } return; }
+    const delG = e.target.closest('[data-delete-goal]');
+    if (delG) { goals = goals.filter((x) => x.id !== delG.dataset.deleteGoal); persistGoals(); return; }
     const delR = e.target.closest('[data-delete-reminder]');
     if (delR) { reminders = reminders.filter((x) => x.id !== delR.dataset.deleteReminder); persistReminders(); }
   });
@@ -4513,7 +4590,8 @@ function bindEvents() {
       tasks,
       reminders,
       calendarEvents,
-      savedPrompts
+      savedPrompts,
+      goals
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -4578,7 +4656,8 @@ function bindEvents() {
             .slice(0, 1000)
         : null;
       const validPrompts = Array.isArray(data.savedPrompts) ? normalizeSavedPrompts(data.savedPrompts) : null;
-      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts) {
+      const validGoals = Array.isArray(data.goals) ? normalizeGoals(data.goals) : null;
+      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -4596,6 +4675,7 @@ function bindEvents() {
       if (validReminders) { reminders = validReminders; persistReminders(); }
       if (validCalendar) { calendarEvents = validCalendar; persistCalendar(); }
       if (validPrompts) { savedPrompts = validPrompts; persistSavedPrompts(); }
+      if (validGoals) { goals = validGoals; persistGoals(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -4653,7 +4733,7 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts and saved GitHub/Worker tokens on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals and saved GitHub/Worker tokens on this device?')) return;
     chats = [];
     memos = [];
     memories = [];
@@ -4661,7 +4741,9 @@ function bindEvents() {
     reminders = [];
     calendarEvents = [];
     savedPrompts = [];
+    goals = [];
     persistSavedPrompts();
+    persistGoals();
     try { localStorage.removeItem(STORAGE_KEYS.githubToken); localStorage.removeItem(STORAGE_KEYS.worker); localStorage.removeItem(STORAGE_KEYS.lastBriefingDate); } catch {}
     persistCalendar(); renderGithubTokenStatus(); renderWorkerStatus('Forgotten on this device.');
     persistTasks();
@@ -4925,7 +5007,7 @@ function init() {
     const todayKey = new Date().toISOString().slice(0, 10);
     if (new Date().getHours() >= 6 && localStorage.getItem(STORAGE_KEYS.lastBriefingDate) !== todayKey) {
       localStorage.setItem(STORAGE_KEYS.lastBriefingDate, todayKey);
-      const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories });
+      const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals });
       if (b.counts.openTasks || b.counts.todayEvents || b.counts.dueReminders) {
         setTimeout(() => showToast(`Daily briefing ready: ${b.counts.todayEvents} events, ${b.counts.openTasks} tasks, ${b.counts.dueReminders} reminders`), 800);
       }

@@ -2804,3 +2804,15 @@ a:focus-visible {
 .prompt-title{font-weight:650;font-size:.9rem}
 .prompt-text{font-size:.8rem;color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .prompt-delete{width:44px;border:0;border-radius:12px;background:transparent;color:var(--ink-muted);font-size:1.15rem;cursor:pointer}
+
+/* Goals (v32) */
+.goal-row { padding: 10px 0; border-bottom: 1px solid var(--border, rgba(127,127,127,.25)); }
+.goal-row:last-child { border-bottom: none; }
+.goal-row.done .task-title { opacity: .65; text-decoration: line-through; }
+.goal-head { display: flex; align-items: center; gap: 8px; }
+.goal-head .task-title { flex: 1; }
+.goal-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+.goal-bar { height: 8px; border-radius: 999px; background: rgba(127,127,127,.25); overflow: hidden; margin: 8px 0 6px; }
+.goal-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--accent, #6c5ce7); transition: width .3s ease; }
+.goal-actions { display: flex; gap: 8px; margin-top: 8px; }
+.goal-btn { min-height: 40px; padding: 6px 14px; }

@@ -424,7 +424,7 @@ export function buildIcs({ events = [], reminders = [] } = {}) {
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
-export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], now = new Date() } = {}) {
+export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], now = new Date() } = {}) {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const end = start.getTime() + 86400000;
   const fmt = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -439,6 +439,8 @@ export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents 
   lines.push('', due.length ? `**Reminders due (${due.length})**\n${due.slice(0, 5).map((r) => `- ${r.text} — ${Number(r.dueAt) < now.getTime() ? 'overdue' : fmt(r.dueAt)}`).join('\n')}` : '**Reminders:** none due today.');
   const pinned = memos.find((m) => m.pinned) || memos[0];
   if (pinned?.title) lines.push('', `**Memo to revisit:** ${pinned.title}`);
+  const activeGoals = normalizeGoals(goals).filter((g) => g.status === 'active');
+  if (activeGoals.length) lines.push('', `**Goals (${activeGoals.length} active)**\n${activeGoals.slice(0, 3).map((g) => `- ${g.title} — ${g.progress}%`).join('\n')}`);
   if (memories.length) lines.push(`Memory: ${memories.length} saved fact${memories.length === 1 ? '' : 's'}.`);
   lines.push('', 'Built locally from your device — no AI call.');
   return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length } };
@@ -715,7 +717,9 @@ export const SLASH_COMMANDS = [
   { name: 'explain', hint: 'Explain simply, with an example', usage: '/explain how flights are priced', needsArg: true },
   { name: 'summarise', hint: 'Summarise text in short bullets', usage: '/summarise <paste text>', needsArg: true },
   { name: 'code', hint: 'Write code with a Run button', usage: '/code a stopwatch in JavaScript', needsArg: true },
-  { name: 'prompts', hint: 'Your prompt library — built-in + saved', usage: '/prompts', needsArg: false }
+  { name: 'prompts', hint: 'Your prompt library — built-in + saved', usage: '/prompts', needsArg: false },
+  { name: 'goals', hint: 'Show your goals and progress', usage: '/goals', needsArg: false },
+  { name: 'goal', hint: 'Add a goal to track', usage: '/goal Learn Galileo commands', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -728,7 +732,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar and memory run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory and goals run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -755,6 +759,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'event': return { text: `add event ${arg}` };
     case 'remember': return { text: `remember that ${arg.replace(/^that\s+/i, '')}` };
     case 'memory': return { text: 'what do you remember?' };
+    case 'goals': return { text: 'my goals' };
+    case 'goal': return { text: `add goal ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -811,5 +817,81 @@ export function promptLibraryText(savedPrompts = []) {
   for (const p of BUILTIN_PROMPTS) lines.push(`- **${p.title}**`);
   lines.push('', saved.length ? 'Saved by you:' : 'Saved by you: none yet. Type a prompt, open the library, and tap "Save current draft".');
   for (const p of saved) lines.push(`- **${p.title}**`);
+  return lines.join('\n');
+}
+
+// ---------- Goals (v32) ----------
+// Muse-style durable goals, on-device only: title, progress %, a short
+// progress log, active/done. No AI call, no server, rides in backup.
+export function normalizeGoals(list = []) {
+  const seen = new Set();
+  const out = [];
+  for (const g of Array.isArray(list) ? list : []) {
+    const title = String(g?.title || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    if (title.length < 2) continue;
+    const id = typeof g?.id === 'string' && g.id ? g.id : `goal_${out.length}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const progress = Math.max(0, Math.min(100, Math.round(Number(g?.progress) || 0)));
+    const status = g?.status === 'done' || progress >= 100 ? 'done' : 'active';
+    const log = (Array.isArray(g?.log) ? g.log : [])
+      .map((e) => ({ text: String(e?.text || '').trim().slice(0, 240), at: Number(e?.at) || 0 }))
+      .filter((e) => e.text).slice(-20);
+    out.push({ id, title, progress: status === 'done' ? 100 : progress, status, log,
+      createdAt: Number(g?.createdAt) || 0, updatedAt: Number(g?.updatedAt) || 0 });
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+export function makeGoal(title = '', existing = [], { id = '', now = Date.now() } = {}) {
+  const clean = String(title || '').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').slice(0, 160);
+  if (clean.length < 2) return { ok: false, reason: 'Goal title was too short.' };
+  const goals = normalizeGoals(existing);
+  if (goals.some((g) => g.status === 'active' && g.title.toLowerCase() === clean.toLowerCase())) {
+    return { ok: false, reason: 'That goal is already active. Say "my goals" to see it.' };
+  }
+  if (goals.filter((g) => g.status === 'active').length >= 50) return { ok: false, reason: 'Goal list is full (50 active). Finish or delete one first.' };
+  return { ok: true, goal: { id: id || `goal_${now}`, title: clean, progress: 0, status: 'active', log: [], createdAt: now, updatedAt: now } };
+}
+
+// Update the Nth active goal (1-based, as listed by goalsText).
+// percent: 0-100 or null; note: progress log entry; done/reopen flags.
+export function applyGoalUpdate(existing = [], { index = 0, percent = null, note = '', done = false, reopen = false, now = Date.now() } = {}) {
+  const goals = normalizeGoals(existing);
+  const active = goals.filter((g) => g.status === 'active');
+  const target = reopen ? goals.filter((g) => g.status === 'done')[index - 1] : active[index - 1];
+  if (!target) return { ok: false, reason: reopen ? 'No completed goal with that number.' : 'No active goal with that number. Say "my goals" to see the list.', goals };
+  const cleanNote = String(note || '').trim().slice(0, 240);
+  const updated = goals.map((g) => {
+    if (g.id !== target.id) return g;
+    let progress = g.progress;
+    let status = g.status;
+    if (reopen) { status = 'active'; progress = Math.min(progress, 90); }
+    if (percent !== null && Number.isFinite(Number(percent))) progress = Math.max(0, Math.min(100, Math.round(Number(percent))));
+    if (done) progress = 100;
+    if (progress >= 100) status = 'done';
+    const log = cleanNote ? [...g.log, { text: cleanNote, at: now }].slice(-20) : g.log;
+    return { ...g, progress, status, log, updatedAt: now };
+  });
+  return { ok: true, goals: updated, goal: updated.find((g) => g.id === target.id) };
+}
+
+export function goalsText(existing = []) {
+  const goals = normalizeGoals(existing);
+  const active = goals.filter((g) => g.status === 'active');
+  const done = goals.filter((g) => g.status === 'done');
+  if (!goals.length) return 'No goals yet. Say "add goal …" (for example "add goal Learn Galileo commands") and I will track progress on this device.';
+  const lines = [];
+  if (active.length) {
+    lines.push('Your goals:');
+    active.forEach((g, i) => {
+      lines.push(`${i + 1}. **${g.title}** — ${g.progress}%`);
+      const last = g.log[g.log.length - 1];
+      if (last) lines.push(`   Latest: ${last.text}`);
+    });
+    lines.push('', 'Update one: "goal 1 50% finished chapter 2", "log goal 1 practised today", or "done goal 1".');
+  } else lines.push('No active goals.');
+  if (done.length) lines.push('', `Completed (${done.length}): ${done.map((g) => g.title).join(', ')}`);
   return lines.join('\n');
 }

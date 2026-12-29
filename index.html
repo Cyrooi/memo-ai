@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=31">
+  <link rel="manifest" href="./manifest.webmanifest?v=32">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=31">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=31">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=31">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=32">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=32">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=32">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=31">
+  <link rel="stylesheet" href="./styles.css?v=32">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -293,6 +293,16 @@
                 <p class="field-hint" id="tasksEmpty">No tasks yet.</p>
               </section>
               <section class="settings-group">
+                <h2 class="settings-heading">Goals</h2>
+                <p class="settings-desc">Durable goals tracked only on this device, with progress and a log. In chat say "add goal …", "my goals", "goal 1 50% note", or "done goal 1". Active goals appear in your daily briefing.</p>
+                <form class="task-form" id="goalForm">
+                  <input id="goalTitleInput" type="text" placeholder="Add a goal…" maxlength="160" aria-label="New goal title">
+                  <button class="btn-primary" type="submit">Add</button>
+                </form>
+                <div id="goalsList" class="memory-list"></div>
+                <p class="field-hint" id="goalsEmpty">No goals yet.</p>
+              </section>
+              <section class="settings-group">
                 <h2 class="settings-heading">Daily briefing</h2>
                 <p class="settings-desc">Built locally from today's calendar, open tasks and due reminders. No AI call.</p>
                 <div id="dailyBriefing" class="briefing-card" aria-live="polite"></div>
@@ -430,7 +440,7 @@
               </section>
 
               <section class="settings-group">
-                <h2 class="settings-heading">Agent mode (v31)</h2>
+                <h2 class="settings-heading">Agent mode (v32)</h2>
                 <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. GitHub write, calendar .ics, daily briefing and optional Worker sync are below. History (left) searches inside chats, with Pin / Rename / Archive / Export .md under each chat's ··· menu. Your messages have Edit and replies have Regenerate — both ask first if later messages would be removed. HTML replies get a sandboxed Preview (scripts run, but cannot read your chats or keys) plus Download .html — ask for a website or game and tap Preview. Branch on any message forks a new chat from that point (original kept); Duplicate in History copies a whole chat. Type / in the message box for slash commands (/briefing, /task, /remind, /image, /search, /explain, /code, /prompts, /help). The bookmark button opens your prompt library — built-in templates plus prompts you save on this device; tapping one only fills the message box. It still cannot use Gmail, see image details beyond OCR, or push to iPhone in the background without your deployed backend/webhook.</p>
                 <div class="settings-actions">
                   <button class="btn-secondary" id="agentModeSettingBtn" type="button">Agent mode: OFF</button>
@@ -487,7 +497,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v31</span>
+                  <span class="version-pill" id="appVersionBadge">v32</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened.</p>
                 <div class="data-actions">
@@ -578,6 +588,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=31"></script>
+  <script type="module" src="./app.js?v=32"></script>
 </body>
 </html>
