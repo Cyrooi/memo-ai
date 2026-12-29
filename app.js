@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=44';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=45';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=44';
+} from './web-tools.js?v=45';
 import {
   runPython,
   extractPdfText,
@@ -116,10 +116,24 @@ import {
   payBill,
   billsText,
   billCycleText,
-  billWhenText
-} from './agent-tools.js?v=44';
+  billWhenText,
+  LIFE_TYPES,
+  normalizeLifeItems,
+  parseLifeInput,
+  makeLifeItem,
+  findLifeItem,
+  lifeItemsText,
+  toggleLifeItem,
+  calculateExpression,
+  convertUnits,
+  splitBillText,
+  emiText,
+  generatePassword,
+  pickRandomText,
+  wordCountText
+} from './agent-tools.js?v=45';
 
-const APP_VERSION = 'v44';
+const APP_VERSION = 'v45';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -154,6 +168,7 @@ const STORAGE_KEYS = {
   people: 'memo-ai:v1:people',
   countdowns: 'memo-ai:v1:countdowns',
   bills: 'memo-ai:v1:bills',
+  lifeItems: 'memo-ai:v1:lifeItems',
   focusTimer: 'memo-ai:v1:focusTimer'
 };
 
@@ -313,6 +328,8 @@ let expenses = normalizeExpenses(loadJson(STORAGE_KEYS.expenses, []));
 let people = normalizePeople(loadJson(STORAGE_KEYS.people, []));
 let countdowns = normalizeCountdowns(loadJson(STORAGE_KEYS.countdowns, []));
 let bills = normalizeBills(loadJson(STORAGE_KEYS.bills, []));
+let lifeItems = normalizeLifeItems(loadJson(STORAGE_KEYS.lifeItems, []));
+let lifeFilter = 'all';
 let focusTimer = (() => {
   const t = loadJson(STORAGE_KEYS.focusTimer, null);
   if (!t || typeof t !== 'object') return null;
@@ -530,6 +547,15 @@ const billDateInput = el('billDateInput');
 const billsListEl = el('billsList');
 const billsEmptyEl = el('billsEmpty');
 const billsCountEl = el('billsCount');
+const lifeForm = el('lifeForm');
+const lifeTypeInput = el('lifeTypeInput');
+const lifeTitleInput = el('lifeTitleInput');
+const lifeDetailInput = el('lifeDetailInput');
+const lifeExtraInput = el('lifeExtraInput');
+const lifeFilterInput = el('lifeFilterInput');
+const lifeListEl = el('lifeList');
+const lifeEmptyEl = el('lifeEmpty');
+const lifeCountEl = el('lifeCount');
 const importIcsInput = el('importIcsInput');
 const exportIcsBtn = el('exportIcsBtn');
 const githubTokenInput = el('githubTokenInput');
@@ -1065,7 +1091,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=44' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=45' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1247,11 +1273,36 @@ function renderBills() {
   }).join('');
   if (billsEmptyEl) billsEmptyEl.hidden = bills.length > 0;
 }
+function persistLifeItems() { saveJson(STORAGE_KEYS.lifeItems, lifeItems); renderLifeItems(); renderDailyBriefing(); }
+function addLifeItem(input) {
+  const made = makeLifeItem(input, lifeItems, { id: uid('life') });
+  if (!made.ok) return made;
+  lifeItems = normalizeLifeItems([made.item, ...lifeItems.filter((x) => x.id !== made.item.id)]);
+  persistLifeItems();
+  return made;
+}
+function renderLifeItems() {
+  if (!lifeListEl) return;
+  const rows = lifeFilter === 'all' ? lifeItems : lifeItems.filter((x) => x.type === lifeFilter);
+  const shopOpen = lifeItems.filter((x) => x.type === 'shopping' && !x.done).length;
+  if (lifeCountEl) lifeCountEl.textContent = lifeItems.length ? `${lifeItems.length} saved${shopOpen ? ` · ${shopOpen} shopping to buy` : ''}` : '';
+  lifeListEl.innerHTML = rows.map((x) => {
+    const meta = [x.qty !== null && x.qty !== undefined ? `× ${x.qty}` : '', x.amountPaise ? formatMoney(x.amountPaise) : '', x.date ? formatCountdownDate(x.date) : '', x.detail].filter(Boolean).join(' · ');
+    return `
+    <div class="task-row life-row${x.done ? ' done' : ''}">
+      <span class="task-bell" aria-hidden="true">${LIFE_TYPES[x.type].icon}</span>
+      <span class="task-title">${escapeHtml(x.title)}<small class="task-due">${escapeHtml(LIFE_TYPES[x.type].label)}${meta ? ` · ${escapeHtml(meta)}` : ''}</small></span>
+      <button type="button" class="btn-ghost" data-toggle-life="${escapeHtml(x.id)}" aria-label="${x.done ? 'Reopen' : 'Mark done'} ${escapeHtml(x.title)}">${x.done ? 'Undo' : 'Done'}</button>
+      <button type="button" class="memory-del-btn" data-delete-life="${escapeHtml(x.id)}" aria-label="Delete ${escapeHtml(x.title)}">×</button>
+    </div>`;
+  }).join('');
+  if (lifeEmptyEl) lifeEmptyEl.hidden = rows.length > 0;
+}
 function renderFindResults(query) {
   if (!findResultsEl) return;
   const q = String(query || '').trim();
   if (!q) { findResultsEl.innerHTML = ''; return; }
-  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions, readingList, expenses, people, countdowns, bills }, q);
+  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions, readingList, expenses, people, countdowns, bills, lifeItems }, q);
   if (!rows.length) { findResultsEl.innerHTML = `<p class="field-hint">Nothing on this device matches “${escapeHtml(q)}”. Try fewer words.</p>`; return; }
   findResultsEl.innerHTML = rows.map((r) => {
     const action = (r.kind === 'Chat' || r.kind === 'Archived chat') && r.id ? ` data-find-chat="${escapeHtml(r.id)}"`
@@ -1303,7 +1354,7 @@ function parseAgentCommand(raw) {
     return { reply: `Reminder set: **${item.text}** — ${formatDue(dueAt)}.\n\nNotifications fire while Memo Ai is open or installed and recently used; there is no background server yet, so keep the app installed for best results.`, tool: 'Reminders' };
   }
   if (/^(daily briefing|today'?s briefing|briefing|plan my day)\??$/.test(lower)) {
-    return { reply: buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses, people, countdowns, bills }).text, tool: 'Daily briefing' };
+    return { reply: buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses, people, countdowns, bills, lifeItems }).text, tool: 'Daily briefing' };
   }
   if (/^(my calendar|show( my)? calendar|calendar today|today'?s calendar)\??$/.test(lower)) {
     const upcoming = [...calendarEvents].filter((e) => Number(e.endAt || e.startAt) >= Date.now()).sort((a, b) => a.startAt - b.startAt).slice(0, 10);
@@ -1602,9 +1653,78 @@ function parseAgentCommand(raw) {
     persistBills();
     return { reply: `Deleted bill: **${gone.title}** (${formatMoney(gone.amountPaise)} ${billCycleText(gone.cycle)})`, tool: 'Bills' };
   }
+
+  // Life Hub (v45) + everyday tools
+  const lifeAddMap = [
+    [/^(?:please\s+)?(?:add journal|journal|diary)[:\s]+(.+)$/i, 'journal'],
+    [/^(?:please\s+)?(?:add shopping|add to shopping(?: list)?|buy)[:\s]+(.+)$/i, 'shopping'],
+    [/^(?:please\s+)?(?:add wish|add wishlist|add to wishlist)[:\s]+(.+)$/i, 'wishlist'],
+    [/^(?:please\s+)?(?:add idea|idea)[:\s]+(.+)$/i, 'ideas'],
+    [/^(?:please\s+)?(?:add decision|decision)[:\s]+(.+)$/i, 'decisions'],
+    [/^(?:please\s+)?(?:add stock|add inventory|stock)[:\s]+(.+)$/i, 'inventory'],
+    [/^(?:please\s+)?(?:add trip|add travel|trip)[:\s]+(.+)$/i, 'travel'],
+    [/^(?:please\s+)?(?:add group|group)[:\s]+(.+)$/i, 'groups']
+  ];
+  for (const [re, type] of lifeAddMap) {
+    const lm = text.match(re);
+    if (lm && !text.endsWith('?')) {
+      const made = addLifeItem(parseLifeInput(type, lm[1]));
+      return { reply: made.ok ? `${made.duplicate ? 'Already saved' : `${LIFE_TYPES[type].label} added`}: **${made.item.title}**${made.item.detail ? ` — ${made.item.detail}` : ''}${made.item.amountPaise ? ` · ${formatMoney(made.item.amountPaise)}` : ''}${made.item.qty !== null && made.item.qty !== undefined ? ` × ${made.item.qty}` : ''}${made.item.date ? ` · ${formatCountdownDate(made.item.date)}` : ''}\n\nSee Tasks → Life Hub, or say "my ${LIFE_TYPES[type].plural}".` : made.reason, tool: LIFE_TYPES[type].label };
+    }
+  }
+  const lifeListMap = [
+    [/^(my journal|show( my)? journal|journal entries)\??$/, 'journal'],
+    [/^(my shopping( list)?|shopping list|show( my)? shopping)\??$/, 'shopping'],
+    [/^(my wishlist|show( my)? wishlist)\??$/, 'wishlist'],
+    [/^(my ideas|show( my)? ideas)\??$/, 'ideas'],
+    [/^(my decisions|show( my)? decisions|decision log)\??$/, 'decisions'],
+    [/^(my inventory|show( my)? inventory|my stock)\??$/, 'inventory'],
+    [/^(my travel( plans)?|my trips|show( my)? travel)\??$/, 'travel'],
+    [/^(my groups|show( my)? groups)\??$/, 'groups'],
+    [/^(life hub|my life hub)\??$/, '']
+  ];
+  for (const [re, type] of lifeListMap) {
+    if (re.test(lower)) return { reply: lifeItemsText(lifeItems, type), tool: type ? LIFE_TYPES[type].label : 'Life Hub' };
+  }
+  m = text.match(/^(?:bought|done|tick) (shopping|wish|wishlist|travel|trip|idea|journal|decision|stock|inventory|group)\s+(.+)$/i);
+  if (m) {
+    const typeMap = { shopping: 'shopping', wish: 'wishlist', wishlist: 'wishlist', travel: 'travel', trip: 'travel', idea: 'ideas', journal: 'journal', decision: 'decisions', stock: 'inventory', inventory: 'inventory', group: 'groups' };
+    const type = typeMap[m[1].toLowerCase()];
+    const found = findLifeItem(lifeItems, type, m[2].trim());
+    if (!found) return { reply: `No saved ${LIFE_TYPES[type].label.toLowerCase()} item matches that.`, tool: LIFE_TYPES[type].label };
+    const res = toggleLifeItem(lifeItems, found.id);
+    if (res.ok) { lifeItems = res.items; persistLifeItems(); }
+    return { reply: `${res.item.done ? 'Done' : 'Reopened'}: **${res.item.title}**`, tool: LIFE_TYPES[type].label };
+  }
+  m = text.match(/^(?:delete|remove) (shopping|wish|wishlist|travel|trip|idea|journal|decision|stock|inventory|group)\s+(.+)$/i);
+  if (m) {
+    const typeMap = { shopping: 'shopping', wish: 'wishlist', wishlist: 'wishlist', travel: 'travel', trip: 'travel', idea: 'ideas', journal: 'journal', decision: 'decisions', stock: 'inventory', inventory: 'inventory', group: 'groups' };
+    const type = typeMap[m[1].toLowerCase()];
+    const gone = findLifeItem(lifeItems, type, m[2].trim());
+    if (!gone) return { reply: `No saved ${LIFE_TYPES[type].label.toLowerCase()} item matches that.`, tool: LIFE_TYPES[type].label };
+    lifeItems = lifeItems.filter((x) => x.id !== gone.id); persistLifeItems();
+    return { reply: `Deleted ${LIFE_TYPES[type].label.toLowerCase()}: **${gone.title}**`, tool: LIFE_TYPES[type].label };
+  }
+  m = text.match(/^(?:calc|calculate)[:\s]+(.+)$/i);
+  if (m) { const r = calculateExpression(m[1]); return { reply: r.ok ? r.text : r.reason, tool: 'Calculator' }; }
+  m = text.match(/^convert[:\s]+(.+)$/i);
+  if (m) { const r = convertUnits(m[1]); return { reply: r.ok ? r.text : r.reason, tool: 'Converter' }; }
+  m = text.match(/^split[:\s]+(.+)$/i);
+  if (m) { const r = splitBillText(m[1]); return { reply: r.ok ? r.text : r.reason, tool: 'Split bill' }; }
+  m = text.match(/^emi[:\s]+(.+)$/i);
+  if (m) { const r = emiText(m[1]); return { reply: r.ok ? r.text : r.reason, tool: 'EMI' }; }
+  m = text.match(/^(?:generate )?password(?:\s+(\d{1,2}))?\??$/i);
+  if (m) return { reply: `🔐 \`${generatePassword(m[1] ? Number(m[1]) : 16)}\`\n\nGenerated on this device. Save it in your password manager — Memo Ai does not store it.`, tool: 'Password' };
+  m = text.match(/^pick one[:\s]+(.+)$/i);
+  if (m) { const r = pickRandomText(m[1]); return { reply: r.ok ? r.text : r.reason, tool: 'Pick one' }; }
+  if (/^(flip a coin|coin flip|toss a coin)\??$/.test(lower)) { const b = new Uint32Array(1); crypto.getRandomValues(b); return { reply: b[0] % 2 ? '🪙 **Heads**' : '🪙 **Tails**', tool: 'Coin' }; }
+  m = text.match(/^roll (?:a )?dice(?:\s+(\d))?\??$/i);
+  if (m) { const n = Math.min(6, Math.max(1, Number(m[1] || 1))); const rolls = Array.from({ length: n }, () => { const b = new Uint32Array(1); crypto.getRandomValues(b); return (b[0] % 6) + 1; }); return { reply: `🎲 **${rolls.join(', ')}**${n > 1 ? ` (total ${rolls.reduce((a, b) => a + b, 0)})` : ''}`, tool: 'Dice' }; }
+  m = text.match(/^word count[:\s]+([\s\S]+)$/i);
+  if (m) { const r = wordCountText(m[1]); return { reply: r.ok ? r.text : r.reason, tool: 'Word count' }; }
   m = text.match(/^(?:please\s+)?(?:find|search my (?:stuff|device|notes|chats|memos)|look up in my (?:stuff|notes))[:\s]+(.+)$/i);
   if (m && !text.endsWith('?')) {
-    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions, readingList, expenses, people, countdowns, bills }, m[1].trim()), tool: 'Find everything' };
+    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions, readingList, expenses, people, countdowns, bills, lifeItems }, m[1].trim()), tool: 'Find everything' };
   }
   if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
     const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
@@ -1628,7 +1748,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=44' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=45' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1640,7 +1760,7 @@ function checkDueReminders() {
   reminders.filter((r) => !r.fired && r.dueAt <= now).forEach((r) => { fireReminder(r); });
 }
 function renderTasks() {
-  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects(); renderSavedMessages(); renderChecklists(); renderFocus(); renderReadingList(); renderExpenses(); renderPeople(); renderCountdowns(); renderBills();
+  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects(); renderSavedMessages(); renderChecklists(); renderFocus(); renderReadingList(); renderExpenses(); renderPeople(); renderCountdowns(); renderBills(); renderLifeItems();
   if (taskCountBadge) taskCountBadge.textContent = String(tasks.filter((t) => !t.done).length);
   if (!tasksListEl) return;
   const sorted = [...tasks].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
@@ -1666,7 +1786,7 @@ function renderTasks() {
 function persistCalendar() { saveJson(STORAGE_KEYS.calendarEvents, calendarEvents); renderCalendar(); renderDailyBriefing(); }
 function renderDailyBriefing() {
   if (!dailyBriefingEl) return;
-  const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses, people, countdowns, bills });
+  const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses, people, countdowns, bills, lifeItems });
   dailyBriefingEl.innerHTML = renderMarkdown(b.text).html;
 }
 function renderCalendar() {
@@ -5257,6 +5377,20 @@ function bindEvents() {
       }
       return;
     }
+    const togLife = e.target.closest('[data-toggle-life]');
+    if (togLife) {
+      const res = toggleLifeItem(lifeItems, togLife.dataset.toggleLife);
+      if (res.ok) { lifeItems = res.items; persistLifeItems(); showToast(res.item.done ? `Done: ${res.item.title}` : `Reopened: ${res.item.title}`); }
+      return;
+    }
+    const delLife = e.target.closest('[data-delete-life]');
+    if (delLife) {
+      const gone = lifeItems.find((x) => x.id === delLife.dataset.deleteLife);
+      lifeItems = lifeItems.filter((x) => x.id !== delLife.dataset.deleteLife);
+      persistLifeItems();
+      showToast(gone ? `Deleted: ${gone.title}` : 'Deleted');
+      return;
+    }
     const delBill = e.target.closest('[data-delete-bill]');
     if (delBill) {
       const gone = bills.find((x) => x.id === delBill.dataset.deleteBill);
@@ -5364,6 +5498,21 @@ function bindEvents() {
     billAmountInput.value = '';
     billDateInput.value = '';
     showToast(made.duplicate ? `Already saved: ${made.item.title}` : `Bill added: ${made.item.title} — ${billWhenText(daysUntilCountdown(made.item.nextDue))}`);
+  });
+  lifeFilterInput?.addEventListener('change', () => { lifeFilter = lifeFilterInput.value || 'all'; renderLifeItems(); });
+  lifeForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const type = lifeTypeInput.value;
+    const extra = lifeExtraInput.value.trim();
+    const input = { type, title: lifeTitleInput.value, detail: lifeDetailInput.value };
+    if (type === 'wishlist' && extra) input.amount = extra;
+    else if ((type === 'shopping' || type === 'inventory') && extra) input.qty = extra;
+    else if (type === 'travel' && extra) input.date = extra;
+    else if (extra) input.detail = [input.detail, extra].filter(Boolean).join(' · ');
+    const made = addLifeItem(input);
+    if (!made.ok) { showToast(made.reason.replace(/\*\*/g, '')); return; }
+    lifeTitleInput.value = ''; lifeDetailInput.value = ''; lifeExtraInput.value = '';
+    showToast(made.duplicate ? `Already saved: ${made.item.title}` : `${LIFE_TYPES[type].label} added: ${made.item.title}`);
   });
   refreshBriefingBtn?.addEventListener('click', () => { renderDailyBriefing(); showToast('Briefing refreshed locally'); });
   importIcsInput?.addEventListener('change', async () => {
@@ -5727,7 +5876,8 @@ function bindEvents() {
       expenses,
       people,
       countdowns,
-      bills
+      bills,
+      lifeItems
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -5804,7 +5954,8 @@ function bindEvents() {
       const validPeople = Array.isArray(data.people) ? normalizePeople(data.people) : null;
       const validCountdowns = Array.isArray(data.countdowns) ? normalizeCountdowns(data.countdowns) : null;
       const validBills = Array.isArray(data.bills) ? normalizeBills(data.bills) : null;
-      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects && !validSavedMessages && !validChecklists && !validFocusSessions && !validReadingList && !validExpenses && !validPeople && !validCountdowns && !validBills) {
+      const validLifeItems = Array.isArray(data.lifeItems) ? normalizeLifeItems(data.lifeItems) : null;
+      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects && !validSavedMessages && !validChecklists && !validFocusSessions && !validReadingList && !validExpenses && !validPeople && !validCountdowns && !validBills && !validLifeItems) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -5838,6 +5989,7 @@ function bindEvents() {
       if (validPeople) { people = validPeople; persistPeople(); }
       if (validCountdowns) { countdowns = validCountdowns; persistCountdowns(); }
       if (validBills) { bills = validBills; persistBills(); }
+      if (validLifeItems) { lifeItems = validLifeItems; persistLifeItems(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -5895,7 +6047,7 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns, bills and saved GitHub/Worker tokens on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns, bills, Life Hub (journal/shopping/wishlist/ideas/decisions/inventory/travel/groups) and saved GitHub/Worker tokens on this device?')) return;
     chats = [];
     memos = [];
     memories = [];
@@ -5916,6 +6068,7 @@ function bindEvents() {
     people = [];
     countdowns = [];
     bills = [];
+    lifeItems = [];
     focusTimer = null;
     persistFocusTimer();
     persistFocusSessions();
@@ -5924,6 +6077,7 @@ function bindEvents() {
     persistPeople();
     persistCountdowns();
     persistBills();
+    persistLifeItems();
     persistChecklists();
     persistSavedMessages();
     persistProjects();
@@ -6194,7 +6348,7 @@ function init() {
     const todayKey = new Date().toISOString().slice(0, 10);
     if (new Date().getHours() >= 6 && localStorage.getItem(STORAGE_KEYS.lastBriefingDate) !== todayKey) {
       localStorage.setItem(STORAGE_KEYS.lastBriefingDate, todayKey);
-      const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses, people, countdowns, bills });
+      const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses, people, countdowns, bills, lifeItems });
       if (b.counts.openTasks || b.counts.todayEvents || b.counts.dueReminders) {
         setTimeout(() => showToast(`Daily briefing ready: ${b.counts.todayEvents} events, ${b.counts.openTasks} tasks, ${b.counts.dueReminders} reminders`), 800);
       }

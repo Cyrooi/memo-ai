@@ -424,7 +424,7 @@ export function buildIcs({ events = [], reminders = [] } = {}) {
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
-export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], expenses = [], people = [], countdowns = [], bills = [], now = new Date() } = {}) {
+export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], expenses = [], people = [], countdowns = [], bills = [], lifeItems = [], now = new Date() } = {}) {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const end = start.getTime() + 86400000;
   const fmt = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -453,9 +453,18 @@ export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents 
   if (cds.length) lines.push('', `**Countdowns**\n${cds.slice(0, 3).map((c) => `- ${c.item.title} — ${countdownWhenText(c.days)} (${formatCountdownDate(c.item.date)})`).join('\n')}`);
   const dueBills = upcomingBills(bills, now.getTime(), 7);
   if (dueBills.length) lines.push('', `**Bills due**\n${dueBills.slice(0, 3).map((b) => `- ${b.item.title} — ${formatMoney(b.item.amountPaise)} ${billWhenText(b.days)} (${formatCountdownDate(b.item.nextDue)})`).join('\n')}`);
+  const life = normalizeLifeItems(lifeItems);
+  const shopOpen = life.filter((x) => x.type === 'shopping' && !x.done);
+  if (shopOpen.length) lines.push('', `**Shopping (${shopOpen.length} to buy)**\n${shopOpen.slice(0, 5).map((x) => `- ${x.title}${x.qty ? ` × ${x.qty}` : ''}`).join('\n')}`);
+  const lowStock = life.filter((x) => x.type === 'inventory' && x.qty !== null && x.qty <= 1);
+  if (lowStock.length) lines.push('', `**Low stock**\n${lowStock.slice(0, 5).map((x) => `- ${x.title} — ${x.qty} left${x.detail ? ` (${x.detail})` : ''}`).join('\n')}`);
+  const trips = life.filter((x) => x.type === 'travel' && x.date).map((x) => ({ x, days: daysUntilCountdown(x.date, now.getTime()) })).filter((t) => t.days !== null && t.days >= 0 && t.days <= 30).sort((a,b)=>a.days-b.days);
+  if (trips.length) lines.push('', `**Travel coming up**\n${trips.slice(0,3).map((t) => `- ${t.x.title} — ${countdownWhenText(t.days)} (${formatCountdownDate(t.x.date)})`).join('\n')}`);
+  const wishOpen = life.filter((x) => x.type === 'wishlist' && !x.done);
+  if (wishOpen.length) lines.push('', `**Wishlist (${wishOpen.length})** — ${formatMoney(wishOpen.reduce((sum,x)=>sum+(x.amountPaise||0),0))} total`);
   if (memories.length) lines.push(`Memory: ${memories.length} saved fact${memories.length === 1 ? '' : 's'}.`);
   lines.push('', 'Built locally from your device — no AI call.');
-  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length, todayExpensesPaise: expStats.todayPaise, upcomingBirthdays: bdays.length, upcomingCountdowns: cds.length, dueBills: dueBills.length } };
+  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length, todayExpensesPaise: expStats.todayPaise, upcomingBirthdays: bdays.length, upcomingCountdowns: cds.length, dueBills: dueBills.length, shoppingOpen: shopOpen.length, lowStock: lowStock.length, upcomingTravel: trips.length, wishlistOpen: wishOpen.length } };
 }
 
 // ---------- Conversation library (v24): search, pin/archive sort, Markdown export ----------
@@ -752,7 +761,28 @@ export const SLASH_COMMANDS = [
   { name: 'countdowns', hint: 'Your countdowns — days until each date', usage: '/countdowns', needsArg: false },
   { name: 'countdown', hint: 'Add a countdown to a date', usage: '/countdown Japan trip | 2027-04-03', needsArg: true },
   { name: 'bills', hint: 'Your bills and subscriptions — next due dates', usage: '/bills', needsArg: false },
-  { name: 'bill', hint: 'Add a bill or subscription', usage: '/bill Netflix | 649 | monthly | 2027-01-05', needsArg: true }
+  { name: 'bill', hint: 'Add a bill or subscription', usage: '/bill Netflix | 649 | monthly | 2027-01-05', needsArg: true },
+  { name: 'journal', hint: 'Write a journal entry', usage: '/journal Good day, finished work early', needsArg: true },
+  { name: 'shopping', hint: 'Your shopping list', usage: '/shopping', needsArg: false },
+  { name: 'shop', hint: 'Add to shopping list', usage: '/shop milk x2', needsArg: true },
+  { name: 'wishlist', hint: 'Your wishlist', usage: '/wishlist', needsArg: false },
+  { name: 'wish', hint: 'Add to wishlist', usage: '/wish headphones | 4999', needsArg: true },
+  { name: 'ideas', hint: 'Your saved ideas', usage: '/ideas', needsArg: false },
+  { name: 'idea', hint: 'Save an idea', usage: '/idea Travel reel series', needsArg: true },
+  { name: 'decisions', hint: 'Your decision log', usage: '/decisions', needsArg: false },
+  { name: 'decision', hint: 'Log a decision', usage: '/decision Use Cloudflare | free', needsArg: true },
+  { name: 'inventory', hint: 'Your home inventory', usage: '/inventory', needsArg: false },
+  { name: 'stock', hint: 'Add inventory item', usage: '/stock rice | 2 | kitchen', needsArg: true },
+  { name: 'travel', hint: 'Your travel plans', usage: '/travel', needsArg: false },
+  { name: 'trip', hint: 'Add a travel plan', usage: '/trip Japan | 2027-04-03', needsArg: true },
+  { name: 'groups', hint: 'Your saved groups', usage: '/groups', needsArg: false },
+  { name: 'group', hint: 'Save a group', usage: '/group Family | Twinkle, Aakhil', needsArg: true },
+  { name: 'calc', hint: 'Calculator (on-device)', usage: '/calc 1250*18/100', needsArg: true },
+  { name: 'convert', hint: 'Unit converter', usage: '/convert 5 km to miles', needsArg: true },
+  { name: 'split', hint: 'Split a bill', usage: '/split 1200 among 4', needsArg: true },
+  { name: 'emi', hint: 'EMI calculator', usage: '/emi 500000 9 60', needsArg: true },
+  { name: 'password', hint: 'Generate a strong password', usage: '/password 16', needsArg: false },
+  { name: 'pick', hint: 'Pick one at random', usage: '/pick tea, coffee, juice', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -765,7 +795,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses, people, countdowns, bills and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses, people, countdowns, bills, journal, shopping, wishlist, ideas, decisions, inventory, travel, groups, calc, convert, split, emi, password, pick and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -815,6 +845,27 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'countdown': return { text: `add countdown ${arg}` };
     case 'bills': return { text: 'my bills' };
     case 'bill': return { text: `add bill ${arg}` };
+    case 'journal': return { text: `add journal ${arg}` };
+    case 'shopping': return { text: `my shopping list` };
+    case 'shop': return { text: `add shopping ${arg}` };
+    case 'wishlist': return { text: `my wishlist` };
+    case 'wish': return { text: `add wish ${arg}` };
+    case 'ideas': return { text: `my ideas` };
+    case 'idea': return { text: `add idea ${arg}` };
+    case 'decisions': return { text: `my decisions` };
+    case 'decision': return { text: `add decision ${arg}` };
+    case 'inventory': return { text: `my inventory` };
+    case 'stock': return { text: `add stock ${arg}` };
+    case 'travel': return { text: `my travel plans` };
+    case 'trip': return { text: `add trip ${arg}` };
+    case 'groups': return { text: `my groups` };
+    case 'group': return { text: `add group ${arg}` };
+    case 'calc': return { text: `calc ${arg}` };
+    case 'convert': return { text: `convert ${arg}` };
+    case 'split': return { text: `split ${arg}` };
+    case 'emi': return { text: `emi ${arg}` };
+    case 'password': return { text: `generate password ${arg}` };
+    case 'pick': return { text: `pick one: ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -2203,7 +2254,7 @@ export function billsText(existing = [], now = Date.now()) {
 
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
-// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns and bills.
+// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns, bills and Life Hub.
 // Pure/on-device: no AI call, nothing leaves the device. Every word in the
 // query must match somewhere in an item (AND); title hits rank first.
 export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
@@ -2244,6 +2295,7 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const e of normalizeExpenses(data.expenses || [])) add('Expense', e.id, `${formatMoney(e.amountPaise)} — ${e.title}`, e.category, e.createdAt);
   for (const p of normalizePeople(data.people || [])) add('Person', p.id, p.name, `${p.notes.join(' ')}${p.birthday ? ` birthday ${formatBirthday(p.birthday)}` : ''}`, p.updatedAt);
   for (const c of normalizeCountdowns(data.countdowns || [])) add('Countdown', c.id, c.title, `${formatCountdownDate(c.date)} ${c.date}`, c.updatedAt);
+  for (const x of normalizeLifeItems(data.lifeItems || [])) add(LIFE_TYPES[x.type].label, x.id, x.title, `${x.detail} ${x.date} ${x.done ? 'done' : ''}`, x.updatedAt);
   for (const b of normalizeBills(data.bills || [])) add('Bill', b.id, `${b.title} — ${formatMoney(b.amountPaise)} ${billCycleText(b.cycle)}`, `due ${formatCountdownDate(b.nextDue)} ${b.nextDue}`, b.updatedAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
@@ -2251,10 +2303,234 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns and bills on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns, bills, journal, shopping, wishlist, ideas, decisions, inventory, travel and groups on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];
   for (const r of rows) lines.push(`- **${r.kind}:** ${r.title}${r.snippet && r.snippet !== r.title ? `\n  ${r.snippet}` : ''}`);
   return lines.join('\n');
+}
+
+// ---------- Life Hub + everyday tools (v45) ----------
+// All remaining feasible Muse-like on-device collections in one system:
+// journal, shopping, wishlist, ideas, decisions, inventory, travel, groups.
+// Pure/on-device, no AI call, no server; rides in backup. Plus safe tools:
+// calculator (own parser, never eval), unit converter, split, EMI,
+// password generator, random pick, coin/dice, word count, date difference.
+export const LIFE_TYPES = {
+  journal: { label: 'Journal', plural: 'journal entries', icon: '📓', example: 'add journal Good day, finished work early' },
+  shopping: { label: 'Shopping', plural: 'shopping items', icon: '🛒', example: 'add shopping milk x2' },
+  wishlist: { label: 'Wishlist', plural: 'wishlist items', icon: '🎁', example: 'add wish headphones | 4999' },
+  ideas: { label: 'Idea', plural: 'ideas', icon: '💡', example: 'add idea Travel reel series' },
+  decisions: { label: 'Decision', plural: 'decisions', icon: '🧭', example: 'add decision Use Cloudflare | free' },
+  inventory: { label: 'Inventory', plural: 'inventory items', icon: '📦', example: 'add stock rice | 2 | kitchen' },
+  travel: { label: 'Travel', plural: 'travel plans', icon: '✈️', example: 'add trip Japan | 2027-04-03 | cherry blossom' },
+  groups: { label: 'Group', plural: 'groups', icon: '👥', example: 'add group Family | Twinkle, Aakhil' }
+};
+const LIFE_LIMIT = 500;
+function cleanLifeText(v, max) { return String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max); }
+export function normalizeLifeItems(list = []) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set(); const out = [];
+  for (const raw of list) {
+    if (!raw || typeof raw !== 'object') continue;
+    const type = LIFE_TYPES[raw.type] ? raw.type : null;
+    const title = cleanLifeText(raw.title, 200);
+    if (!type || !title) continue;
+    const id = cleanLifeText(raw.id, 80) || `life-${out.length + 1}`;
+    if (seen.has(id)) continue; seen.add(id);
+    const amountPaise = Number.isFinite(Number(raw.amountPaise)) && Number(raw.amountPaise) > 0 ? Math.min(100000000000, Math.round(Number(raw.amountPaise))) : null;
+    const qty = raw.qty === null || raw.qty === undefined || raw.qty === '' ? null : (Number.isFinite(Number(raw.qty)) && Number(raw.qty) >= 0 && Number(raw.qty) <= 100000 ? Number(raw.qty) : null);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || '')) && parseCountdownDate(String(raw.date)) ? String(raw.date) : '';
+    out.push({ id, type, title, detail: cleanLifeText(raw.detail, 1000), amountPaise, qty, date, done: Boolean(raw.done), createdAt: Number(raw.createdAt) || Date.now(), updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || Date.now() });
+    if (out.length >= LIFE_LIMIT) break;
+  }
+  return out.sort((a, b) => (a.done - b.done) || b.updatedAt - a.updatedAt);
+}
+export function parseLifeInput(type, raw = '') {
+  const text = String(raw || '').trim();
+  const parts = text.split('|').map((p) => p.trim());
+  let title = parts[0] || ''; let detail = parts.slice(1).join(' | ');
+  let amount = null; let qty = null; let date = '';
+  if (type === 'shopping') {
+    const m = title.match(/^(.*?)\s*(?:x|×)\s*(\d+(?:\.\d+)?)$/i);
+    if (m) { title = m[1].trim(); qty = Number(m[2]); }
+  }
+  if (type === 'wishlist' && parts[1] && /^₹?\s*[\d,]+(?:\.\d{1,2})?$/.test(parts[1])) { amount = parts[1].replace(/[₹,]/g, ''); detail = parts.slice(2).join(' | '); }
+  if (type === 'inventory') {
+    if (parts[1] && /^\d+(?:\.\d+)?$/.test(parts[1])) { qty = Number(parts[1]); detail = parts.slice(2).join(' | '); }
+  }
+  if (type === 'travel') {
+    const dm = text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+    if (dm) { date = dm[1]; title = title.replace(dm[1], '').replace(/\|\s*$/, '').trim(); detail = detail.replace(dm[1], '').replace(/^\|\s*/, '').trim(); }
+  }
+  return { type, title, detail, amount, qty, date };
+}
+export function makeLifeItem(input = {}, existing = [], { id = '', now = Date.now() } = {}) {
+  const type = LIFE_TYPES[input.type] ? input.type : null;
+  if (!type) return { ok: false, reason: 'Unknown Life Hub type.' };
+  const title = String(input.title || '').trim();
+  const detail = String(input.detail || '').trim();
+  if (!title) return { ok: false, reason: `Give it a name, like "${LIFE_TYPES[type].example}".` };
+  if (title.length > 200) return { ok: false, reason: 'That name is too long (max 200 characters). Shorten it and try again — nothing was saved.' };
+  if (detail.length > 1000) return { ok: false, reason: 'That detail is too long (max 1,000 characters). Shorten it and try again — nothing was saved.' };
+  let amountPaise = null;
+  if (input.amount !== null && input.amount !== undefined && String(input.amount).trim() !== '') {
+    const n = Number(String(input.amount).replace(/[₹,]/g, ''));
+    if (!Number.isFinite(n) || n <= 0 || n > 1000000000) return { ok: false, reason: 'That amount does not look right. Use rupees like 4999 — nothing was saved.' };
+    amountPaise = Math.round(n * 100);
+  }
+  let qty = null;
+  if (input.qty !== null && input.qty !== undefined && String(input.qty).trim() !== '') {
+    qty = Number(input.qty);
+    if (!Number.isFinite(qty) || qty < 0 || qty > 100000) return { ok: false, reason: 'That quantity does not look right — nothing was saved.' };
+  }
+  let date = '';
+  if (input.date) { date = parseCountdownDate(String(input.date), now) || ''; if (!date) return { ok: false, reason: 'That date does not look right. Use YYYY-MM-DD — nothing was saved.' }; }
+  const rows = normalizeLifeItems(existing);
+  const dup = rows.find((x) => x.type === type && x.title.toLowerCase() === title.toLowerCase() && !x.done);
+  if (dup && type !== 'journal') return { ok: true, duplicate: true, item: dup };
+  if (rows.length >= LIFE_LIMIT) return { ok: false, reason: `Life Hub is full (${LIFE_LIMIT} items). Delete some first.` };
+  const item = { id: id || `life-${now}`, type, title, detail, amountPaise, qty, date, done: false, createdAt: now, updatedAt: now };
+  return { ok: true, duplicate: false, item };
+}
+export function findLifeItem(existing = [], type, query = '') {
+  const rows = normalizeLifeItems(existing).filter((x) => !type || x.type === type);
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return null;
+  if (/^\d+$/.test(q)) return rows[Number(q) - 1] || null;
+  return rows.find((x) => x.title.toLowerCase() === q) || rows.find((x) => x.title.toLowerCase().includes(q)) || null;
+}
+export function lifeItemLine(x, i) {
+  const bits = [];
+  if (x.qty !== null && x.qty !== undefined) bits.push(`× ${x.qty}`);
+  if (x.amountPaise) bits.push(formatMoney(x.amountPaise));
+  if (x.date) bits.push(`${formatCountdownDate(x.date)} (${countdownWhenText(daysUntilCountdown(x.date))})`);
+  if (x.detail) bits.push(x.detail);
+  return `${i + 1}. ${x.done ? '✓ ' : ''}**${x.title}**${bits.length ? ` — ${bits.join(' · ')}` : ''}`;
+}
+export function lifeItemsText(existing = [], type = '') {
+  const rows = normalizeLifeItems(existing).filter((x) => !type || x.type === type);
+  if (!rows.length) {
+    const ex = type && LIFE_TYPES[type] ? LIFE_TYPES[type].example : 'add shopping milk x2';
+    return `Nothing saved here yet. Try "${ex}".`;
+  }
+  const head = type && LIFE_TYPES[type] ? `${LIFE_TYPES[type].icon} **${LIFE_TYPES[type].label} (${rows.length})**` : `**Life Hub (${rows.length})**`;
+  const lines = [head, ...rows.slice(0, 30).map((x, i) => type ? lifeItemLine(x, i) : `${LIFE_TYPES[x.type].icon} ${lifeItemLine(x, i)}`)];
+  if (type === 'wishlist') lines.push(`Open total: **${formatMoney(rows.filter((x) => !x.done).reduce((s, x) => s + (x.amountPaise || 0), 0))}**`);
+  if (type === 'shopping') lines.push(`${rows.filter((x) => !x.done).length} still to buy. Say "bought shopping 1" to tick one off.`);
+  return lines.join('\n');
+}
+export function toggleLifeItem(existing = [], id = '', now = Date.now()) {
+  let changed = null;
+  const rows = normalizeLifeItems(existing).map((x) => {
+    if (x.id !== id) return x;
+    changed = { ...x, done: !x.done, updatedAt: now };
+    return changed;
+  });
+  return changed ? { ok: true, item: changed, items: normalizeLifeItems(rows) } : { ok: false };
+}
+
+// Safe calculator: own tokenizer + shunting-yard. Never eval.
+export function calculateExpression(raw = '') {
+  const src = String(raw || '').replace(/,/g, '').replace(/×/g, '*').replace(/÷/g, '/').trim();
+  if (!src || src.length > 200 || !/^[0-9+\-*/().%\s^]+$/.test(src)) return { ok: false, reason: 'Use numbers and + - * / ( ) % ^, like "calc 1250*18/100".' };
+  const tokens = src.match(/\d+(?:\.\d+)?|[+\-*/()^%]/g) || [];
+  const prec = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2, '^': 3, 'u-': 4 };
+  const out = []; const ops = []; let prev = null;
+  for (const tok of tokens) {
+    if (/^\d/.test(tok)) { out.push(Number(tok)); prev = 'num'; continue; }
+    if (tok === '(') { ops.push(tok); prev = '('; continue; }
+    if (tok === ')') {
+      while (ops.length && ops[ops.length - 1] !== '(') out.push(ops.pop());
+      if (!ops.length) return { ok: false, reason: 'Brackets do not match.' };
+      ops.pop(); prev = 'num'; continue;
+    }
+    let op = tok;
+    if (tok === '-' && (prev === null || prev === '(' || prev === 'op')) op = 'u-';
+    if (tok === '+' && (prev === null || prev === '(' || prev === 'op')) { prev = 'op'; continue; }
+    while (ops.length && ops[ops.length - 1] !== '(' && (prec[ops[ops.length - 1]] > prec[op] || (prec[ops[ops.length - 1]] === prec[op] && op !== '^' && op !== 'u-'))) out.push(ops.pop());
+    ops.push(op); prev = 'op';
+  }
+  while (ops.length) { const op = ops.pop(); if (op === '(') return { ok: false, reason: 'Brackets do not match.' }; out.push(op); }
+  const stack = [];
+  for (const tok of out) {
+    if (typeof tok === 'number') { stack.push(tok); continue; }
+    if (tok === 'u-') { if (!stack.length) return { ok: false, reason: 'That calculation does not look complete.' }; stack.push(-stack.pop()); continue; }
+    const b = stack.pop(); const a = stack.pop();
+    if (a === undefined || b === undefined) return { ok: false, reason: 'That calculation does not look complete.' };
+    if ((tok === '/' || tok === '%') && b === 0) return { ok: false, reason: 'Cannot divide by zero.' };
+    stack.push(tok === '+' ? a + b : tok === '-' ? a - b : tok === '*' ? a * b : tok === '/' ? a / b : tok === '%' ? a % b : Math.pow(a, b));
+  }
+  if (stack.length !== 1 || !Number.isFinite(stack[0])) return { ok: false, reason: 'That calculation does not look complete.' };
+  const value = Math.round(stack[0] * 1e10) / 1e10;
+  return { ok: true, value, text: `${src} = **${value.toLocaleString('en-IN', { maximumFractionDigits: 10 })}**` };
+}
+const UNIT_FACTORS = {
+  km: ['length', 1000], kilometer: ['length', 1000], kilometers: ['length', 1000], m: ['length', 1], meter: ['length', 1], meters: ['length', 1], metre: ['length', 1], metres: ['length', 1], cm: ['length', 0.01], mm: ['length', 0.001], mile: ['length', 1609.344], miles: ['length', 1609.344], mi: ['length', 1609.344], ft: ['length', 0.3048], feet: ['length', 0.3048], foot: ['length', 0.3048], inch: ['length', 0.0254], inches: ['length', 0.0254], in: ['length', 0.0254], yard: ['length', 0.9144], yards: ['length', 0.9144],
+  kg: ['mass', 1000], g: ['mass', 1], gram: ['mass', 1], grams: ['mass', 1], lb: ['mass', 453.59237], lbs: ['mass', 453.59237], pound: ['mass', 453.59237], pounds: ['mass', 453.59237], oz: ['mass', 28.349523125],
+  l: ['volume', 1000], liter: ['volume', 1000], liters: ['volume', 1000], litre: ['volume', 1000], litres: ['volume', 1000], ml: ['volume', 1], gallon: ['volume', 3785.411784], gallons: ['volume', 3785.411784]
+};
+export function convertUnits(raw = '') {
+  const m = String(raw || '').trim().toLowerCase().match(/^(-?[\d,]+(?:\.\d+)?)\s*([a-z°]+)\s+(?:to|in)\s+([a-z°]+)$/);
+  if (!m) return { ok: false, reason: 'Try "convert 5 km to miles", "convert 100 f to c", or "convert 2 kg to lb".' };
+  const value = Number(m[1].replace(/,/g, ''));
+  const from = m[2]; const to = m[3];
+  const temp = { c: 'c', celsius: 'c', f: 'f', fahrenheit: 'f', k: 'k', kelvin: 'k' };
+  if (temp[from] && temp[to]) {
+    const c = temp[from] === 'c' ? value : temp[from] === 'f' ? (value - 32) * 5 / 9 : value - 273.15;
+    const result = temp[to] === 'c' ? c : temp[to] === 'f' ? c * 9 / 5 + 32 : c + 273.15;
+    const r = Math.round(result * 100) / 100;
+    return { ok: true, value: r, text: `${value} ${from.toUpperCase()} = **${r} ${to.toUpperCase()}**` };
+  }
+  const a = UNIT_FACTORS[from]; const b = UNIT_FACTORS[to];
+  if (!a || !b || a[0] !== b[0]) return { ok: false, reason: 'I can convert length (km/m/cm/miles/ft/inch), weight (kg/g/lb/oz), volume (l/ml/gallon) and temperature (c/f/k).' };
+  const result = value * a[1] / b[1];
+  const r = Math.round(result * 1e6) / 1e6;
+  return { ok: true, value: r, text: `${value} ${from} = **${r.toLocaleString('en-IN', { maximumFractionDigits: 6 })} ${to}**` };
+}
+export function splitBillText(raw = '') {
+  const m = String(raw || '').replace(/₹/g, '').match(/([\d,]+(?:\.\d{1,2})?)\s*(?:among|between|for|\/)\s*(\d+)/i);
+  if (!m) return { ok: false, reason: 'Try "split 1200 among 4".' };
+  const total = Number(m[1].replace(/,/g, '')); const people = Number(m[2]);
+  if (!(total > 0) || people < 1 || people > 1000) return { ok: false, reason: 'That split does not look right.' };
+  const eachPaise = Math.ceil(total * 100 / people);
+  return { ok: true, text: `${formatMoney(Math.round(total * 100))} ÷ ${people} = **${formatMoney(eachPaise)} each** (rounded up to the paise).` };
+}
+export function emiText(raw = '') {
+  const nums = String(raw || '').replace(/₹|,/g, '').match(/\d+(?:\.\d+)?/g)?.map(Number) || [];
+  if (nums.length < 3) return { ok: false, reason: 'Try "emi 500000 9 60" — amount, yearly interest %, months.' };
+  const [principal, rate, months] = nums;
+  if (!(principal > 0) || rate < 0 || rate > 100 || months < 1 || months > 600) return { ok: false, reason: 'That EMI does not look right.' };
+  const r = rate / 1200;
+  const emi = r === 0 ? principal / months : principal * r * Math.pow(1 + r, months) / (Math.pow(1 + r, months) - 1);
+  const total = emi * months;
+  return { ok: true, text: `EMI for ${formatMoney(Math.round(principal * 100))} at ${rate}% for ${months} months: **${formatMoney(Math.round(emi * 100))}/month** · total ${formatMoney(Math.round(total * 100))} · interest ${formatMoney(Math.round((total - principal) * 100))}. Estimate only — bank terms decide the real EMI.` };
+}
+export function generatePassword(length = 16) {
+  const len = Math.max(8, Math.min(64, Math.floor(Number(length) || 16)));
+  const sets = ['abcdefghijkmnpqrstuvwxyz', 'ABCDEFGHJKLMNPQRSTUVWXYZ', '23456789', '!@#$%^&*_-+'];
+  const all = sets.join('');
+  const rand = (max) => {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0xffffffff / max) * max;
+    do { globalThis.crypto.getRandomValues(buf); } while (buf[0] >= limit);
+    return buf[0] % max;
+  };
+  const chars = sets.map((set) => set[rand(set.length)]);
+  while (chars.length < len) chars.push(all[rand(all.length)]);
+  for (let i = chars.length - 1; i > 0; i--) { const j = rand(i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
+  return chars.join('');
+}
+export function pickRandomText(raw = '') {
+  const options = String(raw || '').split(/,|\bor\b/i).map((x) => x.trim()).filter(Boolean).slice(0, 50);
+  if (options.length < 2) return { ok: false, reason: 'Give me options separated by commas, like "pick tea, coffee, juice".' };
+  const buf = new Uint32Array(1); globalThis.crypto.getRandomValues(buf);
+  return { ok: true, text: `🎲 I pick: **${options[buf[0] % options.length]}**` };
+}
+export function wordCountText(raw = '') {
+  const text = String(raw || '').trim();
+  if (!text) return { ok: false, reason: 'Paste text after "word count".' };
+  const words = text.split(/\s+/).filter(Boolean).length;
+  return { ok: true, text: `**${words} words** · ${text.length} characters · ${text.split(/[.!?]+/).filter((x) => x.trim()).length} sentences · about ${Math.max(1, Math.round(words / 200))} min read.` };
 }
