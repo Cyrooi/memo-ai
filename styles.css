@@ -2826,3 +2826,7 @@ button.find-row{cursor:pointer}
 /* Artifacts library (v35) */
 .artifact-actions{flex-wrap:wrap}
 .artifact-preview{margin-top:10px;border:1px solid var(--border,rgba(127,127,127,.25));border-radius:12px;overflow:hidden}
+
+/* Projects (v36) */
+.goal-row.project-active{border-left:3px solid var(--accent,#6c5ce7);padding-left:10px}
+#projectForm .field{margin-bottom:12px}

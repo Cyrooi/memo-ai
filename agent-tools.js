@@ -725,7 +725,9 @@ export const SLASH_COMMANDS = [
   { name: 'habits', hint: 'Show habits, streaks and today', usage: '/habits', needsArg: false },
   { name: 'habit', hint: 'Add a daily habit', usage: '/habit Read 10 minutes', needsArg: true },
   { name: 'find', hint: 'Search everything on this device', usage: '/find Galileo', needsArg: true },
-  { name: 'artifacts', hint: 'Your saved artifacts (code blocks)', usage: '/artifacts', needsArg: false }
+  { name: 'artifacts', hint: 'Your saved artifacts (code blocks)', usage: '/artifacts', needsArg: false },
+  { name: 'projects', hint: 'Your projects and which one is active', usage: '/projects', needsArg: false },
+  { name: 'project', hint: 'Add a project, or /project off', usage: '/project SkyRaahi | Keep replies short', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -738,7 +740,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -771,6 +773,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'habit': return { text: `add habit ${arg}` };
     case 'find': return { text: `find ${arg}` };
     case 'artifacts': return { text: 'my artifacts' };
+    case 'projects': return { text: 'my projects' };
+    case 'project': return /^(off|none|stop)$/i.test(arg) ? { text: 'project off' } : { text: `add project ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -1094,9 +1098,78 @@ export function artifactsText(existing = []) {
   return lines.join('\n');
 }
 
+
+// ---------- Projects (v36) ----------
+// Muse-style projects, on-device only: a named set of instructions you
+// switch on, so every reply follows that project's rules until you switch
+// it off or pick another. No AI call to manage them, no server, rides in
+// backup. Instructions are capped so they cannot crowd out the chat.
+const PROJECT_MAX = 20;
+const PROJECT_MAX_INSTRUCTIONS = 2000;
+export function normalizeProjects(list = []) {
+  const seen = new Set();
+  const out = [];
+  for (const p of Array.isArray(list) ? list : []) {
+    const name = String(p?.name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (name.length < 2) continue;
+    let id = typeof p?.id === 'string' && p.id ? p.id : '';
+    if (id && seen.has(id)) continue;
+    if (!id) {
+      id = `project_${out.length}`;
+      let n = 2;
+      while (seen.has(id)) id = `project_${out.length}_${n++}`;
+    }
+    seen.add(id);
+    const createdAt = Number(p?.createdAt) || 0;
+    out.push({
+      id,
+      name,
+      instructions: String(p?.instructions || '').trim().slice(0, PROJECT_MAX_INSTRUCTIONS),
+      createdAt,
+      updatedAt: Number(p?.updatedAt) || createdAt
+    });
+    if (out.length >= PROJECT_MAX) break;
+  }
+  return out;
+}
+// Input is "Name | instructions" (instructions optional). A name that is
+// already used is refused, so "use project SkyRaahi" stays unambiguous.
+export function makeProject(input = '', existing = [], { id = '', now = Date.now() } = {}) {
+  const raw = String(input || '').trim();
+  const sep = raw.indexOf('|');
+  const name = (sep >= 0 ? raw.slice(0, sep) : raw).replace(/\s+/g, ' ').trim().slice(0, 80);
+  const instructions = (sep >= 0 ? raw.slice(sep + 1) : '').trim();
+  if (name.length < 2) return { ok: false, reason: 'Give the project a name, like: add project SkyRaahi | Keep replies short and plain.' };
+  if (instructions.length > PROJECT_MAX_INSTRUCTIONS) {
+    return { ok: false, reason: `Project instructions are too long (max ${PROJECT_MAX_INSTRUCTIONS.toLocaleString('en-US')} characters; this is ${instructions.length.toLocaleString('en-US')}). Shorten them and try again — nothing was saved.` };
+  }
+  const projects = normalizeProjects(existing);
+  if (projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+    return { ok: false, reason: `A project called "${name}" already exists. Say "my projects" to see them, or pick another name.` };
+  }
+  if (projects.length >= PROJECT_MAX) return { ok: false, reason: `Projects is full (${PROJECT_MAX} saved). Delete one in Tasks → Projects first.` };
+  return { ok: true, project: { id: id || `project_${now}`, name, instructions, createdAt: now, updatedAt: now } };
+}
+export function projectsText(existing = [], activeId = '') {
+  const projects = normalizeProjects(existing);
+  if (!projects.length) return 'No projects yet. Add one like: "add project SkyRaahi | Keep replies short, plain English, maroon-gold style" — then "use project 1" switches it on so replies follow those instructions. Or open Tasks → Projects.';
+  const lines = ['Your projects:'];
+  projects.forEach((p, i) => {
+    lines.push(`${i + 1}. **${p.name}**${p.id === activeId ? ' — active now ✓' : ''}${p.instructions ? `\n   ${p.instructions.slice(0, 160)}${p.instructions.length > 160 ? '…' : ''}` : ''}`);
+  });
+  lines.push('', 'Say "use project 1" to switch one on, or "project off" for normal replies.');
+  return lines.join('\n');
+}
+// The block added to the system prompt while a project is active, or ''.
+export function activeProjectPrompt(existing = [], activeId = '') {
+  const p = normalizeProjects(existing).find((x) => x.id === activeId);
+  if (!p) return '';
+  return `[Active Project: ${p.name}] The user switched this project on. Follow these project instructions in every reply until they switch it off${p.instructions ? `:\n${p.instructions}` : ' (no extra instructions saved for it)'}`;
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
-// memory, tasks, reminders, calendar, goals, habits, saved prompts and artifacts.
+// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts and projects.
 // Pure/on-device: no AI call, nothing leaves the device. Every word in the
 // query must match somewhere in an item (AND); title hits rank first.
 export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
@@ -1129,13 +1202,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const h of normalizeHabits(data.habits || [])) add('Habit', h.id, h.title, '', h.updatedAt);
   for (const p of normalizeSavedPrompts(data.savedPrompts || [])) add('Saved prompt', p.id, p.title, p.text, p.createdAt);
   for (const a of normalizeArtifacts(data.artifacts || [])) add('Artifact', a.id, a.title, a.code, a.updatedAt || a.createdAt);
+  for (const p of normalizeProjects(data.projects || [])) add('Project', p.id, p.name, p.instructions, p.updatedAt || p.createdAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts and artifacts on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts and projects on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];
