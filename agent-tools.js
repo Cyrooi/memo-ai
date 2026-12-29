@@ -424,7 +424,7 @@ export function buildIcs({ events = [], reminders = [] } = {}) {
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
-export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], now = new Date() } = {}) {
+export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], now = new Date() } = {}) {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const end = start.getTime() + 86400000;
   const fmt = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -441,6 +441,8 @@ export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents 
   if (pinned?.title) lines.push('', `**Memo to revisit:** ${pinned.title}`);
   const activeGoals = normalizeGoals(goals).filter((g) => g.status === 'active');
   if (activeGoals.length) lines.push('', `**Goals (${activeGoals.length} active)**\n${activeGoals.slice(0, 3).map((g) => `- ${g.title} — ${g.progress}%`).join('\n')}`);
+  const habitRows = normalizeHabits(habits);
+  if (habitRows.length) { const today = habitDayKey(now.getTime()); lines.push('', `**Habits today (${habitRows.filter((h) => h.checkins.includes(today)).length}/${habitRows.length} done)**\n${habitRows.slice(0, 5).map((h) => `- ${h.checkins.includes(today) ? '✓' : '○'} ${h.title} — ${habitStreak(h, now.getTime())} day streak`).join('\n')}`); }
   if (memories.length) lines.push(`Memory: ${memories.length} saved fact${memories.length === 1 ? '' : 's'}.`);
   lines.push('', 'Built locally from your device — no AI call.');
   return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length } };
@@ -719,7 +721,9 @@ export const SLASH_COMMANDS = [
   { name: 'code', hint: 'Write code with a Run button', usage: '/code a stopwatch in JavaScript', needsArg: true },
   { name: 'prompts', hint: 'Your prompt library — built-in + saved', usage: '/prompts', needsArg: false },
   { name: 'goals', hint: 'Show your goals and progress', usage: '/goals', needsArg: false },
-  { name: 'goal', hint: 'Add a goal to track', usage: '/goal Learn Galileo commands', needsArg: true }
+  { name: 'goal', hint: 'Add a goal to track', usage: '/goal Learn Galileo commands', needsArg: true },
+  { name: 'habits', hint: 'Show habits, streaks and today', usage: '/habits', needsArg: false },
+  { name: 'habit', hint: 'Add a daily habit', usage: '/habit Read 10 minutes', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -732,7 +736,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory and goals run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals and habits run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -761,6 +765,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'memory': return { text: 'what do you remember?' };
     case 'goals': return { text: 'my goals' };
     case 'goal': return { text: `add goal ${arg}` };
+    case 'habits': return { text: 'my habits' };
+    case 'habit': return { text: `add habit ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -893,5 +899,69 @@ export function goalsText(existing = []) {
     lines.push('', 'Update one: "goal 1 50% finished chapter 2", "log goal 1 practised today", or "done goal 1".');
   } else lines.push('No active goals.');
   if (done.length) lines.push('', `Completed (${done.length}): ${done.map((g) => g.title).join(', ')}`);
+  return lines.join('\n');
+}
+
+
+// ---------- Habits (v33) ----------
+// Daily habits with check-ins and streaks, on-device only. A check-in is a
+// local calendar day key (YYYY-MM-DD); streak counts back from today, or
+// from yesterday if today is not checked yet (streak not broken until day ends).
+export function habitDayKey(ts = Date.now()) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export function normalizeHabits(list = []) {
+  const seen = new Set(); const out = [];
+  for (const h of Array.isArray(list) ? list : []) {
+    const title = String(h?.title || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (title.length < 2) continue;
+    const id = typeof h?.id === 'string' && h.id ? h.id : `habit_${out.length}`;
+    if (seen.has(id)) continue; seen.add(id);
+    const checkins = [...new Set((Array.isArray(h?.checkins) ? h.checkins : [])
+      .filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort().slice(-366);
+    out.push({ id, title, checkins, createdAt: Number(h?.createdAt) || 0, updatedAt: Number(h?.updatedAt) || 0 });
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+export function makeHabit(title = '', existing = [], { id = '', now = Date.now() } = {}) {
+  const clean = String(title || '').replace(/\s+/g, ' ').trim().replace(/\.+$/, '').slice(0, 120);
+  if (clean.length < 2) return { ok: false, reason: 'Habit title was too short.' };
+  const habits = normalizeHabits(existing);
+  if (habits.some((h) => h.title.toLowerCase() === clean.toLowerCase())) return { ok: false, reason: 'That habit is already tracked. Say "my habits" to see it.' };
+  if (habits.length >= 30) return { ok: false, reason: 'Habit list is full (30). Delete one first.' };
+  return { ok: true, habit: { id: id || `habit_${now}`, title: clean, checkins: [], createdAt: now, updatedAt: now } };
+}
+export function habitStreak(habit, now = Date.now()) {
+  const days = new Set(normalizeHabits([habit])[0]?.checkins || []);
+  const cursor = new Date(now); cursor.setHours(12, 0, 0, 0);
+  if (!days.has(habitDayKey(cursor.getTime()))) cursor.setDate(cursor.getDate() - 1);
+  let streak = 0;
+  while (days.has(habitDayKey(cursor.getTime()))) { streak++; cursor.setDate(cursor.getDate() - 1); }
+  return streak;
+}
+// Toggle today's check-in for the Nth habit (1-based, as listed). Undoing
+// today is allowed so a mistaken tap never inflates a streak.
+export function toggleHabitToday(existing = [], { index = 0, id = '', now = Date.now() } = {}) {
+  const habits = normalizeHabits(existing);
+  const target = id ? habits.find((h) => h.id === id) : habits[index - 1];
+  if (!target) return { ok: false, reason: 'No habit with that number. Say "my habits" to see the list.', habits };
+  const today = habitDayKey(now);
+  const doneToday = target.checkins.includes(today);
+  const updated = habits.map((h) => h.id !== target.id ? h : {
+    ...h, updatedAt: now,
+    checkins: doneToday ? h.checkins.filter((d) => d !== today) : [...h.checkins, today].sort().slice(-366)
+  });
+  const habit = updated.find((h) => h.id === target.id);
+  return { ok: true, habits: updated, habit, doneToday: !doneToday, streak: habitStreak(habit, now) };
+}
+export function habitsText(existing = [], now = Date.now()) {
+  const habits = normalizeHabits(existing);
+  if (!habits.length) return 'No habits yet. Say "add habit Read 10 minutes" and check in daily with "done habit 1" — streaks stay on this device.';
+  const today = habitDayKey(now);
+  const lines = ['Your habits:'];
+  habits.forEach((h, i) => lines.push(`${i + 1}. ${h.checkins.includes(today) ? '✓' : '○'} **${h.title}** — ${habitStreak(h, now)} day streak${h.checkins.includes(today) ? ' · done today' : ''}`));
+  lines.push('', 'Check in: "done habit 1" (again to undo today), add: "add habit …".');
   return lines.join('\n');
 }
