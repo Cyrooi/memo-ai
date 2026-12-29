@@ -424,7 +424,7 @@ export function buildIcs({ events = [], reminders = [] } = {}) {
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
-export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], now = new Date() } = {}) {
+export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], now = new Date() } = {}) {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const end = start.getTime() + 86400000;
   const fmt = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -443,9 +443,11 @@ export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents 
   if (activeGoals.length) lines.push('', `**Goals (${activeGoals.length} active)**\n${activeGoals.slice(0, 3).map((g) => `- ${g.title} — ${g.progress}%`).join('\n')}`);
   const habitRows = normalizeHabits(habits);
   if (habitRows.length) { const today = habitDayKey(now.getTime()); lines.push('', `**Habits today (${habitRows.filter((h) => h.checkins.includes(today)).length}/${habitRows.length} done)**\n${habitRows.slice(0, 5).map((h) => `- ${h.checkins.includes(today) ? '✓' : '○'} ${h.title} — ${habitStreak(h, now.getTime())} day streak`).join('\n')}`); }
+  const unreadReading = normalizeReadingList(readingList).filter((r) => !r.read);
+  if (unreadReading.length) lines.push('', `**Reading list (${unreadReading.length} unread)**\n${unreadReading.slice(0, 3).map((r) => `- ${r.title}`).join('\n')}`);
   if (memories.length) lines.push(`Memory: ${memories.length} saved fact${memories.length === 1 ? '' : 's'}.`);
   lines.push('', 'Built locally from your device — no AI call.');
-  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length } };
+  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length } };
 }
 
 // ---------- Conversation library (v24): search, pin/archive sort, Markdown export ----------
@@ -732,7 +734,9 @@ export const SLASH_COMMANDS = [
   { name: 'checklists', hint: 'Your checklists and what is ticked', usage: '/checklists', needsArg: false },
   { name: 'checklist', hint: 'Add a checklist', usage: '/checklist Packing: passport, charger', needsArg: true },
   { name: 'focus', hint: 'Start a focus timer', usage: '/focus 25 Galileo study', needsArg: false },
-  { name: 'focuslog', hint: 'Your focus sessions and today total', usage: '/focuslog', needsArg: false }
+  { name: 'focuslog', hint: 'Your focus sessions and today total', usage: '/focuslog', needsArg: false },
+  { name: 'reading', hint: 'Your reading list — links to read later', usage: '/reading', needsArg: false },
+  { name: 'readlater', hint: 'Save a link to read later', usage: '/readlater https://example.com/article', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -745,7 +749,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -785,6 +789,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'checklist': return { text: `add checklist ${arg}` };
     case 'focus': return { text: arg ? `start focus ${arg}` : 'start focus 25' };
     case 'focuslog': return { text: 'my focus sessions' };
+    case 'reading': return { text: 'my reading list' };
+    case 'readlater': return { text: `add reading ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -1407,9 +1413,137 @@ export function focusSessionsText(existing = [], now = Date.now()) {
   return lines.join('\n');
 }
 
+// ---------- Reading list (v40) ----------
+// Muse-style read-later links on-device: save in Tasks → Reading list or in
+// chat "read later https://…" / "save link Title | https://…" / /readlater,
+// list with "my reading list" or /reading, mark with "done reading 1" /
+// "unread reading 1". Newest first everywhere, so chat numbers match the
+// Tasks view. Only http:// or https:// links are kept; duplicates and
+// oversize titles/links are refused with a reason, never truncated (a title
+// derived from the link itself may be shortened). No AI call, no server,
+// rides in backup.
+const READING_MAX = 100;
+const READING_MAX_TITLE = 120;
+const READING_MAX_URL = 2048;
+export function readingHostname(url = '') {
+  try { return new URL(String(url || '')).hostname; } catch { return ''; }
+}
+function cleanReadingUrl(raw) {
+  let s = String(raw || '').trim();
+  if (s.startsWith('<') && s.endsWith('>')) s = s.slice(1, -1).trim();
+  // Drop sentence punctuation pasted after a link, and an unmatched closer.
+  s = s.replace(/[.,;:!?]+$/, '');
+  for (const [open, close] of [['(', ')'], ['[', ']']]) {
+    while (s.endsWith(close) && s.split(close).length > s.split(open).length) s = s.slice(0, -1);
+  }
+  return s;
+}
+function derivedReadingTitle(parsed) {
+  let path = '';
+  try { path = decodeURIComponent(parsed.pathname || ''); } catch { path = parsed.pathname || ''; }
+  path = path.replace(/\/+$/, '');
+  const title = `${parsed.hostname}${path && path !== '/' ? path : ''}`;
+  return title.length > READING_MAX_TITLE ? `${title.slice(0, READING_MAX_TITLE - 1)}…` : title;
+}
+function parseReadingUrl(raw) {
+  const url = cleanReadingUrl(raw);
+  if (!url) return { ok: false, reason: 'Give me a link to save, like "read later https://example.com/article". Nothing was saved.' };
+  if (url.length > READING_MAX_URL) return { ok: false, reason: `That link is too long (max ${READING_MAX_URL.toLocaleString('en-US')} characters; this is ${url.length.toLocaleString('en-US')}). Nothing was saved.` };
+  let parsed;
+  try { parsed = new URL(url); } catch {
+    return { ok: false, reason: 'That does not look like a full web link. Use one starting with https:// or http://, like "read later https://example.com/article". Nothing was saved.' };
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, reason: `Only http:// or https:// links can be saved to the reading list — "${parsed.protocol}//" links are not kept. Nothing was saved.` };
+  }
+  if (!parsed.hostname) return { ok: false, reason: 'That link has no website name in it. Use a full link starting with https://. Nothing was saved.' };
+  if (parsed.href.length > READING_MAX_URL) return { ok: false, reason: `That link is too long (max ${READING_MAX_URL.toLocaleString('en-US')} characters). Nothing was saved.` };
+  return { ok: true, url: parsed.href, parsed };
+}
+export function normalizeReadingList(list = []) {
+  const seenIds = new Set();
+  const seenUrls = new Set();
+  const out = [];
+  for (const r of Array.isArray(list) ? list : []) {
+    const checked = parseReadingUrl(r?.url);
+    if (!checked.ok || seenUrls.has(checked.url)) continue;
+    let title = String(r?.title || '').replace(/\s+/g, ' ').trim();
+    if (title.length > READING_MAX_TITLE) continue;
+    if (!title) title = derivedReadingTitle(checked.parsed);
+    let id = typeof r?.id === 'string' && r.id ? r.id : '';
+    if (id && seenIds.has(id)) continue;
+    if (!id) {
+      id = `reading_${out.length}`;
+      let n = 2;
+      while (seenIds.has(id)) id = `reading_${out.length}_${n++}`;
+    }
+    seenIds.add(id);
+    seenUrls.add(checked.url);
+    out.push({ id, title, url: checked.url, read: Boolean(r?.read), createdAt: Number(r?.createdAt) || 0, _order: out.length });
+  }
+  // Newest first; equal timestamps keep the order they were stored in.
+  // Cap after sorting so the newest links are the ones kept.
+  out.sort((x, y) => (y.createdAt - x.createdAt) || (x._order - y._order));
+  const capped = out.slice(0, READING_MAX);
+  for (const r of capped) delete r._order;
+  return capped;
+}
+// Parse "Title | https://…", "https://… Title", "Title https://…" or a
+// bare link. A non-http scheme (javascript:, data:, file:…) is passed
+// through as the url so makeReadingItem can refuse it with a plain reason.
+export function parseReadingInput(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s) return { title: '', url: '' };
+  const cleanTitle = (t) => String(t || '').replace(/\s+/g, ' ').replace(/^[\s|:\-–—]+|[\s|:\-–—]+$/g, '').trim();
+  const http = s.match(/https?:\/\/[^\s<>]+/i);
+  if (http) {
+    const url = cleanReadingUrl(http[0]);
+    const rest = `${s.slice(0, http.index)} ${s.slice(http.index + http[0].length)}`;
+    return { title: cleanTitle(rest), url };
+  }
+  const scheme = s.match(/(?:^|\s)([a-z][a-z0-9+.-]*:[^\s<>]+)/i);
+  if (scheme) {
+    const rest = s.replace(scheme[1], ' ');
+    return { title: cleanTitle(rest), url: cleanReadingUrl(scheme[1]) };
+  }
+  if (!/\s/.test(s) && s.includes('.')) return { title: '', url: cleanReadingUrl(s) };
+  return { title: cleanTitle(s), url: '' };
+}
+export function makeReadingItem(input = {}, existing = [], { id = '', now = Date.now() } = {}) {
+  const given = typeof input === 'string' ? parseReadingInput(input) : (input || {});
+  const title = String(given.title || '').replace(/\s+/g, ' ').trim();
+  if (title.length > READING_MAX_TITLE) return { ok: false, reason: `Reading title is too long (max ${READING_MAX_TITLE} characters; this is ${title.length}). Shorten it and try again — nothing was saved.` };
+  const checked = parseReadingUrl(given.url);
+  if (!checked.ok) return checked;
+  const items = normalizeReadingList(existing);
+  const dup = items.find((r) => r.url === checked.url);
+  if (dup) return { ok: false, reason: `That link is already in your reading list: **${dup.title}**. Say "my reading list" to see it.` };
+  if (items.length >= READING_MAX) return { ok: false, reason: `Reading list is full (${READING_MAX} links). Delete one in Tasks → Reading list first.` };
+  return { ok: true, readingItem: { id: id || `reading_${now}`, title: title || derivedReadingTitle(checked.parsed), url: checked.url, read: false, createdAt: now } };
+}
+export function setReadingItemRead(existing = [], { index = 0, read = true } = {}) {
+  const items = normalizeReadingList(existing);
+  const item = items[Number(index) - 1];
+  if (!item) return { ok: false, reason: 'No reading list link with that number. Say "my reading list" to see the list.' };
+  item.read = Boolean(read);
+  return { ok: true, readingList: items, readingItem: item, unreadCount: items.filter((r) => !r.read).length };
+}
+export function readingListText(existing = []) {
+  const items = normalizeReadingList(existing);
+  if (!items.length) return 'No links in your reading list yet. Say "read later https://example.com/article" or /readlater https://…, or add one in Tasks → Reading list. Kept only on this device.';
+  const unread = items.filter((r) => !r.read).length;
+  const lines = [`Your reading list (newest first) — ${unread} unread, ${items.length - unread} read:`];
+  items.forEach((r, i) => {
+    const when = r.createdAt ? ` · ${new Date(r.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
+    lines.push(`${i + 1}. ${r.read ? '☑' : '☐'} **${r.title}**${r.read ? ' — read' : ''}\n   ${readingHostname(r.url)}${when} · ${r.url}`);
+  });
+  lines.push('', 'Say "done reading 1" to mark one read, "unread reading 1" to mark it unread, or "delete reading 1" to remove it.');
+  return lines.join('\n');
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
-// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects and saved messages.
+// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions and reading list.
 // Pure/on-device: no AI call, nothing leaves the device. Every word in the
 // query must match somewhere in an item (AND); title hits rank first.
 export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
@@ -1446,13 +1580,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const s of normalizeSavedMessages(data.savedMessages || [])) add('Saved message', s.id, s.text.replace(/\s+/g, ' ').slice(0, 80), `${s.text} ${s.chatTitle}`, s.savedAt);
   for (const c of normalizeChecklists(data.checklists || [])) add('Checklist', c.id, c.title, c.items.map((x) => x.text).join(' '), c.updatedAt || c.createdAt);
   for (const f of normalizeFocusSessions(data.focusSessions || [])) add('Focus session', f.id, `${f.label} — ${f.minutes} min`, '', f.endedAt);
+  for (const r of normalizeReadingList(data.readingList || [])) add('Reading list', r.id, r.title, `${r.url} ${r.read ? 'read' : 'unread'}`, r.createdAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists and focus sessions on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions and reading list on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];

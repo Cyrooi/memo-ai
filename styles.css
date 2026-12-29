@@ -2842,3 +2842,9 @@ button.find-row{cursor:pointer}
 .focus-display { text-align: center; padding: 10px 0 4px; }
 .focus-clock { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .focus-display .settings-actions { justify-content: center; }
+
+/* Reading list (v40) */
+#readingForm .field { margin-bottom: 12px; }
+.reading-link { display: inline-block; padding: 6px 0; color: inherit; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.reading-row.is-read .reading-link { opacity: .65; }
+.reading-row .goal-actions { margin-top: 6px; }
