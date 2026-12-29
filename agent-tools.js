@@ -424,7 +424,7 @@ export function buildIcs({ events = [], reminders = [] } = {}) {
   return lines.map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
-export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], expenses = [], people = [], countdowns = [], now = new Date() } = {}) {
+export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents = [], memos = [], memories = [], goals = [], habits = [], readingList = [], expenses = [], people = [], countdowns = [], bills = [], now = new Date() } = {}) {
   const start = new Date(now); start.setHours(0, 0, 0, 0);
   const end = start.getTime() + 86400000;
   const fmt = (ts) => new Date(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -451,9 +451,11 @@ export function buildDailyBriefing({ tasks = [], reminders = [], calendarEvents 
   if (bdays.length) lines.push('', `**Birthdays coming up**\n${bdays.map((b) => `- ${b.person.name} — ${b.days === 0 ? 'today 🎂' : b.days === 1 ? 'tomorrow' : `in ${b.days} days`} (${formatBirthday(b.person.birthday)})`).join('\n')}`);
   const cds = upcomingCountdowns(countdowns, now.getTime(), 30);
   if (cds.length) lines.push('', `**Countdowns**\n${cds.slice(0, 3).map((c) => `- ${c.item.title} — ${countdownWhenText(c.days)} (${formatCountdownDate(c.item.date)})`).join('\n')}`);
+  const dueBills = upcomingBills(bills, now.getTime(), 7);
+  if (dueBills.length) lines.push('', `**Bills due**\n${dueBills.slice(0, 3).map((b) => `- ${b.item.title} — ${formatMoney(b.item.amountPaise)} ${billWhenText(b.days)} (${formatCountdownDate(b.item.nextDue)})`).join('\n')}`);
   if (memories.length) lines.push(`Memory: ${memories.length} saved fact${memories.length === 1 ? '' : 's'}.`);
   lines.push('', 'Built locally from your device — no AI call.');
-  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length, todayExpensesPaise: expStats.todayPaise, upcomingBirthdays: bdays.length, upcomingCountdowns: cds.length } };
+  return { text: lines.join('\n'), counts: { openTasks: open.length, todayEvents: todayEvents.length, dueReminders: due.length, unreadReading: unreadReading.length, todayExpensesPaise: expStats.todayPaise, upcomingBirthdays: bdays.length, upcomingCountdowns: cds.length, dueBills: dueBills.length } };
 }
 
 // ---------- Conversation library (v24): search, pin/archive sort, Markdown export ----------
@@ -748,7 +750,9 @@ export const SLASH_COMMANDS = [
   { name: 'people', hint: 'People you saved notes about', usage: '/people', needsArg: false },
   { name: 'person', hint: 'Add a person, or a note about them', usage: '/person Twinkle | likes making cakes', needsArg: true },
   { name: 'countdowns', hint: 'Your countdowns — days until each date', usage: '/countdowns', needsArg: false },
-  { name: 'countdown', hint: 'Add a countdown to a date', usage: '/countdown Japan trip | 2027-04-03', needsArg: true }
+  { name: 'countdown', hint: 'Add a countdown to a date', usage: '/countdown Japan trip | 2027-04-03', needsArg: true },
+  { name: 'bills', hint: 'Your bills and subscriptions — next due dates', usage: '/bills', needsArg: false },
+  { name: 'bill', hint: 'Add a bill or subscription', usage: '/bill Netflix | 649 | monthly | 2027-01-05', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -761,7 +765,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses, people, countdowns and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses, people, countdowns, bills and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -809,6 +813,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'person': return { text: `add person ${arg}` };
     case 'countdowns': return { text: 'my countdowns' };
     case 'countdown': return { text: `add countdown ${arg}` };
+    case 'bills': return { text: 'my bills' };
+    case 'bill': return { text: `add bill ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -2023,9 +2029,181 @@ export function countdownsText(existing = [], now = Date.now()) {
   return lines.join('\n');
 }
 
+// ---------- Bills & subscriptions (v44) ----------
+// Muse-style tracked commitments on-device: bills/subscriptions with an
+// amount, a repeat cycle (monthly / yearly / once) and the next due date.
+// Add in Tasks → Bills or in chat "add bill Netflix | 649 | monthly |
+// 2027-01-05" / "add bill Rent 8000 monthly due 2027-01-01", list with
+// "my bills" or /bills, mark paid with "paid bill 1" (monthly/yearly move
+// one cycle forward, one-off bills are removed), remove with "delete bill
+// 1". Soonest due first; overdue and due-within-7-days bills show in the
+// daily briefing. Amounts are integer paise. Oversize names/amounts and
+// dates it cannot understand are refused with a reason, never guessed.
+// No server, no payment is made; rides in backup.
+const BILLS_MAX = 50;
+const BILL_TITLE_MAX = 80;
+const BILL_CYCLES = ['monthly', 'yearly', 'once'];
+function cleanBillText(t) {
+  return String(t || '').replace(/\s+/g, ' ').replace(/^[\s|:\-–—,]+|[\s|:\-–—,]+$/g, '').trim();
+}
+export function billCycleText(cycle = '') {
+  return cycle === 'monthly' ? 'every month' : cycle === 'yearly' ? 'every year' : 'one-off';
+}
+export function billWhenText(days) {
+  if (days === null || days === undefined) return '';
+  if (days === 0) return 'due today';
+  if (days === 1) return 'due tomorrow';
+  if (days > 1) return `due in ${days} days`;
+  if (days === -1) return 'overdue by 1 day';
+  return `overdue by ${-days} days`;
+}
+// One cycle forward from a 'YYYY-MM-DD' date; the day is clamped to the
+// target month (31 Jan monthly -> 28/29 Feb, 29 Feb yearly -> 28 Feb).
+export function advanceBillDate(date = '', cycle = 'monthly') {
+  const m = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m || cycle === 'once') return null;
+  let y = Number(m[1]); let mo = Number(m[2]); const d = Number(m[3]);
+  if (cycle === 'monthly') { mo += 1; if (mo > 12) { mo = 1; y += 1; } }
+  else if (cycle === 'yearly') { y += 1; }
+  else return null;
+  const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  return countdownDateString(y, mo, Math.min(d, lastDay));
+}
+export function normalizeBills(list = []) {
+  const byKey = new Map();
+  const seenIds = new Set();
+  for (const b of Array.isArray(list) ? list : []) {
+    const title = cleanBillText(b?.title);
+    const paise = Math.round(Number(b?.amountPaise));
+    const cycle = BILL_CYCLES.includes(b?.cycle) ? b.cycle : null;
+    const nextDue = typeof b?.nextDue === 'string' ? parseCountdownDate(b.nextDue) : null;
+    if (!title || title.length > BILL_TITLE_MAX || !cycle || !nextDue) continue;
+    if (!Number.isFinite(paise) || paise <= 0 || paise > EXPENSE_MAX_RUPEES * 100) continue;
+    const key = `${title.toLowerCase()}|${paise}|${cycle}|${nextDue}`;
+    if (byKey.has(key)) continue;
+    let id = typeof b?.id === 'string' ? b.id : '';
+    if (id && seenIds.has(id)) id = '';
+    if (!id) {
+      id = `bill_${byKey.size}`;
+      let n = 2;
+      while (seenIds.has(id)) id = `bill_${byKey.size}_${n++}`;
+    }
+    seenIds.add(id);
+    byKey.set(key, {
+      id, title, amountPaise: paise, cycle, nextDue,
+      createdAt: Number(b?.createdAt) || 0,
+      updatedAt: Number(b?.updatedAt) || Number(b?.createdAt) || 0,
+      lastPaidAt: Number(b?.lastPaidAt) || 0
+    });
+    if (byKey.size >= BILLS_MAX) break;
+  }
+  return [...byKey.values()].sort((a, b) => a.nextDue.localeCompare(b.nextDue) || a.title.localeCompare(b.title));
+}
+// "Netflix | 649 | monthly | 2027-01-05" (parts in any order) or
+// "Netflix 649 monthly due 2027-01-05" / "Rent ₹8,000 every month on
+// 1 Jan 2027". Returns { title, amount (rupees, NaN if none), cycle, nextDue }.
+export function parseBillInput(raw = '', now = Date.now()) {
+  const s = cleanBillText(raw);
+  if (s.includes('|')) {
+    let title = ''; let amount = NaN; let cycle = ''; let nextDue = null;
+    for (const part of s.split('|').map((x) => x.trim()).filter(Boolean)) {
+      const cyc = part.match(/^(monthly|every month|yearly|annually|every year|once|one[- ]time)$/i);
+      const amt = part.match(/^(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr)?$/i);
+      const date = parseCountdownDate(part.replace(/^(due|on)\s+/i, ''), now);
+      if (cyc && !cycle) cycle = /month/i.test(cyc[1]) ? 'monthly' : /year|annual/i.test(cyc[1]) ? 'yearly' : 'once';
+      else if (amt && Number.isNaN(amount)) amount = Number(amt[1].replace(/,/g, ''));
+      else if (date && !nextDue) nextDue = date;
+      else title = cleanBillText(`${title} ${part}`);
+    }
+    return { title, amount, cycle: cycle || 'once', nextDue };
+  }
+  let rest = ` ${s} `;
+  let cycle = 'once';
+  const cyc = rest.match(/\b(monthly|every month|yearly|annually|every year|one[- ]time|once)\b/i);
+  if (cyc) {
+    cycle = /month/i.test(cyc[1]) ? 'monthly' : /year|annual/i.test(cyc[1]) ? 'yearly' : 'once';
+    rest = `${rest.slice(0, cyc.index)} ${rest.slice(cyc.index + cyc[0].length)}`;
+  }
+  let nextDue = null;
+  const dateMatch = rest.match(/\b(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:st|nd|rd|th)?[\s/-]+[a-z]{3,9}\.?[\s,/-]+\d{4}|[a-z]{3,9}\.?[\s/-]+\d{1,2}(?:st|nd|rd|th)?[\s,/-]+\d{4}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|tomorrow|in\s+\d{1,4}\s+(?:days?|weeks?))\b/i);
+  if (dateMatch) {
+    nextDue = parseCountdownDate(dateMatch[1], now);
+    rest = `${rest.slice(0, dateMatch.index)} ${rest.slice(dateMatch.index + dateMatch[0].length)}`;
+  }
+  const parsed = parseExpenseInput(cleanBillText(rest.replace(/\b(due|on|for)\b/gi, ' ')));
+  return { title: cleanBillText(parsed.title), amount: parsed.amount, cycle, nextDue };
+}
+export function makeBill(input = {}, existing = [], { id = '', now = Date.now() } = {}) {
+  const parsed = typeof input === 'string' ? parseBillInput(input, now) : (input || {});
+  const title = cleanBillText(parsed.title);
+  if (!title) return { ok: false, reason: 'Give me a name, amount and due date, like "add bill Netflix | 649 | monthly | 2027-01-05". Nothing was saved.' };
+  if (title.length > BILL_TITLE_MAX) return { ok: false, reason: `That name is too long (max ${BILL_TITLE_MAX} characters). Nothing was saved.` };
+  const amount = typeof parsed.amount === 'string'
+    ? Number(parsed.amount.replace(/[₹,\s]/g, '').replace(/^(rs\.?|inr)/i, ''))
+    : Number(parsed.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return { ok: false, reason: 'Give me an amount in rupees, like "add bill Netflix | 649 | monthly | 2027-01-05". Nothing was saved.' };
+  if (amount > EXPENSE_MAX_RUPEES) return { ok: false, reason: `That amount is too large (max ${formatMoney(EXPENSE_MAX_RUPEES * 100)}). Nothing was saved.` };
+  const cycle = BILL_CYCLES.includes(parsed.cycle) ? parsed.cycle : null;
+  if (!cycle) return { ok: false, reason: 'Say how often it repeats: monthly, yearly or once. Nothing was saved.' };
+  let nextDue = parsed.nextDue;
+  if (typeof nextDue === 'string' && nextDue) nextDue = parseCountdownDate(nextDue, now);
+  if (!nextDue) return { ok: false, reason: 'I could not understand that due date. Try "add bill Netflix | 649 | monthly | 2027-01-05" or "… due 5 Jan 2027". Nothing was saved.' };
+  const amountPaise = Math.round(amount * 100);
+  const bills = normalizeBills(existing);
+  const found = bills.find((b) => b.title.toLowerCase() === title.toLowerCase() && b.amountPaise === amountPaise && b.cycle === cycle && b.nextDue === nextDue);
+  if (found) return { ok: true, duplicate: true, item: found };
+  if (bills.length >= BILLS_MAX) return { ok: false, reason: `You already have ${BILLS_MAX} bills saved (the max). Delete one first.` };
+  return { ok: true, duplicate: false, item: { id: id || `bill_${now}`, title, amountPaise, cycle, nextDue, createdAt: now, updatedAt: now, lastPaidAt: 0 } };
+}
+export function findBill(existing = [], query = '') {
+  const bills = normalizeBills(existing);
+  const q = cleanBillText(query).replace(/\?+$/, '');
+  if (!q) return null;
+  if (/^\d{1,3}$/.test(q)) return bills[Number(q) - 1] || null;
+  const exact = bills.find((b) => b.title.toLowerCase() === q.toLowerCase());
+  if (exact) return exact;
+  const partial = bills.filter((b) => b.title.toLowerCase().includes(q.toLowerCase()));
+  return partial.length === 1 ? partial[0] : null;
+}
+// Mark one bill paid: monthly/yearly move exactly one cycle forward from
+// the due date that was paid; a one-off bill is removed. Returns the new
+// list plus what happened, or null when the bill is not in the list.
+export function payBill(existing = [], billId = '', now = Date.now()) {
+  const bills = normalizeBills(existing);
+  const item = bills.find((b) => b.id === billId);
+  if (!item) return null;
+  if (item.cycle === 'once') {
+    return { bills: bills.filter((b) => b.id !== item.id), item, removed: true, nextDue: null };
+  }
+  const nextDue = advanceBillDate(item.nextDue, item.cycle);
+  if (!nextDue) return null;
+  const updated = { ...item, nextDue, lastPaidAt: now, updatedAt: now };
+  return { bills: normalizeBills(bills.map((b) => (b.id === item.id ? updated : b))), item: updated, removed: false, nextDue };
+}
+export function upcomingBills(existing = [], now = Date.now(), withinDays = 7) {
+  return normalizeBills(existing)
+    .map((item) => ({ item, days: daysUntilCountdown(item.nextDue, now) }))
+    .filter((b) => b.days !== null && b.days <= withinDays)
+    .sort((a, b) => a.days - b.days || a.item.title.localeCompare(b.item.title));
+}
+export function billsText(existing = [], now = Date.now()) {
+  const bills = normalizeBills(existing);
+  if (!bills.length) return 'No bills saved yet. Say "add bill Netflix | 649 | monthly | 2027-01-05", or add one in Tasks → Bills. Kept only on this device — Memo Ai never pays them.';
+  const monthlyPaise = bills.filter((b) => b.cycle === 'monthly').reduce((sum, b) => sum + b.amountPaise, 0);
+  const dueSoon = upcomingBills(bills, now, 7);
+  const lines = [`Bills & subscriptions (${bills.length}) — soonest due first${monthlyPaise ? ` · monthly bills total ${formatMoney(monthlyPaise)}` : ''}${dueSoon.length ? ` · ${dueSoon.length} due within 7 days` : ''}:`];
+  bills.slice(0, 20).forEach((b, i) => {
+    const days = daysUntilCountdown(b.nextDue, now);
+    lines.push(`${i + 1}. **${b.title}** · ${formatMoney(b.amountPaise)} ${billCycleText(b.cycle)} · ${formatCountdownDate(b.nextDue)} — ${billWhenText(days)}`);
+  });
+  if (bills.length > 20) lines.push(`…and ${bills.length - 20} more in Tasks → Bills.`);
+  lines.push('', 'Say "paid bill 1" when you pay one, or "delete bill 1" to remove one.');
+  return lines.join('\n');
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
-// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people and countdowns.
+// memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns and bills.
 // Pure/on-device: no AI call, nothing leaves the device. Every word in the
 // query must match somewhere in an item (AND); title hits rank first.
 export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
@@ -2066,13 +2244,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const e of normalizeExpenses(data.expenses || [])) add('Expense', e.id, `${formatMoney(e.amountPaise)} — ${e.title}`, e.category, e.createdAt);
   for (const p of normalizePeople(data.people || [])) add('Person', p.id, p.name, `${p.notes.join(' ')}${p.birthday ? ` birthday ${formatBirthday(p.birthday)}` : ''}`, p.updatedAt);
   for (const c of normalizeCountdowns(data.countdowns || [])) add('Countdown', c.id, c.title, `${formatCountdownDate(c.date)} ${c.date}`, c.updatedAt);
+  for (const b of normalizeBills(data.bills || [])) add('Bill', b.id, `${b.title} — ${formatMoney(b.amountPaise)} ${billCycleText(b.cycle)}`, `due ${formatCountdownDate(b.nextDue)} ${b.nextDue}`, b.updatedAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people and countdowns on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns and bills on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];

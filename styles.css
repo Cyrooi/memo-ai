@@ -2861,3 +2861,8 @@ button.find-row{cursor:pointer}
 /* Countdowns (v43) */
 #countdownForm .field { margin-bottom: 12px; }
 .countdown-row { align-items: flex-start; }
+
+/* Bills & subscriptions (v44) */
+#billForm .field { margin-bottom: 12px; }
+.bill-row { align-items: flex-start; }
+.bill-paid-btn { flex: 0 0 auto; }
