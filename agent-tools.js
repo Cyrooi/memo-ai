@@ -728,7 +728,9 @@ export const SLASH_COMMANDS = [
   { name: 'artifacts', hint: 'Your saved artifacts (code blocks)', usage: '/artifacts', needsArg: false },
   { name: 'projects', hint: 'Your projects and which one is active', usage: '/projects', needsArg: false },
   { name: 'project', hint: 'Add a project, or /project off', usage: '/project SkyRaahi | Keep replies short', needsArg: true },
-  { name: 'saved', hint: 'Your saved messages (bookmarks)', usage: '/saved', needsArg: false }
+  { name: 'saved', hint: 'Your saved messages (bookmarks)', usage: '/saved', needsArg: false },
+  { name: 'checklists', hint: 'Your checklists and what is ticked', usage: '/checklists', needsArg: false },
+  { name: 'checklist', hint: 'Add a checklist', usage: '/checklist Packing: passport, charger', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -741,7 +743,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -777,6 +779,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'projects': return { text: 'my projects' };
     case 'project': return /^(off|none|stop)$/i.test(arg) ? { text: 'project off' } : { text: `add project ${arg}` };
     case 'saved': return { text: 'my saved' };
+    case 'checklists': return { text: 'my checklists' };
+    case 'checklist': return { text: `add checklist ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -1233,6 +1237,88 @@ export function savedMessagesText(existing = []) {
   return lines.join('\n');
 }
 
+
+// ---------- Checklists (v38) ----------
+// Muse-style tick-off lists on-device: packing, shopping, steps for a job.
+// Create in Tasks → Checklists or in chat "add checklist Packing: passport,
+// charger, shoes"; tick items there or with "tick checklist 1 item 2"
+// (again to untick). No AI call, no server, rides in backup. Oversize lists
+// are refused with a reason, never truncated.
+const CHECKLIST_MAX = 30;
+const CHECKLIST_MAX_ITEMS = 50;
+const CHECKLIST_MAX_TITLE = 80;
+const CHECKLIST_MAX_ITEM = 200;
+function cleanChecklistItems(raw) {
+  const parts = Array.isArray(raw) ? raw : String(raw || '').split(/[,\n;]+/);
+  return parts.map((x) => {
+    if (x && typeof x === 'object') return { text: String(x.text || '').replace(/\s+/g, ' ').trim(), done: Boolean(x.done) };
+    return { text: String(x || '').replace(/\s+/g, ' ').trim(), done: false };
+  }).filter((x) => x.text);
+}
+export function normalizeChecklists(list = []) {
+  const seenIds = new Set();
+  const out = [];
+  for (const c of Array.isArray(list) ? list : []) {
+    const title = String(c?.title || '').replace(/\s+/g, ' ').trim();
+    const items = cleanChecklistItems(c?.items).filter((x) => x.text.length <= CHECKLIST_MAX_ITEM).slice(0, CHECKLIST_MAX_ITEMS);
+    if (!title || title.length > CHECKLIST_MAX_TITLE || !items.length) continue;
+    let id = typeof c?.id === 'string' && c.id ? c.id : '';
+    if (id && seenIds.has(id)) continue;
+    if (!id) {
+      id = `checklist_${out.length}`;
+      let n = 2;
+      while (seenIds.has(id)) id = `checklist_${out.length}_${n++}`;
+    }
+    seenIds.add(id);
+    out.push({ id, title, items, createdAt: Number(c?.createdAt) || 0, updatedAt: Number(c?.updatedAt) || 0 });
+    if (out.length >= CHECKLIST_MAX) break;
+  }
+  return out;
+}
+export function makeChecklist(input = {}, existing = [], { id = '', now = Date.now() } = {}) {
+  const title = String(input?.title || '').replace(/\s+/g, ' ').trim();
+  if (!title) return { ok: false, reason: 'Give the checklist a title, like "add checklist Packing: passport, charger".' };
+  if (title.length > CHECKLIST_MAX_TITLE) return { ok: false, reason: `Checklist title is too long (max ${CHECKLIST_MAX_TITLE} characters). Nothing was saved.` };
+  const items = cleanChecklistItems(input?.items);
+  if (!items.length) return { ok: false, reason: 'Add at least one item after the colon, like "add checklist Packing: passport, charger".' };
+  if (items.length > CHECKLIST_MAX_ITEMS) return { ok: false, reason: `That checklist has ${items.length} items (max ${CHECKLIST_MAX_ITEMS}). Nothing was saved — split it into two lists.` };
+  const long = items.find((x) => x.text.length > CHECKLIST_MAX_ITEM);
+  if (long) return { ok: false, reason: `One item is too long (max ${CHECKLIST_MAX_ITEM} characters): "${long.text.slice(0, 60)}…". Nothing was saved.` };
+  const lists = normalizeChecklists(existing);
+  if (lists.length >= CHECKLIST_MAX) return { ok: false, reason: `Checklists is full (${CHECKLIST_MAX} lists). Delete one in Tasks → Checklists first.` };
+  return { ok: true, checklist: { id: id || `checklist_${now}`, title, items, createdAt: now, updatedAt: now } };
+}
+// Parse "Packing: passport, charger" (title before first colon or |).
+export function parseChecklistInput(raw = '') {
+  const s = String(raw || '').trim();
+  const m = s.match(/^([^:|]{1,80})[:|]\s*([\s\S]+)$/);
+  if (!m) return { title: s, items: [] };
+  return { title: m[1].trim(), items: m[2] };
+}
+export function toggleChecklistItem(existing = [], { index = 0, item = 0, now = Date.now() } = {}) {
+  const lists = normalizeChecklists(existing);
+  const list = lists[Number(index) - 1];
+  if (!list) return { ok: false, reason: 'No checklist with that number. Say "my checklists" to see the list.' };
+  const it = list.items[Number(item) - 1];
+  if (!it) return { ok: false, reason: `Checklist ${index} (${list.title}) has ${list.items.length} item${list.items.length === 1 ? '' : 's'}. Say "my checklists" to see them.` };
+  it.done = !it.done;
+  list.updatedAt = now;
+  const doneCount = list.items.filter((x) => x.done).length;
+  return { ok: true, checklists: lists, checklist: list, item: it, doneCount, total: list.items.length };
+}
+export function checklistsText(existing = []) {
+  const lists = normalizeChecklists(existing);
+  if (!lists.length) return 'No checklists yet. Say "add checklist Packing: passport, charger, shoes" or add one in Tasks → Checklists. Kept only on this device.';
+  const lines = ['Your checklists:'];
+  lists.forEach((c, i) => {
+    const done = c.items.filter((x) => x.done).length;
+    lines.push(`${i + 1}. **${c.title}** — ${done}/${c.items.length} done${done === c.items.length ? ' ✓ all done' : ''}`);
+    c.items.forEach((x, j) => lines.push(`   ${x.done ? '☑' : '☐'} ${j + 1}. ${x.text}`));
+  });
+  lines.push('', 'Say "tick checklist 1 item 2" to tick or untick, or "delete checklist 1" to remove a list.');
+  return lines.join('\n');
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
 // memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects and saved messages.
@@ -1270,13 +1356,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const a of normalizeArtifacts(data.artifacts || [])) add('Artifact', a.id, a.title, a.code, a.updatedAt || a.createdAt);
   for (const p of normalizeProjects(data.projects || [])) add('Project', p.id, p.name, p.instructions, p.updatedAt || p.createdAt);
   for (const s of normalizeSavedMessages(data.savedMessages || [])) add('Saved message', s.id, s.text.replace(/\s+/g, ' ').slice(0, 80), `${s.text} ${s.chatTitle}`, s.savedAt);
+  for (const c of normalizeChecklists(data.checklists || [])) add('Checklist', c.id, c.title, c.items.map((x) => x.text).join(' '), c.updatedAt || c.createdAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects and saved messages on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages and checklists on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];

@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=37';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=38';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=37';
+} from './web-tools.js?v=38';
 import {
   runPython,
   extractPdfText,
@@ -71,10 +71,15 @@ import {
   activeProjectPrompt,
   normalizeSavedMessages,
   makeSavedMessage,
-  savedMessagesText
-} from './agent-tools.js?v=37';
+  savedMessagesText,
+  normalizeChecklists,
+  makeChecklist,
+  parseChecklistInput,
+  toggleChecklistItem,
+  checklistsText
+} from './agent-tools.js?v=38';
 
-const APP_VERSION = 'v37';
+const APP_VERSION = 'v38';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -101,7 +106,8 @@ const STORAGE_KEYS = {
   artifacts: 'memo-ai:v1:artifacts',
   projects: 'memo-ai:v1:projects',
   activeProjectId: 'memo-ai:v1:activeProjectId',
-  savedMessages: 'memo-ai:v1:savedMessages'
+  savedMessages: 'memo-ai:v1:savedMessages',
+  checklists: 'memo-ai:v1:checklists'
 };
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
@@ -253,6 +259,7 @@ let projects = normalizeProjects(loadJson(STORAGE_KEYS.projects, []));
 let activeProjectId = localStorage.getItem(STORAGE_KEYS.activeProjectId) || '';
 if (!projects.some((p) => p.id === activeProjectId)) activeProjectId = '';
 let savedMessages = normalizeSavedMessages(loadJson(STORAGE_KEYS.savedMessages, []));
+let checklists = normalizeChecklists(loadJson(STORAGE_KEYS.checklists, []));
 let pendingGithubWrite = null;
 // Conversation library (v24)
 let chatSearchQuery = '';
@@ -407,6 +414,11 @@ const projectsListEl = el('projectsList');
 const projectsEmptyEl = el('projectsEmpty');
 const savedMessagesListEl = el('savedMessagesList');
 const savedMessagesEmptyEl = el('savedMessagesEmpty');
+const checklistForm = el('checklistForm');
+const checklistTitleInput = el('checklistTitleInput');
+const checklistItemsInput = el('checklistItemsInput');
+const checklistsListEl = el('checklistsList');
+const checklistsEmptyEl = el('checklistsEmpty');
 const importIcsInput = el('importIcsInput');
 const exportIcsBtn = el('exportIcsBtn');
 const githubTokenInput = el('githubTokenInput');
@@ -858,11 +870,37 @@ function makeSaveMessageBtn(msg) {
   });
   return btn;
 }
+
+function persistChecklists() { saveJson(STORAGE_KEYS.checklists, checklists); renderChecklists(); }
+function addChecklist(raw) {
+  const made = makeChecklist(parseChecklistInput(raw), checklists, { id: uid('checklist') });
+  if (!made.ok) return made;
+  checklists = [...checklists, made.checklist];
+  persistChecklists();
+  return made;
+}
+function renderChecklists() {
+  if (!checklistsListEl) return;
+  checklistsListEl.innerHTML = checklists.map((c) => {
+    const done = c.items.filter((x) => x.done).length;
+    const pct = c.items.length ? Math.round((done / c.items.length) * 100) : 0;
+    return `
+    <div class="goal-row">
+      <div class="goal-head"><span class="task-title">${escapeHtml(c.title)}</span><span class="find-kind">${done}/${c.items.length} done</span>
+      <button type="button" class="memory-del-btn" data-delete-checklist="${escapeHtml(c.id)}" aria-label="Delete checklist ${escapeHtml(c.title)}">×</button></div>
+      <div class="goal-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${escapeHtml(c.title)} progress"><span style="width:${pct}%"></span></div>
+      <div class="checklist-items">
+        ${c.items.map((x, j) => `<label class="checklist-item${x.done ? ' is-done' : ''}"><input type="checkbox" data-checklist-item="${escapeHtml(c.id)}:${j}"${x.done ? ' checked' : ''}><span>${escapeHtml(x.text)}</span></label>`).join('')}
+      </div>
+    </div>`;
+  }).join('');
+  if (checklistsEmptyEl) checklistsEmptyEl.hidden = checklists.length > 0;
+}
 function renderFindResults(query) {
   if (!findResultsEl) return;
   const q = String(query || '').trim();
   if (!q) { findResultsEl.innerHTML = ''; return; }
-  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages }, q);
+  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists }, q);
   if (!rows.length) { findResultsEl.innerHTML = `<p class="field-hint">Nothing on this device matches “${escapeHtml(q)}”. Try fewer words.</p>`; return; }
   findResultsEl.innerHTML = rows.map((r) => {
     const action = (r.kind === 'Chat' || r.kind === 'Archived chat') && r.id ? ` data-find-chat="${escapeHtml(r.id)}"`
@@ -1010,9 +1048,32 @@ function parseAgentCommand(raw) {
     const preview = gone.text.replace(/\s+/g, ' ');
     return { reply: `Deleted saved message ${m[1]}: ${preview.slice(0, 120)}${preview.length > 120 ? '…' : ''}`, tool: 'Saved messages' };
   }
+  m = text.match(/^(?:please\s+)?(?:add checklist|new checklist|create checklist)[:\s]+(.+)$/i);
+  if (m && !text.endsWith('?')) {
+    const made = addChecklist(m[1]);
+    return { reply: made.ok ? `Checklist added: **${made.checklist.title}** (${made.checklist.items.length} item${made.checklist.items.length === 1 ? '' : 's'})\n${made.checklist.items.map((x, j) => `☐ ${j + 1}. ${x.text}`).join('\n')}\n\nTick one with "tick checklist ${checklists.length} item 1", or open Tasks → Checklists.` : made.reason, tool: 'Checklists' };
+  }
+  if (/^(my checklists|show( my)? checklists|list checklists|what are my checklists)\??$/.test(lower)) {
+    return { reply: checklistsText(checklists), tool: 'Checklists' };
+  }
+  m = lower.match(/^(?:tick|untick|check|uncheck)(?:\s+off)?(?:\s+checklist)?\s+(\d{1,3})(?:\s+item)?\s+(\d{1,3})$/);
+  if (m) {
+    const res = toggleChecklistItem(checklists, { index: Number(m[1]), item: Number(m[2]) });
+    if (!res.ok) return { reply: res.reason, tool: 'Checklists' };
+    checklists = res.checklists; persistChecklists();
+    return { reply: `${res.item.done ? '☑' : '☐'} **${res.item.text}** (${res.checklist.title}) — ${res.doneCount}/${res.total} done${res.doneCount === res.total ? ' ✓ all done!' : ''}`, tool: 'Checklists' };
+  }
+  m = lower.match(/^(?:delete|remove) checklist\s+(\d{1,3})$/);
+  if (m) {
+    const gone = checklists[Number(m[1]) - 1];
+    if (!gone) return { reply: 'No checklist with that number. Say "my checklists" to see the list.', tool: 'Checklists' };
+    checklists = checklists.filter((x) => x.id !== gone.id);
+    persistChecklists();
+    return { reply: `Deleted checklist: **${gone.title}**`, tool: 'Checklists' };
+  }
   m = text.match(/^(?:please\s+)?(?:find|search my (?:stuff|device|notes|chats|memos)|look up in my (?:stuff|notes))[:\s]+(.+)$/i);
   if (m && !text.endsWith('?')) {
-    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages }, m[1].trim()), tool: 'Find everything' };
+    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists }, m[1].trim()), tool: 'Find everything' };
   }
   if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
     const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
@@ -1036,7 +1097,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=37' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=38' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1048,7 +1109,7 @@ function checkDueReminders() {
   reminders.filter((r) => !r.fired && r.dueAt <= now).forEach((r) => { fireReminder(r); });
 }
 function renderTasks() {
-  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects(); renderSavedMessages();
+  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects(); renderSavedMessages(); renderChecklists();
   if (taskCountBadge) taskCountBadge.textContent = String(tasks.filter((t) => !t.done).length);
   if (!tasksListEl) return;
   const sorted = [...tasks].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
@@ -3646,7 +3707,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists code blocks saved with the Save button on a code block, kept in Tasks → Artifacts with Preview for HTML, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects and saved messages on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /checklists /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists code blocks saved with the Save button on a code block, kept in Tasks → Artifacts with Preview for HTML, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and checklists (\"add checklist Packing: passport, charger\", \"my checklists\" or /checklists, \"tick checklist 1 item 2\" — tick-off lists in Tasks → Checklists), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages and checklists on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const projectBlock = activeProjectPrompt(projects, activeProjectId);
     if (projectBlock) sysParts.push(projectBlock);
@@ -4611,8 +4672,37 @@ function bindEvents() {
       showToast('Saved message deleted');
       return;
     }
+    const delChecklist = e.target.closest('[data-delete-checklist]');
+    if (delChecklist) {
+      const gone = checklists.find((x) => x.id === delChecklist.dataset.deleteChecklist);
+      checklists = checklists.filter((x) => x.id !== delChecklist.dataset.deleteChecklist);
+      persistChecklists();
+      showToast(gone ? `Checklist deleted: ${gone.title}` : 'Checklist deleted');
+      return;
+    }
     const delR = e.target.closest('[data-delete-reminder]');
     if (delR) { reminders = reminders.filter((x) => x.id !== delR.dataset.deleteReminder); persistReminders(); }
+  });
+  checklistForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const title = checklistTitleInput.value.trim();
+    const items = checklistItemsInput.value.trim();
+    const made = addChecklist(items ? `${title}: ${items}` : title);
+    if (!made.ok) { showToast(made.reason); return; }
+    checklistTitleInput.value = '';
+    checklistItemsInput.value = '';
+    showToast(`Checklist added: ${made.checklist.title}`);
+  });
+  checklistsListEl?.addEventListener('change', (e) => {
+    const box = e.target.closest('[data-checklist-item]');
+    if (!box) return;
+    const [id, j] = box.dataset.checklistItem.split(':');
+    const idx = checklists.findIndex((x) => x.id === id);
+    if (idx < 0) return;
+    const res = toggleChecklistItem(checklists, { index: idx + 1, item: Number(j) + 1 });
+    if (!res.ok) { renderChecklists(); return; }
+    checklists = res.checklists;
+    persistChecklists();
   });
   refreshBriefingBtn?.addEventListener('click', () => { renderDailyBriefing(); showToast('Briefing refreshed locally'); });
   importIcsInput?.addEventListener('change', async () => {
@@ -4969,7 +5059,8 @@ function bindEvents() {
       artifacts,
       projects,
       activeProjectId,
-      savedMessages
+      savedMessages,
+      checklists
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -5039,7 +5130,8 @@ function bindEvents() {
       const validArtifacts = Array.isArray(data.artifacts) ? normalizeArtifacts(data.artifacts) : null;
       const validProjects = Array.isArray(data.projects) ? normalizeProjects(data.projects) : null;
       const validSavedMessages = Array.isArray(data.savedMessages) ? normalizeSavedMessages(data.savedMessages) : null;
-      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects && !validSavedMessages) {
+      const validChecklists = Array.isArray(data.checklists) ? normalizeChecklists(data.checklists) : null;
+      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects && !validSavedMessages && !validChecklists) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -5066,6 +5158,7 @@ function bindEvents() {
         persistProjects();
       }
       if (validSavedMessages) { savedMessages = validSavedMessages; persistSavedMessages(); }
+      if (validChecklists) { checklists = validChecklists; persistChecklists(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -5123,7 +5216,7 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages and saved GitHub/Worker tokens on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists and saved GitHub/Worker tokens on this device?')) return;
     chats = [];
     memos = [];
     memories = [];
@@ -5137,6 +5230,8 @@ function bindEvents() {
     projects = [];
     activeProjectId = '';
     savedMessages = [];
+    checklists = [];
+    persistChecklists();
     persistSavedMessages();
     persistProjects();
     persistSavedPrompts();

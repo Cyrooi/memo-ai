@@ -2830,3 +2830,9 @@ button.find-row{cursor:pointer}
 /* Projects (v36) */
 .goal-row.project-active{border-left:3px solid var(--accent,#6c5ce7);padding-left:10px}
 #projectForm .field{margin-bottom:12px}
+
+/* Checklists (v38) */
+.checklist-items { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.checklist-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px; border-radius: 10px; cursor: pointer; }
+.checklist-item input[type="checkbox"] { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--accent, #6c5ce7); }
+.checklist-item.is-done span { text-decoration: line-through; opacity: 0.6; }
