@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=38';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=39';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=38';
+} from './web-tools.js?v=39';
 import {
   runPython,
   extractPdfText,
@@ -76,10 +76,16 @@ import {
   makeChecklist,
   parseChecklistInput,
   toggleChecklistItem,
-  checklistsText
-} from './agent-tools.js?v=38';
+  checklistsText,
+  parseFocusInput,
+  validateFocusInput,
+  normalizeFocusSessions,
+  formatFocusClock,
+  focusStats,
+  focusSessionsText
+} from './agent-tools.js?v=39';
 
-const APP_VERSION = 'v38';
+const APP_VERSION = 'v39';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -107,7 +113,9 @@ const STORAGE_KEYS = {
   projects: 'memo-ai:v1:projects',
   activeProjectId: 'memo-ai:v1:activeProjectId',
   savedMessages: 'memo-ai:v1:savedMessages',
-  checklists: 'memo-ai:v1:checklists'
+  checklists: 'memo-ai:v1:checklists',
+  focusSessions: 'memo-ai:v1:focusSessions',
+  focusTimer: 'memo-ai:v1:focusTimer'
 };
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
@@ -260,6 +268,19 @@ let activeProjectId = localStorage.getItem(STORAGE_KEYS.activeProjectId) || '';
 if (!projects.some((p) => p.id === activeProjectId)) activeProjectId = '';
 let savedMessages = normalizeSavedMessages(loadJson(STORAGE_KEYS.savedMessages, []));
 let checklists = normalizeChecklists(loadJson(STORAGE_KEYS.checklists, []));
+let focusSessions = normalizeFocusSessions(loadJson(STORAGE_KEYS.focusSessions, []));
+let focusTimer = (() => {
+  const t = loadJson(STORAGE_KEYS.focusTimer, null);
+  if (!t || typeof t !== 'object') return null;
+  const label = String(t.label || '').trim();
+  const minutes = Number(t.minutes);
+  const endsAt = Number(t.endsAt) || 0;
+  const pausedRemainingMs = Number(t.pausedRemainingMs) || 0;
+  if (!label || !Number.isInteger(minutes) || minutes < 1 || minutes > 180) return null;
+  if (!(endsAt > 0) && !(pausedRemainingMs > 0)) return null;
+  return { label, minutes, startedAt: Number(t.startedAt) || Date.now(), endsAt, pausedRemainingMs };
+})();
+let focusTickId = null;
 let pendingGithubWrite = null;
 // Conversation library (v24)
 let chatSearchQuery = '';
@@ -419,6 +440,18 @@ const checklistTitleInput = el('checklistTitleInput');
 const checklistItemsInput = el('checklistItemsInput');
 const checklistsListEl = el('checklistsList');
 const checklistsEmptyEl = el('checklistsEmpty');
+const focusForm = el('focusForm');
+const focusLabelInput = el('focusLabelInput');
+const focusMinutesInput = el('focusMinutesInput');
+const focusDisplayEl = el('focusDisplay');
+const focusClockEl = el('focusClock');
+const focusNowLabelEl = el('focusNowLabel');
+const focusBarEl = el('focusBar');
+const focusPauseBtn = el('focusPauseBtn');
+const focusStopBtn = el('focusStopBtn');
+const focusStatsEl = el('focusStats');
+const focusSessionsListEl = el('focusSessionsList');
+const focusEmptyEl = el('focusEmpty');
 const importIcsInput = el('importIcsInput');
 const exportIcsBtn = el('exportIcsBtn');
 const githubTokenInput = el('githubTokenInput');
@@ -896,11 +929,114 @@ function renderChecklists() {
   }).join('');
   if (checklistsEmptyEl) checklistsEmptyEl.hidden = checklists.length > 0;
 }
+
+function persistFocusSessions() { saveJson(STORAGE_KEYS.focusSessions, focusSessions); renderFocus(); }
+function persistFocusTimer() {
+  if (focusTimer) saveJson(STORAGE_KEYS.focusTimer, focusTimer);
+  else { try { localStorage.removeItem(STORAGE_KEYS.focusTimer); } catch {} }
+  renderFocus();
+}
+function focusRemainingMs(now = Date.now()) {
+  if (!focusTimer) return 0;
+  if (focusTimer.pausedRemainingMs > 0) return focusTimer.pausedRemainingMs;
+  return Math.max(0, focusTimer.endsAt - now);
+}
+function startFocus(raw) {
+  if (focusTimer) return { ok: false, reason: `A focus timer is already ${focusTimer.pausedRemainingMs > 0 ? 'paused' : 'running'}: **${focusTimer.label}** (${formatFocusClock(focusRemainingMs())} left). Say "stop focus" first, or "resume focus" if it is paused.` };
+  const made = validateFocusInput(parseFocusInput(raw));
+  if (!made.ok) return made;
+  const now = Date.now();
+  focusTimer = { label: made.label, minutes: made.minutes, startedAt: now, endsAt: now + made.minutes * 60000, pausedRemainingMs: 0 };
+  persistFocusTimer();
+  ensureFocusTick();
+  ensureNotificationPermission();
+  return { ok: true, ...made };
+}
+function pauseFocus() {
+  if (!focusTimer) return { ok: false, reason: 'No focus timer is running. Say "start focus 25 Galileo study".' };
+  if (focusTimer.pausedRemainingMs > 0) return { ok: false, reason: `Focus is already paused: **${focusTimer.label}** (${formatFocusClock(focusRemainingMs())} left). Say "resume focus".` };
+  focusTimer = { ...focusTimer, pausedRemainingMs: Math.max(1000, focusTimer.endsAt - Date.now()), endsAt: 0 };
+  persistFocusTimer();
+  return { ok: true, label: focusTimer.label, remaining: formatFocusClock(focusRemainingMs()) };
+}
+function resumeFocus() {
+  if (!focusTimer) return { ok: false, reason: 'No focus timer to resume. Say "start focus 25 Galileo study".' };
+  if (!(focusTimer.pausedRemainingMs > 0)) return { ok: false, reason: `Focus is already running: **${focusTimer.label}** (${formatFocusClock(focusRemainingMs())} left).` };
+  focusTimer = { ...focusTimer, endsAt: Date.now() + focusTimer.pausedRemainingMs, pausedRemainingMs: 0 };
+  persistFocusTimer();
+  ensureFocusTick();
+  return { ok: true, label: focusTimer.label, remaining: formatFocusClock(focusRemainingMs()) };
+}
+function stopFocus() {
+  if (!focusTimer) return { ok: false, reason: 'No focus timer is running.' };
+  const gone = focusTimer;
+  focusTimer = null;
+  persistFocusTimer();
+  return { ok: true, label: gone.label };
+}
+async function completeFocus() {
+  if (!focusTimer) return;
+  const done = focusTimer;
+  focusTimer = null;
+  focusSessions = normalizeFocusSessions([{ id: uid('focus'), label: done.label, minutes: done.minutes, startedAt: done.startedAt, endedAt: Date.now() }, ...focusSessions]);
+  persistFocusTimer();
+  persistFocusSessions();
+  const stats = focusStats(focusSessions);
+  showToast(`Focus done: ${done.label} (${done.minutes} min) — today ${stats.todayMinutes} min`);
+  try {
+    if ('Notification' in window && Notification.permission === 'granted') {
+      const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
+      if (swRegistration && swRegistration.showNotification) {
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=39' });
+      } else {
+        new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
+      }
+    }
+  } catch { /* toast already shown */ }
+}
+function tickFocus() {
+  if (!focusTimer) return;
+  if (!(focusTimer.pausedRemainingMs > 0) && focusTimer.endsAt <= Date.now()) { completeFocus(); return; }
+  renderFocusClock();
+}
+function ensureFocusTick() {
+  if (focusTickId) return;
+  focusTickId = setInterval(tickFocus, 1000);
+}
+function renderFocusClock() {
+  if (!focusDisplayEl) return;
+  if (!focusTimer) { focusDisplayEl.hidden = true; return; }
+  focusDisplayEl.hidden = false;
+  const remaining = focusRemainingMs();
+  if (focusClockEl) focusClockEl.textContent = formatFocusClock(remaining);
+  if (focusNowLabelEl) focusNowLabelEl.textContent = `${focusTimer.label} · ${focusTimer.minutes} min${focusTimer.pausedRemainingMs > 0 ? ' · paused' : ''}`;
+  if (focusBarEl) {
+    const pct = Math.min(100, Math.max(0, Math.round((1 - remaining / (focusTimer.minutes * 60000)) * 100)));
+    focusBarEl.style.width = `${pct}%`;
+  }
+  if (focusPauseBtn) focusPauseBtn.textContent = focusTimer.pausedRemainingMs > 0 ? 'Resume' : 'Pause';
+}
+function renderFocus() {
+  renderFocusClock();
+  const stats = focusStats(focusSessions);
+  if (focusStatsEl) focusStatsEl.textContent = focusSessions.length
+    ? `Today: ${stats.todayMinutes} min in ${stats.todayCount} session${stats.todayCount === 1 ? '' : 's'} · All time: ${stats.totalMinutes} min in ${stats.totalCount}.`
+    : '';
+  if (focusSessionsListEl) {
+    focusSessionsListEl.innerHTML = focusSessions.slice(0, 10).map((f) => `
+    <div class="task-row">
+      <span class="task-bell" aria-hidden="true">◔</span>
+      <span class="task-title">${escapeHtml(f.label)}<small class="task-due">${f.minutes} min · ${escapeHtml(new Date(f.endedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</small></span>
+      <button type="button" class="memory-del-btn" data-delete-focus="${escapeHtml(f.id)}" aria-label="Delete focus session ${escapeHtml(f.label)}">×</button>
+    </div>`).join('');
+  }
+  if (focusEmptyEl) focusEmptyEl.hidden = focusSessions.length > 0;
+}
 function renderFindResults(query) {
   if (!findResultsEl) return;
   const q = String(query || '').trim();
   if (!q) { findResultsEl.innerHTML = ''; return; }
-  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists }, q);
+  const rows = searchEverything({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions }, q);
   if (!rows.length) { findResultsEl.innerHTML = `<p class="field-hint">Nothing on this device matches “${escapeHtml(q)}”. Try fewer words.</p>`; return; }
   findResultsEl.innerHTML = rows.map((r) => {
     const action = (r.kind === 'Chat' || r.kind === 'Archived chat') && r.id ? ` data-find-chat="${escapeHtml(r.id)}"`
@@ -1071,9 +1207,40 @@ function parseAgentCommand(raw) {
     persistChecklists();
     return { reply: `Deleted checklist: **${gone.title}**`, tool: 'Checklists' };
   }
+  m = text.match(/^(?:please\s+)?(?:start|begin)(?:\s+a)?\s+focus(?:\s+(?:timer|session))?[:\s]*(.*)$/i)
+    || text.match(/^(?:please\s+)?focus\s+(?:timer|session)[:\s]+(.+)$/i)
+    || text.match(/^(?:please\s+)?focus\s+(\d{1,3}\b.*)$/i);
+  if (m && !text.endsWith('?')) {
+    const made = startFocus(m[1] || '25');
+    return { reply: made.ok ? `Focus started: **${made.label}** — ${made.minutes} minute${made.minutes === 1 ? '' : 's'} ⏳\n\nThe countdown is in Tasks → Focus timer. Say "pause focus", "resume focus" or "stop focus". It rings while Memo Ai is open or installed and recently used; there is no background push yet.` : made.reason, tool: 'Focus timer' };
+  }
+  if (/^(pause focus|focus pause)$/.test(lower)) {
+    const res = pauseFocus();
+    return { reply: res.ok ? `Focus paused: **${res.label}** (${res.remaining} left). Say "resume focus" when ready.` : res.reason, tool: 'Focus timer' };
+  }
+  if (/^(resume focus|focus resume|continue focus)$/.test(lower)) {
+    const res = resumeFocus();
+    return { reply: res.ok ? `Focus resumed: **${res.label}** (${res.remaining} left) ⏳` : res.reason, tool: 'Focus timer' };
+  }
+  if (/^(stop focus|cancel focus|end focus|focus stop)$/.test(lower)) {
+    const res = stopFocus();
+    return { reply: res.ok ? `Focus stopped: **${res.label}**. Only finished sessions are added to the log.` : res.reason, tool: 'Focus timer' };
+  }
+  if (/^(my focus( sessions| log)?|focus log|focus stats|show( my)? focus( sessions| log)?)\??$/.test(lower)) {
+    const active = focusTimer ? `Now ${focusTimer.pausedRemainingMs > 0 ? 'paused' : 'running'}: **${focusTimer.label}** (${formatFocusClock(focusRemainingMs())} left)\n\n` : '';
+    return { reply: active + focusSessionsText(focusSessions), tool: 'Focus timer' };
+  }
+  m = lower.match(/^(?:delete|remove) focus(?: session)?\s+(\d{1,3})$/);
+  if (m) {
+    const gone = focusSessions[Number(m[1]) - 1];
+    if (!gone) return { reply: 'No focus session with that number. Say "my focus sessions" to see the log.', tool: 'Focus timer' };
+    focusSessions = focusSessions.filter((x) => x.id !== gone.id);
+    persistFocusSessions();
+    return { reply: `Deleted focus session: **${gone.label}** (${gone.minutes} min)`, tool: 'Focus timer' };
+  }
   m = text.match(/^(?:please\s+)?(?:find|search my (?:stuff|device|notes|chats|memos)|look up in my (?:stuff|notes))[:\s]+(.+)$/i);
   if (m && !text.endsWith('?')) {
-    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists }, m[1].trim()), tool: 'Find everything' };
+    return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions }, m[1].trim()), tool: 'Find everything' };
   }
   if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
     const upcoming = reminders.filter((r) => !r.fired).sort((a, b) => a.dueAt - b.dueAt);
@@ -1097,7 +1264,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=38' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=39' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1109,7 +1276,7 @@ function checkDueReminders() {
   reminders.filter((r) => !r.fired && r.dueAt <= now).forEach((r) => { fireReminder(r); });
 }
 function renderTasks() {
-  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects(); renderSavedMessages(); renderChecklists();
+  renderDailyBriefing(); renderCalendar(); renderGoals(); renderHabits(); renderArtifacts(); renderProjects(); renderSavedMessages(); renderChecklists(); renderFocus();
   if (taskCountBadge) taskCountBadge.textContent = String(tasks.filter((t) => !t.done).length);
   if (!tasksListEl) return;
   const sorted = [...tasks].sort((a, b) => (a.done - b.done) || (b.createdAt - a.createdAt));
@@ -3707,7 +3874,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /checklists /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists code blocks saved with the Save button on a code block, kept in Tasks → Artifacts with Preview for HTML, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and checklists (\"add checklist Packing: passport, charger\", \"my checklists\" or /checklists, \"tick checklist 1 item 2\" — tick-off lists in Tasks → Checklists), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages and checklists on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /checklists /focus /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists code blocks saved with the Save button on a code block, kept in Tasks → Artifacts with Preview for HTML, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and checklists (\"add checklist Packing: passport, charger\", \"my checklists\" or /checklists, \"tick checklist 1 item 2\" — tick-off lists in Tasks → Checklists), and focus timer (\"start focus 25 Galileo study\" or /focus 25 …, \"pause/resume/stop focus\", \"my focus sessions\" — timed work sessions logged on-device in Tasks → Focus timer, rings while the app is open), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists and focus sessions on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const projectBlock = activeProjectPrompt(projects, activeProjectId);
     if (projectBlock) sysParts.push(projectBlock);
@@ -4680,6 +4847,14 @@ function bindEvents() {
       showToast(gone ? `Checklist deleted: ${gone.title}` : 'Checklist deleted');
       return;
     }
+    const delFocus = e.target.closest('[data-delete-focus]');
+    if (delFocus) {
+      const gone = focusSessions.find((x) => x.id === delFocus.dataset.deleteFocus);
+      focusSessions = focusSessions.filter((x) => x.id !== delFocus.dataset.deleteFocus);
+      persistFocusSessions();
+      showToast(gone ? `Focus session deleted: ${gone.label}` : 'Focus session deleted');
+      return;
+    }
     const delR = e.target.closest('[data-delete-reminder]');
     if (delR) { reminders = reminders.filter((x) => x.id !== delR.dataset.deleteReminder); persistReminders(); }
   });
@@ -4703,6 +4878,23 @@ function bindEvents() {
     if (!res.ok) { renderChecklists(); return; }
     checklists = res.checklists;
     persistChecklists();
+  });
+  focusForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const minutes = focusMinutesInput.value.trim() || '25';
+    const label = focusLabelInput.value.trim();
+    const made = startFocus(label ? `${minutes} ${label}` : minutes);
+    if (!made.ok) { showToast(made.reason.replace(/\*\*/g, '')); return; }
+    focusLabelInput.value = '';
+    showToast(`Focus started: ${made.label} (${made.minutes} min)`);
+  });
+  focusPauseBtn?.addEventListener('click', () => {
+    const res = focusTimer && focusTimer.pausedRemainingMs > 0 ? resumeFocus() : pauseFocus();
+    showToast(res.ok ? (focusTimer && focusTimer.pausedRemainingMs > 0 ? `Focus paused: ${res.label}` : `Focus resumed: ${res.label}`) : res.reason.replace(/\*\*/g, ''));
+  });
+  focusStopBtn?.addEventListener('click', () => {
+    const res = stopFocus();
+    showToast(res.ok ? `Focus stopped: ${res.label}` : res.reason);
   });
   refreshBriefingBtn?.addEventListener('click', () => { renderDailyBriefing(); showToast('Briefing refreshed locally'); });
   importIcsInput?.addEventListener('change', async () => {
@@ -5060,7 +5252,8 @@ function bindEvents() {
       projects,
       activeProjectId,
       savedMessages,
-      checklists
+      checklists,
+      focusSessions
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -5131,7 +5324,8 @@ function bindEvents() {
       const validProjects = Array.isArray(data.projects) ? normalizeProjects(data.projects) : null;
       const validSavedMessages = Array.isArray(data.savedMessages) ? normalizeSavedMessages(data.savedMessages) : null;
       const validChecklists = Array.isArray(data.checklists) ? normalizeChecklists(data.checklists) : null;
-      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects && !validSavedMessages && !validChecklists) {
+      const validFocusSessions = Array.isArray(data.focusSessions) ? normalizeFocusSessions(data.focusSessions) : null;
+      if (!validChats && !validMemos && !validMemories && !validTasks && !validReminders && !validCalendar && !validPrompts && !validGoals && !validHabits && !validArtifacts && !validProjects && !validSavedMessages && !validChecklists && !validFocusSessions) {
         throw new Error('No valid chats or memos found in file.');
       }
       const replacingChats = Boolean(validChats && chats.length > 0);
@@ -5159,6 +5353,7 @@ function bindEvents() {
       }
       if (validSavedMessages) { savedMessages = validSavedMessages; persistSavedMessages(); }
       if (validChecklists) { checklists = validChecklists; persistChecklists(); }
+      if (validFocusSessions) { focusSessions = validFocusSessions; persistFocusSessions(); }
       activeChatId = chats[0]?.id || null;
       persistChats();
       persistMemos();
@@ -5216,7 +5411,7 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists and saved GitHub/Worker tokens on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists, focus sessions and saved GitHub/Worker tokens on this device?')) return;
     chats = [];
     memos = [];
     memories = [];
@@ -5231,6 +5426,10 @@ function bindEvents() {
     activeProjectId = '';
     savedMessages = [];
     checklists = [];
+    focusSessions = [];
+    focusTimer = null;
+    persistFocusTimer();
+    persistFocusSessions();
     persistChecklists();
     persistSavedMessages();
     persistProjects();
@@ -5508,6 +5707,8 @@ function init() {
     }
   } catch {}
   checkDueReminders();
+  renderFocus();
+  if (focusTimer) { ensureFocusTick(); tickFocus(); }
   setInterval(checkDueReminders, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDueReminders(); });
   renderChatList();

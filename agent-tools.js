@@ -730,7 +730,9 @@ export const SLASH_COMMANDS = [
   { name: 'project', hint: 'Add a project, or /project off', usage: '/project SkyRaahi | Keep replies short', needsArg: true },
   { name: 'saved', hint: 'Your saved messages (bookmarks)', usage: '/saved', needsArg: false },
   { name: 'checklists', hint: 'Your checklists and what is ticked', usage: '/checklists', needsArg: false },
-  { name: 'checklist', hint: 'Add a checklist', usage: '/checklist Packing: passport, charger', needsArg: true }
+  { name: 'checklist', hint: 'Add a checklist', usage: '/checklist Packing: passport, charger', needsArg: true },
+  { name: 'focus', hint: 'Start a focus timer', usage: '/focus 25 Galileo study', needsArg: false },
+  { name: 'focuslog', hint: 'Your focus sessions and today total', usage: '/focuslog', needsArg: false }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
@@ -743,7 +745,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -781,6 +783,8 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'saved': return { text: 'my saved' };
     case 'checklists': return { text: 'my checklists' };
     case 'checklist': return { text: `add checklist ${arg}` };
+    case 'focus': return { text: arg ? `start focus ${arg}` : 'start focus 25' };
+    case 'focuslog': return { text: 'my focus sessions' };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
@@ -1319,6 +1323,90 @@ export function checklistsText(existing = []) {
   return lines.join('\n');
 }
 
+
+// ---------- Focus timer (v39) ----------
+// Muse-style timed work sessions on-device: start in Tasks → Focus timer or
+// in chat "start focus 25 Galileo study" / /focus 25 Galileo study; pause,
+// resume or stop in chat or with the buttons. Finished sessions are logged
+// with today's total. No AI call, no server; the countdown runs while the
+// app is open or installed and recently used (no background push yet).
+const FOCUS_MAX_SESSIONS = 100;
+const FOCUS_MAX_LABEL = 80;
+const FOCUS_MIN_MINUTES = 1;
+const FOCUS_MAX_MINUTES = 180;
+export function parseFocusInput(raw = '') {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim().replace(/^(?:for\s+)?/i, '');
+  let m = s.match(/^(\d{1,3})\s*(?:min(?:ute)?s?|m)?\b\s*(?:for\s+|on\s+|[-–:]\s*)?(.*)$/i);
+  if (m) return { minutes: Number(m[1]), label: (m[2] || '').trim() || 'Focus' };
+  m = s.match(/^(.*?)\s+(?:for\s+)?(\d{1,3})\s*(?:min(?:ute)?s?|m)$/i);
+  if (m) return { minutes: Number(m[2]), label: m[1].trim() || 'Focus' };
+  return { minutes: 25, label: s || 'Focus' };
+}
+export function validateFocusInput(input = {}) {
+  const label = String(input?.label || '').replace(/\s+/g, ' ').trim() || 'Focus';
+  const minutes = Number(input?.minutes);
+  if (!Number.isInteger(minutes) || minutes < FOCUS_MIN_MINUTES || minutes > FOCUS_MAX_MINUTES) {
+    return { ok: false, reason: `Focus length must be ${FOCUS_MIN_MINUTES}–${FOCUS_MAX_MINUTES} minutes, like "start focus 25 Galileo study". Nothing was started.` };
+  }
+  if (label.length > FOCUS_MAX_LABEL) return { ok: false, reason: `Focus label is too long (max ${FOCUS_MAX_LABEL} characters). Nothing was started.` };
+  return { ok: true, label, minutes };
+}
+export function normalizeFocusSessions(list = []) {
+  const seenIds = new Set();
+  const out = [];
+  for (const f of Array.isArray(list) ? list : []) {
+    const label = String(f?.label || '').replace(/\s+/g, ' ').trim();
+    const minutes = Number(f?.minutes);
+    const endedAt = Number(f?.endedAt) || 0;
+    if (!label || label.length > FOCUS_MAX_LABEL) continue;
+    if (!Number.isInteger(minutes) || minutes < FOCUS_MIN_MINUTES || minutes > FOCUS_MAX_MINUTES) continue;
+    if (!(endedAt > 0)) continue;
+    let id = typeof f?.id === 'string' && f.id ? f.id : '';
+    if (id && seenIds.has(id)) continue;
+    if (!id) {
+      id = `focus_${out.length}`;
+      let n = 2;
+      while (seenIds.has(id)) id = `focus_${out.length}_${n++}`;
+    }
+    seenIds.add(id);
+    out.push({ id, label, minutes, startedAt: Number(f?.startedAt) || 0, endedAt });
+    if (out.length >= FOCUS_MAX_SESSIONS) break;
+  }
+  return out.sort((a, b) => b.endedAt - a.endedAt);
+}
+export function formatFocusClock(ms = 0) {
+  const total = Math.max(0, Math.ceil(Number(ms) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = h ? String(m).padStart(2, '0') : String(m);
+  return `${h ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`;
+}
+export function focusStats(existing = [], now = Date.now()) {
+  const sessions = normalizeFocusSessions(existing);
+  const day = new Date(now);
+  const startOfDay = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const today = sessions.filter((f) => f.endedAt >= startOfDay);
+  return {
+    todayMinutes: today.reduce((n, f) => n + f.minutes, 0),
+    todayCount: today.length,
+    totalMinutes: sessions.reduce((n, f) => n + f.minutes, 0),
+    totalCount: sessions.length
+  };
+}
+export function focusSessionsText(existing = [], now = Date.now()) {
+  const sessions = normalizeFocusSessions(existing);
+  const stats = focusStats(sessions, now);
+  if (!sessions.length) return 'No finished focus sessions yet. Say "start focus 25 Galileo study" or /focus 25 Galileo study, or open Tasks → Focus timer. Kept only on this device.';
+  const lines = [`Focus log — today: **${stats.todayMinutes} min** in ${stats.todayCount} session${stats.todayCount === 1 ? '' : 's'} · all time: ${stats.totalMinutes} min in ${stats.totalCount}.`, 'Recent sessions (newest first):'];
+  sessions.slice(0, 10).forEach((f, i) => {
+    const when = new Date(f.endedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    lines.push(`${i + 1}. **${f.label}** — ${f.minutes} min · ${when}`);
+  });
+  lines.push('', 'Say "start focus 25 …" for another session, or "delete focus 1" to remove a log entry.');
+  return lines.join('\n');
+}
+
 // ---------- Find everything (v34) ----------
 // Muse-style search across everything saved on this device: chats, memos,
 // memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects and saved messages.
@@ -1357,13 +1445,14 @@ export function searchEverything(data = {}, query = '', { limit = 30 } = {}) {
   for (const p of normalizeProjects(data.projects || [])) add('Project', p.id, p.name, p.instructions, p.updatedAt || p.createdAt);
   for (const s of normalizeSavedMessages(data.savedMessages || [])) add('Saved message', s.id, s.text.replace(/\s+/g, ' ').slice(0, 80), `${s.text} ${s.chatTitle}`, s.savedAt);
   for (const c of normalizeChecklists(data.checklists || [])) add('Checklist', c.id, c.title, c.items.map((x) => x.text).join(' '), c.updatedAt || c.createdAt);
+  for (const f of normalizeFocusSessions(data.focusSessions || [])) add('Focus session', f.id, `${f.label} — ${f.minutes} min`, '', f.endedAt);
   rows.sort((a, b) => b.score - a.score || b.at - a.at);
   return rows.slice(0, Math.max(1, Math.min(100, Number(limit) || 30)));
 }
 
 export function findEverythingText(data = {}, query = '') {
   const q = String(query || '').trim();
-  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages and checklists on this device. No AI call.';
+  if (!q) return 'Find what? Try "find Galileo" — I search your chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists and focus sessions on this device. No AI call.';
   const rows = searchEverything(data, q);
   if (!rows.length) return `Nothing on this device matches "${q}". Try fewer words, or check Tasks → Find everything.`;
   const lines = [`Found ${rows.length} match${rows.length === 1 ? '' : 'es'} for "${q}" on this device:`];

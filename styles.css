@@ -2836,3 +2836,9 @@ button.find-row{cursor:pointer}
 .checklist-item { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px; border-radius: 10px; cursor: pointer; }
 .checklist-item input[type="checkbox"] { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--accent, #6c5ce7); }
 .checklist-item.is-done span { text-decoration: line-through; opacity: 0.6; }
+
+/* Focus timer (v39) */
+.focus-minutes { flex: 0 0 76px !important; text-align: center; }
+.focus-display { text-align: center; padding: 10px 0 4px; }
+.focus-clock { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.focus-display .settings-actions { justify-content: center; }
