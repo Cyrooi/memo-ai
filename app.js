@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=57';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=58';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=57';
+} from './web-tools.js?v=58';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=57';
+} from './agent-tools.js?v=58';
 
-const APP_VERSION = 'v57';
+const APP_VERSION = 'v58';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1108,7 +1108,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=57' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=58' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1765,7 +1765,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=57' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=58' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3522,6 +3522,10 @@ function renderProactiveHome() {
   ).join('');
 }
 
+// v58 lag fix: render only the latest window of a long chat; older
+// messages (and their previews/markdown) mount only on demand.
+let renderAllMessagesForChatId = '';
+const MESSAGE_RENDER_WINDOW = 60;
 function renderMessages() {
   const chat = getActiveChat();
   const hasMsgs = chat && chat.messages.length > 0;
@@ -3531,7 +3535,17 @@ function renderMessages() {
 
   if (!hasMsgs) return;
 
-  for (const msg of chat.messages) {
+  const showAll = renderAllMessagesForChatId === chat.id;
+  const visible = showAll ? chat.messages : chat.messages.slice(-MESSAGE_RENDER_WINDOW);
+  if (visible.length < chat.messages.length) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'show-earlier-btn';
+    more.textContent = `Show earlier messages (${chat.messages.length - visible.length} hidden for speed)`;
+    more.addEventListener('click', () => { renderAllMessagesForChatId = chat.id; renderMessages(); });
+    messagesEl.appendChild(more);
+  }
+  for (const msg of visible) {
     messagesEl.appendChild(createMessageNode(msg));
   }
   shouldAutoScroll = true;
