@@ -730,7 +730,8 @@ export function formatSourcesForPrompt(sources, query = '') {
   if (!sources || !sources.length) return '';
   const lines = sources.map((s, idx) => {
     const datePart = s.publishedAt ? ` (${s.publishedAt})` : '';
-    return `[${idx + 1}] ${s.title}${datePart}\nURL: ${s.url}\nExcerpt: ${s.snippet}`;
+    const ex = String(s.snippet || '').replace(/\s+/g, ' ').trim();
+    return `[${idx + 1}] ${s.title}${datePart}\nURL: ${s.url}\nExcerpt: ${ex.length > 700 ? ex.slice(0, 700).trim() + '…' : ex}`;
   });
   const header = query
     ? `Live web search results for "${query}" (retrieved just now from the internet):`

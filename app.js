@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=56';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=57';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=56';
+} from './web-tools.js?v=57';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=56';
+} from './agent-tools.js?v=57';
 
-const APP_VERSION = 'v56';
+const APP_VERSION = 'v57';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1108,7 +1108,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=56' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=57' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1765,7 +1765,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=56' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=57' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2131,6 +2131,43 @@ function artifactCardTitle(code) {
 }
 // v55: HTML replies auto-build into a live preview artifact (code hidden
 // behind the Code button) instead of dumping code the user must save/open.
+
+// v57: browsing answers must read as a proper result, not a dump.
+// Source cards (below) carry title/snippet/link, so strip the model's
+// duplicate Sources list, raw URLs and search-result/JSON code fences,
+// and turn long inline citations into small [n] markers.
+function cleanBrowsingAnswer(raw, sources) {
+  let text = String(raw || '');
+  if (!Array.isArray(sources) || !sources.length) return text;
+  const byUrl = new Map();
+  sources.forEach((s, i) => { if (s?.url) byUrl.set(String(s.url).replace(/\/$/, ''), i + 1); });
+  // Drop code fences that are really search dumps / JSON, keep real code + HTML builds
+  text = text.replace(/```([a-z0-9._-]*)\n([\s\S]*?)(?:```|$)/gi, (m, lang, body) => {
+    const l = String(lang || '').toLowerCase();
+    if (l === 'html' || /<!doctype html|<html[\s>]/i.test(body)) return m;
+    const dump = /\bURL:\s*https?:\/\//.test(body) || /^\s*\[\d+\]\s/.test(body)
+      || ((l === 'json' || l === 'text' || l === '') && /"(url|title|snippet|excerpt)"\s*:/.test(body))
+      || (body.match(/https?:\/\//g) || []).length >= 3;
+    return dump ? '' : m;
+  });
+  // Drop trailing Sources/References section (cards replace it)
+  text = text.replace(/\n#{0,3}\s*\**\s*(sources|references|citations)\s*\**\s*:?\s*\n[\s\S]*$/i, '\n');
+  // [Long title](url) -> [n] when it matches a card; else keep link text short
+  text = text.replace(/\[([^\]]{1,200})\]\((https?:\/\/[^)\s]+)\)/g, (m, label, url) => {
+    const n = byUrl.get(url.replace(/\/$/, ''));
+    if (n) return `[${n}]`;
+    return label.length > 60 ? label.slice(0, 57).trim() + '…' : m;
+  });
+  // Bare URLs matching a card -> [n]; other bare URLs -> domain only
+  text = text.replace(/(^|[\s(])https?:\/\/[^\s<>)"]+/g, (m, pre) => {
+    const url = m.slice(pre.length).replace(/[.,;!?]+$/, '');
+    const n = byUrl.get(url.replace(/\/$/, ''));
+    if (n) return `${pre}[${n}]`;
+    try { return pre + new URL(url).hostname.replace(/^www\./, ''); } catch { return pre; }
+  });
+  return text.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function renderMarkdown(raw, { builtSaved = false, streaming = false } = {}) {
   const codeBlocks = [];
   const rawCodes = [];
@@ -3685,7 +3722,7 @@ function createMessageNode(msg) {
     content.innerHTML = `<div class="typing-dots" aria-label="Thinking"><span></span><span></span><span></span></div>`;
   } else {
     autoSaveHtmlArtifacts(msg);
-    const rendered = renderMarkdown(msg.content, { builtSaved: Boolean(msg.builtArtifact) });
+    const rendered = renderMarkdown(cleanBrowsingAnswer(msg.content, msg.sources), { builtSaved: Boolean(msg.builtArtifact) });
     content.innerHTML = rendered.html;
     content.querySelectorAll('[data-copy-code]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3881,48 +3918,67 @@ function createMessageNode(msg) {
     }
   }
 
-  if (!msg.pending && Array.isArray(msg.sources) && msg.sources.length > 0) {
-    const sourcesEl = document.createElement('div');
-    sourcesEl.className = 'msg-sources';
-    sourcesEl.setAttribute('aria-label', 'Web sources');
-    msg.sources.forEach((s) => {
-      if (!s || !s.url) return;
-      let host = '';
-      try {
-        const u = new URL(s.url);
-        if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
-        host = u.hostname.replace(/^www\./, '');
-      } catch {
-        return;
-      }
-      const a = document.createElement('a');
-      a.className = 'source-chip';
-      a.href = s.url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.title = s.title || s.url;
-      if (host) {
-        const fav = document.createElement('img');
-        fav.className = 'source-chip-icon';
-        fav.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`;
-        fav.alt = '';
-        fav.width = 14;
-        fav.height = 14;
-        fav.loading = 'lazy';
-        fav.onerror = () => fav.remove();
-        a.appendChild(fav);
-      }
-      const txt = document.createElement('span');
-      txt.className = 'source-chip-text';
-      txt.textContent = s.domain || host || s.title || s.url;
-      a.appendChild(txt);
-      sourcesEl.appendChild(a);
+  if (Array.isArray(msg.sources) && msg.sources.length > 0) {
+    // v57: proper source cards — number, site, title, short snippet, Open.
+    // Shown as soon as browsing finishes, even while the answer streams.
+    const valid = msg.sources.filter((s) => {
+      try { const u = new URL(s.url); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; }
     });
-    if (sourcesEl.children.length > 0) {
-      wrapper.appendChild(sourcesEl);
+    if (valid.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg-sources-wrap';
+      const head = document.createElement('div');
+      head.className = 'msg-sources-head';
+      head.textContent = msg.pending ? `Found ${valid.length} sources — writing answer…` : `Sources · ${valid.length}`;
+      wrap.appendChild(head);
+      const grid = document.createElement('div');
+      grid.className = 'msg-sources';
+      grid.setAttribute('aria-label', 'Web sources');
+      const SHOW = 4;
+      valid.forEach((s, i) => {
+        const u = new URL(s.url);
+        const host = u.hostname.replace(/^www\./, '');
+        const a = document.createElement('a');
+        a.className = 'source-card';
+        a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        if (i >= SHOW) a.hidden = true;
+        const top = document.createElement('span'); top.className = 'source-card-top';
+        const num = document.createElement('span'); num.className = 'source-card-num'; num.textContent = String(i + 1);
+        const fav = document.createElement('img');
+        fav.className = 'source-chip-icon'; fav.alt = ''; fav.width = 14; fav.height = 14; fav.loading = 'lazy';
+        fav.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`;
+        fav.onerror = () => fav.remove();
+        const site = document.createElement('span'); site.className = 'source-card-site';
+        site.textContent = (s.domain || host) + (s.publishedAt ? ` · ${s.publishedAt}` : '');
+        const open = document.createElement('span'); open.className = 'source-card-open'; open.textContent = 'Open ↗';
+        top.append(num, fav, site, open);
+        const title = document.createElement('span'); title.className = 'source-card-title';
+        title.textContent = String(s.title || host).replace(/\s+/g, ' ').trim().slice(0, 140);
+        a.append(top, title);
+        const snip = String(s.snippet || '').replace(/[#>*`]/g, '').replace(/\s+/g, ' ').trim();
+        if (snip) {
+          const p = document.createElement('span'); p.className = 'source-card-snippet';
+          p.textContent = snip.length > 180 ? snip.slice(0, 177).trim() + '…' : snip;
+          a.appendChild(p);
+        }
+        grid.appendChild(a);
+      });
+      wrap.appendChild(grid);
+      if (valid.length > SHOW) {
+        const more = document.createElement('button');
+        more.type = 'button'; more.className = 'source-more-btn';
+        more.textContent = `Show all ${valid.length} sources`;
+        more.addEventListener('click', () => {
+          const hidden = grid.querySelectorAll('.source-card[hidden]');
+          const show = hidden.length > 0;
+          grid.querySelectorAll('.source-card').forEach((c, i) => { if (i >= SHOW) c.hidden = !show; });
+          more.textContent = show ? 'Show fewer sources' : `Show all ${valid.length} sources`;
+        });
+        wrap.appendChild(more);
+      }
+      wrapper.appendChild(wrap);
     }
   }
-
   if (!msg.pending && msg.content) {
     const meta = document.createElement('div');
     meta.className = 'msg-meta';
@@ -4075,7 +4131,7 @@ function updateStreamingNode(msg) {
   }
   const content = node.querySelector('.msg-content');
   if (content && msg.content) {
-    content.innerHTML = renderMarkdown(msg.content, { streaming: true }).html;
+    content.innerHTML = renderMarkdown(cleanBrowsingAnswer(msg.content, msg.sources), { streaming: true }).html;
   }
 }
 
@@ -4531,7 +4587,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     }
     sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use exactly <script src=\"https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js\"></script> and global THREE with your own drag/zoom controls — no ES modules, no import maps, no OrbitControls import). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with normal code blocks.');
     if (settings.agentMode) {
-      sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
+      sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — source cards are shown by the app.');
     } else {
       sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, HTML builds auto-run as a live preview artifact (code hidden behind a Code button, auto-saved to Artifacts, with Open/Download), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /checklists /focus /reading /readlater /expenses /expense /people /person /countdowns /countdown /bills /bill /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists HTML builds auto-saved from replies plus code saved with the Save button, kept in Tasks → Artifacts with Preview, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and checklists (\"add checklist Packing: passport, charger\", \"my checklists\" or /checklists, \"tick checklist 1 item 2\" — tick-off lists in Tasks → Checklists), and focus timer (\"start focus 25 Galileo study\" or /focus 25 …, \"pause/resume/stop focus\", \"my focus sessions\" — timed work sessions logged on-device in Tasks → Focus timer, rings while the app is open), and reading list (\"read later https://…\", \"save link Title | https://…\", \"my reading list\" or /reading, \"done reading 1\", \"unread reading 1\" — links to read later in Tasks → Reading list, only http/https, unread count in the daily briefing), and expenses (\"add expense 250 lunch #food\", \"spent ₹250 on lunch\", \"my expenses\" or /expenses, \"delete expense 1\" — rupee spending log in Tasks → Expenses with today/month totals, daily total in the briefing), and people (\"add person Twinkle | likes making cakes | birthday 2 Jan\", \"note about Twinkle: …\", \"my people\" or /people, \"who is Twinkle?\", \"delete person 1\" — a page of notes per person in Tasks → People, birthdays in the daily briefing, notes used when that person is mentioned), and countdowns (\\"add countdown Japan trip | 2027-04-03\\", \\"my countdowns\\" or /countdowns, \\"how many days until Japan trip?\\", \\"delete countdown 1\\" — days until a date in Tasks → Countdowns, within 30 days in the daily briefing), and bills (\"add bill Netflix | 649 | monthly | 2027-01-05\", \"my bills\" or /bills, \"paid bill 1\" moves a monthly/yearly bill one cycle forward and removes a one-off, \"delete bill 1\" — bills and subscriptions with next due dates in Tasks → Bills, overdue/due-soon in the daily briefing; Memo Ai never pays them), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns and bills on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
@@ -4577,7 +4633,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         searchQuery && isRetryMessage(clean)
           ? `\n(Note: User asked to re-check their earlier request about "${searchQuery}".)`
           : '';
-      const groundedUserContent = `${githubContext ? `[GitHub tool result]\n${githubContext}\n\n` : ''}${fileContext ? `[Attached files]\n${fileContext}\n\n` : ''}[Live internet results retrieved just now — use these to answer accurately, cite inline as [Title](URL), and never claim you lack internet access. If a specific proprietary figure is absent from the public results, report what the public sources show and note only that missing detail.]\n\n${webContextParts.join('\n\n')}${resolvedNote}\n\nUser message: ${clean}`;
+      const groundedUserContent = `${githubContext ? `[GitHub tool result]\n${githubContext}\n\n` : ''}${fileContext ? `[Attached files]\n${fileContext}\n\n` : ''}[Live internet results retrieved just now — use these to answer accurately, cite inline as [1], [2] matching the numbered results, and never claim you lack internet access. BROWSING ANSWER FORMAT (strict): first line = direct answer; then at most 5 short bullets (or a small table only when comparing); under 220 words unless the user asked for detail; NEVER paste raw URLs, a Sources/References list, excerpts, JSON or code blocks for a browsing answer — Memo Ai already shows proper source cards with title, snippet and link under your answer, so do not repeat them; do not dump everything you found, give the proper result only. If a specific proprietary figure is absent from the public results, report what the public sources show and note only that missing detail.]\n\n${webContextParts.join('\n\n')}${resolvedNote}\n\nUser message: ${clean}`;
       apiMessages.push({ role: 'user', content: groundedUserContent });
     } else if (githubContext || fileContext) {
       apiMessages.push({
