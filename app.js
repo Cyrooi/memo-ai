@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=45';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=47';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=45';
+} from './web-tools.js?v=47';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=45';
+} from './agent-tools.js?v=47';
 
-const APP_VERSION = 'v45';
+const APP_VERSION = 'v47';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -208,7 +208,7 @@ const DIRECT_PROVIDERS = [
     defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     docsUrl: 'https://build.nvidia.com/settings/api-keys',
     placeholder: 'nvapi-...',
-    freeNote: 'Free Developer Program · ~40 req/min · Key stays on this device. If browser CORS blocks it, Memo falls back to free Nemotron instant.'
+    freeNote: 'Free Developer Program · ~40 req/min · NVIDIA blocks direct browser calls (no CORS), so Memo routes it through your free Worker proxy below (Backend sync + NVIDIA proxy). Key stays on this device.'
   },
   {
     id: 'cerebras',
@@ -1100,7 +1100,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=45' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=47' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1757,7 +1757,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=45' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=47' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1850,11 +1850,34 @@ function openGithubApproval(write) {
 }
 // Optional self-deployed Worker sync: URL+key local-only, excluded from backup.
 function getWorkerConfig() { const w = loadJson(STORAGE_KEYS.worker, {}); return { url: String(w.url || '').replace(/\/+$/, ''), key: String(w.key || '') }; }
+// NVIDIA sends no CORS headers, so browsers cannot call it directly (v47).
+// Route it through the user's own free Cloudflare Worker proxy when saved
+// (Settings -> Backend sync + NVIDIA proxy). The NVIDIA key stays on this
+// device and is sent per-request only to that Worker, which forwards it to
+// NVIDIA and never stores it. Without a Worker, fall back to direct (which
+// NVIDIA will CORS-block) and then to Free Instant backup.
+function providerRequest(p, apiKey) {
+  if (p.id === 'nvidia') {
+    const w = getWorkerConfig();
+    if (w.url && w.key && (/^https:\/\//i.test(w.url) || /^http:\/\/(localhost|127\.0\.0\.1)/i.test(w.url))) {
+      return {
+        baseUrl: `${w.url}/nvidia/v1`,
+        headers: { Authorization: `Bearer ${w.key}`, 'X-Nvidia-Api-Key': apiKey },
+        viaProxy: true
+      };
+    }
+  }
+  return { baseUrl: p.baseUrl, headers: { Authorization: `Bearer ${apiKey}` }, viaProxy: false };
+}
+function nvidiaProxyMissing() {
+  const w = getWorkerConfig();
+  return !(w.url && w.key);
+}
 function renderWorkerStatus(msg = '') {
   const w = getWorkerConfig();
   if (workerUrlInput && w.url && !workerUrlInput.value) workerUrlInput.value = w.url;
   if (workerKeyInput && w.key && !workerKeyInput.value) workerKeyInput.placeholder = 'Saved — paste to replace';
-  if (workerStatus) workerStatus.textContent = msg || (w.url && w.key ? 'Saved on this device.' : 'Not configured — template only, nothing deployed.');
+  if (workerStatus) workerStatus.textContent = msg || (w.url && w.key ? 'Saved on this device. NVIDIA will route through this Worker.' : 'Not configured — NVIDIA needs this free Worker proxy to work in the browser.');
 }
 async function syncWithWorker() {
   const w = getWorkerConfig();
@@ -2710,8 +2733,9 @@ async function testConnection({ silent = false } = {}) {
         keyChecks.map(async ({ p, apiKey, idx }) => {
           const { signal, cleanup } = createTimeoutSignal(10000);
           try {
-            const res = await fetch(`${p.baseUrl}/models`, {
-              headers: { Authorization: `Bearer ${apiKey}` },
+            const req = providerRequest(p, apiKey);
+            const res = await fetch(`${req.baseUrl}/models`, {
+              headers: req.headers,
               signal
             });
             if (!res.ok) {
@@ -2724,7 +2748,7 @@ async function testConnection({ silent = false } = {}) {
             providerCooldowns.delete(`${p.id}#${idx}`);
             return { pid: p.id, name: keyChecks.filter((c) => c.p.id === p.id).length > 1 ? `${p.name} #${idx + 1}` : p.name, ok: true };
           } catch (err) {
-            return { pid: p.id, name: keyChecks.filter((c) => c.p.id === p.id).length > 1 ? `${p.name} #${idx + 1}` : p.name, ok: false, reason: err?.message || 'network/CORS error' };
+            return { pid: p.id, name: keyChecks.filter((c) => c.p.id === p.id).length > 1 ? `${p.name} #${idx + 1}` : p.name, ok: false, reason: (p.id === 'nvidia' && nvidiaProxyMissing()) ? 'needs your free Worker proxy — see Backend sync + NVIDIA proxy below' : (err?.message || 'network/CORS error') };
           } finally {
             cleanup();
           }
@@ -2886,17 +2910,18 @@ function getCompletionTargets() {
     const keys = getProviderKeys(p.id);
     keys.forEach((apiKey, idx) => {
       const slotKey = `${p.id}#${idx}`;
+      const req = providerRequest(p, apiKey);
       poolTargets.push({
         id: p.id,
         cooldownKey: slotKey,
         label: keys.length > 1 ? `${p.name} #${idx + 1}` : p.name,
-        url: `${p.baseUrl}/chat/completions`,
+        url: `${req.baseUrl}/chat/completions`,
         model,
         isPool: true,
         cooling: (providerCooldowns.get(slotKey) || 0) > now ? 1 : 0,
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`
+          ...req.headers
         }
       });
     });
