@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=47">
+  <link rel="manifest" href="./manifest.webmanifest?v=48">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=47">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=47">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=47">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=48">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=48">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=48">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=47">
+  <link rel="stylesheet" href="./styles.css?v=48">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -212,6 +212,7 @@
             <div class="slash-menu" id="slashMenu" role="listbox" aria-label="Slash commands" hidden></div>
             <div class="prompt-library" id="promptLibrary" aria-label="Prompt library" hidden></div>
             <form class="composer" id="composerForm">
+              <div class="composer-tools" id="composerTools" hidden>
               <button class="composer-icon-btn skills-trigger" id="openSkillsBtn" type="button" aria-label="Open GitHub Skills" title="Skills from GitHub">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
               </button>
@@ -225,18 +226,23 @@
               <button class="composer-icon-btn web-toggle active" id="webSearchBtn" type="button" aria-label="Toggle live web search" aria-pressed="true" title="Smart web search: AUTO (only when needed)">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
               </button>
+              <button class="composer-icon-btn" id="promptLibraryBtn" type="button" aria-label="Open prompt library" title="Prompt library — built-in and saved prompts">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
+              </button>
+              </div>
+              <div class="composer-row">
+              <button class="composer-icon-btn composer-plus" id="composerToolsBtn" type="button" aria-label="More tools" aria-expanded="false" title="Skills, agent, attach, web, prompts">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
               <textarea
                 id="messageInput"
                 class="composer-input"
                 rows="1"
-                placeholder="Ask anything…  (type / for commands)"
+                placeholder="Ask anything…"
                 enterkeyhint="send"
                 autocomplete="off"
                 aria-label="Message Memo Ai"
               ></textarea>
-              <button class="composer-icon-btn" id="promptLibraryBtn" type="button" aria-label="Open prompt library" title="Prompt library — built-in and saved prompts">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
-              </button>
               <button class="composer-icon-btn" id="voiceInputBtn" type="button" aria-label="Voice dictation" title="Dictate message">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
               </button>
@@ -244,6 +250,7 @@
                 <svg class="icon-send" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
                 <svg class="icon-stop" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="3"/></svg>
               </button>
+              </div>
             </form>
           </div>
         </section>
@@ -612,7 +619,7 @@
               </section>
 
               <section class="settings-group">
-                <h2 class="settings-heading">Agent mode (v47)</h2>
+                <h2 class="settings-heading">Agent mode (v48)</h2>
                 <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. GitHub write, calendar .ics, daily briefing and optional Worker sync are below. History (left) searches inside chats, with Pin / Rename / Archive / Export .md under each chat's ··· menu. Your messages have Edit and replies have Regenerate — both ask first if later messages would be removed. HTML replies get a sandboxed Preview (scripts run, but cannot read your chats or keys) plus Download .html — ask for a website or game and tap Preview. Branch on any message forks a new chat from that point (original kept); Duplicate in History copies a whole chat. Type / in the message box for slash commands (/briefing, /task, /remind, /image, /search, /explain, /code, /prompts, /habits, /find, /artifacts, /projects, /saved, /checklists, /focus, /reading, /readlater, /expenses, /expense, /people, /person, /countdowns, /countdown, /bills, /bill, /journal, /shopping, /wishlist, /ideas, /decisions, /inventory, /travel, /groups, /calc, /convert, /split, /emi, /password, /pick, /help). Projects (Tasks → Projects) are named instruction sets: switch one on and every reply follows its instructions until you say "project off" — in chat "add project Name | instructions", "my projects", "use project 1". Code blocks have a Save button — saved artifacts live in Tasks → Artifacts with Preview (HTML), Download, Copy code and Delete, or say "my artifacts" / type /artifacts. ☆ Save under any message bookmarks a copy in Tasks → Saved messages (★ Saved again to remove); say "my saved" or type /saved, "delete saved 1" removes one. Checklists (Tasks → Checklists) are tick-off lists: "add checklist Packing: passport, charger", "my checklists" or /checklists, "tick checklist 1 item 2" ticks or unticks. Focus timer (Tasks → Focus timer) runs timed work sessions: "start focus 25 Galileo study" or /focus 25 …, "pause/resume/stop focus", "my focus sessions" shows today's total; it rings while the app is open. Reading list (Tasks → Reading list) saves links for later: "read later https://…", "save link Title | https://…", "my reading list" or /reading, "done reading 1" marks one read, "unread reading 1" marks it unread — only http/https links, unread count in the daily briefing. Expenses (Tasks → Expenses) is a rupee spending log: "add expense 250 lunch #food", "spent ₹250 on lunch", "my expenses" or /expenses shows today and this-month totals, "delete expense 1" removes one; today's total shows in the daily briefing. People (Tasks → People) keeps a page of notes per person: "add person Twinkle | likes making cakes | birthday 2 Jan", "note about Twinkle: …", "my people" or /people, "who is Twinkle?", "delete person 1" — birthdays show in the daily briefing in the week before, and notes are used in replies when you mention that person. Countdowns (Tasks → Countdowns) tracks days until a date: "add countdown Japan trip | 2027-04-03", "my countdowns" or /countdowns, "how many days until Japan trip?", "delete countdown 1" — ones within 30 days show in the daily briefing. Bills &amp; subscriptions (Tasks → Bills) tracks next due dates: "add bill Netflix | 649 | monthly | 2027-01-05", "my bills" or /bills, "paid bill 1" moves a monthly/yearly bill one cycle forward (a one-off is removed), "delete bill 1" — overdue and due-soon bills show in the daily briefing, and Memo Ai never pays them. The bookmark button opens your prompt library — built-in templates plus prompts you save on this device; tapping one only fills the message box. It still cannot use Gmail, see image details beyond OCR, or push to iPhone in the background without your deployed backend/webhook.</p>
                 <div class="settings-actions">
                   <button class="btn-secondary" id="agentModeSettingBtn" type="button">Agent mode: OFF</button>
@@ -669,7 +676,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v47</span>
+                  <span class="version-pill" id="appVersionBadge">v48</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened.</p>
                 <div class="data-actions">
@@ -760,6 +767,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=47"></script>
+  <script type="module" src="./app.js?v=48"></script>
 </body>
 </html>

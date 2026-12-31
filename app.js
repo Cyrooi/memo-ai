@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=47';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=48';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=47';
+} from './web-tools.js?v=48';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=47';
+} from './agent-tools.js?v=48';
 
-const APP_VERSION = 'v47';
+const APP_VERSION = 'v48';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1100,7 +1100,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=47' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=48' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1757,7 +1757,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=47' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=48' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -4983,7 +4983,7 @@ function autoSizeComposer() {
     messageInput.style.height = 'auto';
     const nextH = Math.min(messageInput.scrollHeight, 140);
     messageInput.style.height = `${nextH}px`;
-    composerForm.classList.toggle('multiline', nextH > 46);
+    composerForm.classList.toggle('multiline', nextH > 40);
   });
 }
 
@@ -5204,6 +5204,14 @@ function bindEvents() {
   });
 
   voiceInputBtn.addEventListener('click', () => toggleDictation(messageInput, voiceInputBtn));
+  const composerToolsBtn = el('composerToolsBtn');
+  const composerTools = el('composerTools');
+  composerToolsBtn?.addEventListener('click', () => {
+    const open = composerTools.hidden;
+    composerTools.hidden = !open;
+    composerToolsBtn.setAttribute('aria-expanded', String(open));
+    if (!open) messageInput.focus();
+  });
 
   // Agent mode / attachments / tasks (v21-v22)
   agentModeBtn?.addEventListener('click', () => {

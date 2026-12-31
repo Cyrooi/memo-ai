@@ -2866,3 +2866,16 @@ button.find-row{cursor:pointer}
 #billForm .field { margin-bottom: 12px; }
 .bill-row { align-items: flex-start; }
 .bill-paid-btn { flex: 0 0 auto; }
+
+/* ===== v48: minimal composer (one slim row, tools behind +) ===== */
+.composer{display:block;padding:4px 5px;border-radius:26px}
+.composer-row{display:flex;align-items:flex-end;gap:2px}
+.composer-tools{display:flex;align-items:center;gap:2px;padding:2px 2px 4px;border-bottom:1px solid var(--border);margin-bottom:2px}
+.composer-tools[hidden]{display:none}
+.composer .composer-icon-btn{width:36px;height:36px;flex:0 0 auto}
+.composer-plus{transition:transform .18s ease}
+.composer-plus[aria-expanded="true"]{transform:rotate(45deg);background:var(--surface-subtle);color:var(--ink)}
+.composer-input{flex:1 1 auto;min-width:0;padding:8px 4px;font-size:16px;line-height:1.35;max-height:120px}
+.composer .send-btn{width:36px;height:36px;flex:0 0 auto;margin-bottom:0}
+.composer-wrap{padding-top:6px}
+@media (max-width:520px){.composer .composer-icon-btn{width:34px;height:34px}.composer .send-btn{width:34px;height:34px}.composer-input{padding:7px 2px}}
