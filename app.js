@@ -178,7 +178,7 @@ const DIRECT_PROVIDERS = [
     id: 'groq',
     name: 'Groq',
     baseUrl: 'https://api.groq.com/openai/v1',
-    defaultModel: 'llama-3.3-70b-versatile',
+    defaultModel: 'openai/gpt-oss-20b',
     docsUrl: 'https://console.groq.com/keys',
     placeholder: 'gsk_...',
     freeNote: 'Very fast · Free tier (~1,000 req/day) · Skip billing'
@@ -187,7 +187,7 @@ const DIRECT_PROVIDERS = [
     id: 'google',
     name: 'Google Gemini',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-flash-lite-latest',
     docsUrl: 'https://aistudio.google.com/apikey',
     placeholder: 'AIza...',
     freeNote: 'Free tier in AI Studio · Keep Cloud Billing off'
@@ -196,10 +196,19 @@ const DIRECT_PROVIDERS = [
     id: 'openrouter',
     name: 'OpenRouter (:free)',
     baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    defaultModel: 'openrouter/free',
     docsUrl: 'https://openrouter.ai/keys',
     placeholder: 'sk-or-v1-...',
     freeNote: 'Locked to :free models only ($0 enforced)'
+  },
+  {
+    id: 'nvidia',
+    name: 'NVIDIA NIM (free)',
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    docsUrl: 'https://build.nvidia.com/settings/api-keys',
+    placeholder: 'nvapi-...',
+    freeNote: 'Free Developer Program · ~40 req/min · Key stays on this device. If browser CORS blocks it, Memo falls back to free Nemotron instant.'
   },
   {
     id: 'cerebras',
@@ -290,7 +299,7 @@ const DEFAULT_SETTINGS = {
   selectedModel: 'auto',
   systemPrompt: 'You are Memo Ai, a calm, sharp, and concise personal assistant. Give clear, practical answers.',
   directKeys: {},
-  directOrder: DIRECT_PROVIDERS.map((p) => p.id),
+  directOrder: ['openrouter','nvidia','groq','google',...DIRECT_PROVIDERS.map((p) => p.id).filter((id) => !['openrouter','nvidia','groq','google'].includes(id))], // Xchange order
   directModels: {},
   fallbackToInstant: true,
   agentMode: false,
@@ -390,7 +399,7 @@ function getOrderedDirectProviders() {
 function getProviderModel(p) {
   const override = String(settings.directModels[p.id] || '').trim();
   if (!override) return p.defaultModel;
-  if (p.id === 'openrouter' && !override.endsWith(':free')) return p.defaultModel;
+  if (p.id === 'openrouter' && !(override.endsWith(':free') || override === 'openrouter/free')) return p.defaultModel;
   return override;
 }
 
@@ -2349,7 +2358,7 @@ function persistDraftInputs() {
     directProvidersList.querySelectorAll('[data-direct-model]').forEach((inp) => {
       const pid = inp.dataset.directModel;
       const val = inp.value.trim();
-      if (pid === 'openrouter' && val && !val.endsWith(':free')) {
+      if (pid === 'openrouter' && val && !(val.endsWith(':free') || val === 'openrouter/free')) {
         showToast('OpenRouter models must end with :free to stay $0.');
         settings.directModels[pid] = '';
         inp.value = '';

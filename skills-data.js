@@ -208,5 +208,12 @@ export const GITHUB_SKILLS = [
     repo: 'Cyrooi/bla',
     summary: 'Harden web, JS/TS, Python, and mobile apps against reverse engineering.',
     prompt: 'Act as a defensive security engineer. Suggest practical hardening steps for client bundles, APIs, SQLite/local storage, and mobile apps while clearly noting what belongs server-side.'
+  }  ,{
+    id: 'blood-language',
+    name: 'Blood Language',
+    category: 'Engineering',
+    repo: 'anomalyco/blood',
+    summary: 'Rust-like pre-alpha language built for AI agents: fast check/test, no lifetimes. Experiment only.',
+    prompt: 'Explain or write Blood (anomalyco/blood) code carefully: it is early pre-alpha, breaks between versions, ownership checker has known gaps, crypto/TLS unaudited — never for production. Prefer small examples, note version, and compare with Rust/Python when helpful.'
   }
 ];
