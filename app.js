@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=55';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=56';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=55';
+} from './web-tools.js?v=56';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=55';
+} from './agent-tools.js?v=56';
 
-const APP_VERSION = 'v55';
+const APP_VERSION = 'v56';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1108,7 +1108,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=55' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=56' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1765,7 +1765,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=55' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=56' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2131,7 +2131,7 @@ function artifactCardTitle(code) {
 }
 // v55: HTML replies auto-build into a live preview artifact (code hidden
 // behind the Code button) instead of dumping code the user must save/open.
-function renderMarkdown(raw, { builtSaved = false } = {}) {
+function renderMarkdown(raw, { builtSaved = false, streaming = false } = {}) {
   const codeBlocks = [];
   const rawCodes = [];
   const rawLangs = [];
@@ -2142,12 +2142,22 @@ function renderMarkdown(raw, { builtSaved = false } = {}) {
   if (fenceCount % 2 === 1) {
     text += '\n```';
   }
-  text = text.replace(/```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+  // v56: raw HTML page with no fence at all (common from free models) ->
+  // treat it as one HTML build instead of escaped text.
+  if (!text.includes('```')) {
+    const docAt = text.search(/<!doctype\s+html|<html[\s>]/i);
+    if (docAt >= 0 && /<\/html>/i.test(text)) {
+      const before = text.slice(0, docAt).trim();
+      const doc = text.slice(docAt).trim();
+      text = `${before ? before + '\n\n' : ''}\`\`\`html\n${doc}\n\`\`\``;
+    }
+  }
+  text = text.replace(/^[ \t]{0,3}(?:```|~~~)[ \t]*([a-zA-Z0-9_.:+-]*)[^\n]*\n?([\s\S]*?)(?:```|~~~)/gm, (_, lang, code) => {
     const idx = codeBlocks.length;
     const token = `@@CODEBLOCK_${idx}@@`;
     const cleanCode = code.replace(/\n$/, '');
     const safeLang = escapeHtml(lang || 'code');
-    const safeCode = escapeHtml(cleanCode);
+    const safeCode = streaming && cleanCode.length > 2000 ? '' : escapeHtml(cleanCode);
     rawCodes.push(cleanCode);
     rawLangs.push(String(lang || '').toLowerCase());
     const langKey = String(lang || '').toLowerCase();
@@ -3509,10 +3519,12 @@ function displayProviderLabel(label) {
 // long chat don't all run at once. Preview cannot read chats/keys.
 function autoSaveHtmlArtifacts(msg) {
   if (!msg || msg.role !== 'assistant' || msg.pending || msg.error || msg.builtArtifact) return;
-  const blocks = [...String(msg.content || '').matchAll(/```(html|htm|xhtml)?\n?([\s\S]*?)```/gi)];
+  const content = String(msg.content || '');
+  const blocks = [...content.matchAll(/^[ \t]{0,3}(?:```|~~~)[ \t]*([a-zA-Z0-9_.:+-]*)[^\n]*\n?([\s\S]*?)(?:```|~~~)/gim)];
+  if (!blocks.length && isPreviewableHtml('', content)) blocks.push([content, 'html', content]);
   let saved = false;
   for (const b of blocks) {
-    if (isPreviewableHtml(b[1] || '', b[2] || '')) { saveArtifact(b[2].replace(/\n$/, ''), b[1] || 'html'); saved = true; }
+    if (isPreviewableHtml(b[1] || '', b[2] || '')) { saveArtifact(b[2].replace(/\n$/, ''), 'html'); saved = true; }
   }
   if (saved) { msg.builtArtifact = true; persistChats(); }
 }
@@ -3523,23 +3535,42 @@ function mountHtmlPreview(box, code) {
   frame.className = 'html-preview-frame';
   frame.title = 'Built preview (sandboxed)';
   frame.setAttribute('sandbox', 'allow-scripts');
-  frame.setAttribute('loading', 'lazy');
-  frame.srcdoc = buildHtmlPreviewDoc(code || '');
+  // v56: no loading=lazy — iOS Safari can defer a lazy srcdoc iframe forever
+  // inside a scrolling chat, leaving 'Building your preview…' stuck.
+  frame.srcdoc = buildHtmlPreviewDoc(code || box._memoCode || '');
   box.innerHTML = '';
   box.appendChild(frame);
 }
+function unmountHtmlPreview(box) {
+  // v56 lag fix: a live 3D/WebGL preview keeps animating off-screen.
+  // Pause it when scrolled away; it remounts when scrolled back.
+  if (!box || !box.dataset.mounted) return;
+  delete box.dataset.mounted;
+  box.innerHTML = '<div class="artifact-building">Preview paused — scroll back to run it</div>';
+}
 let htmlPreviewObserver = null;
 function observeHtmlPreview(box, code) {
+  box._memoCode = code;
   if (!('IntersectionObserver' in window)) { mountHtmlPreview(box, code); return; }
   if (!htmlPreviewObserver) {
     htmlPreviewObserver = new IntersectionObserver((entries) => {
       for (const e of entries) {
-        if (e.isIntersecting) { mountHtmlPreview(e.target, e.target._memoCode); htmlPreviewObserver.unobserve(e.target); }
+        if (e.isIntersecting) mountHtmlPreview(e.target, e.target._memoCode);
+        else unmountHtmlPreview(e.target);
       }
-    }, { rootMargin: '240px' });
+    }, { rootMargin: '320px' });
   }
-  box._memoCode = code;
   htmlPreviewObserver.observe(box);
+  // v56: boxes are observed while detached (before append/replaceWith) and
+  // inside content-visibility subtrees; iOS Safari may then never fire IO.
+  // Fallback: after insertion, mount directly if already near the screen.
+  const tryMount = () => {
+    if (!box.isConnected || box.dataset.mounted) return;
+    const r = box.getBoundingClientRect();
+    if (r.bottom > -320 && r.top < window.innerHeight + 320) mountHtmlPreview(box, code);
+  };
+  requestAnimationFrame(() => requestAnimationFrame(tryMount));
+  setTimeout(tryMount, 600);
 }
 function createMessageNode(msg) {
   const wrapper = document.createElement('div');
@@ -4044,7 +4075,7 @@ function updateStreamingNode(msg) {
   }
   const content = node.querySelector('.msg-content');
   if (content && msg.content) {
-    content.innerHTML = renderMarkdown(msg.content).html;
+    content.innerHTML = renderMarkdown(msg.content, { streaming: true }).html;
   }
 }
 
@@ -4293,15 +4324,19 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (shouldAutoScroll) scrollToBottom();
   };
   const scheduleUpdate = () => {
+    // v56 lag fix: re-rendering a huge HTML build every 36ms janks iPhone.
+    // Slow the flush as the reply grows; final render is still instant.
+    const len = assistantMsg.content?.length || 0;
+    const interval = len > 12000 ? 260 : len > 4000 ? 130 : 36;
     const elapsed = performance.now() - lastRenderAt;
-    if (elapsed >= 36) {
+    if (elapsed >= interval) {
       if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
       if (!renderRaf) renderRaf = requestAnimationFrame(flushStreamUi);
     } else if (!updateTimer) {
       updateTimer = setTimeout(() => {
         updateTimer = 0;
         if (!renderRaf) renderRaf = requestAnimationFrame(flushStreamUi);
-      }, 36 - elapsed);
+      }, interval - elapsed);
     }
   };
 
@@ -4494,7 +4529,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         'A live web search returned no results for this query (possible temporary network limit). Do not say Memo Ai lacks internet access — answer with what you know and suggest retrying or checking the connection.'
       );
     }
-    sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries like three.js only when needed, e.g. 3D). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with normal code blocks.');
+    sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use exactly <script src=\"https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js\"></script> and global THREE with your own drag/zoom controls — no ES modules, no import maps, no OrbitControls import). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with normal code blocks.');
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {

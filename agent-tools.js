@@ -574,18 +574,39 @@ export function planRegenerate(messages = [], msgId = '') {
 // in an opaque-origin sandboxed iframe (allow-scripts only, no same-origin),
 // so preview code cannot read Memo Ai chats, memos, or saved keys.
 export function isPreviewableHtml(lang = '', code = '') {
-  const key = String(lang || '').trim().toLowerCase();
+  const key = String(lang || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   const text = String(code || '').trim();
   if (!text) return false;
-  if (['html', 'htm', 'xhtml'].includes(key)) return /<[a-z][\s\S]*>/i.test(text);
-  if (!key) return /^<!doctype\s+html/i.test(text) || /^<html[\s>]/i.test(text);
+  // v56: free models often mislabel a full HTML page as ```js / ```web /
+  // ```car.html or give no label at all. A real HTML document is previewable
+  // whatever the fence says; only pure non-HTML code stays a code block.
+  const isDoc = /<!doctype\s+html/i.test(text) || /<html[\s>][\s\S]*<\/html>/i.test(text)
+    || (/<body[\s>]/i.test(text) && /<(script|style|canvas|div|main|section)[\s>]/i.test(text));
+  if (isDoc) return true;
+  if (['html', 'htm', 'xhtml', 'html5', 'web', 'webpage', 'page'].includes(key)) return /<[a-z][\s\S]*>/i.test(text);
+  if (!key) return /<(div|canvas|section|main|style|script|button|svg)[\s>]/i.test(text) && /<\/(div|canvas|section|main|style|script|button|svg)>/i.test(text);
   return false;
 }
 export function buildHtmlPreviewDoc(code = '') {
-  const text = String(code || '');
-  if (/<!doctype\s+html/i.test(text) || /<html[\s>]/i.test(text)) return text;
-  // Fragment (e.g. a <style> + markup snippet): wrap it so it renders alone.
-  return `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Memo Ai preview</title>\n</head>\n<body>\n${text}\n</body>\n</html>`;
+  let text = String(code || '');
+  if (!(/<!doctype\s+html/i.test(text) || /<html[\s>]/i.test(text))) {
+    // Fragment (e.g. a <style> + markup snippet): wrap it so it renders alone.
+    text = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Memo Ai preview</title>\n</head>\n<body>\n${text}\n</body>\n</html>`;
+  }
+  // v56: never show a silent blank preview. Surface script errors in-frame,
+  // and repair the two most common free-model 3D mistakes: bare 'three'
+  // module imports with no import map, and THREE.* used with no library.
+  const helpers = [];
+  if (/from\s*['"]three['"]/.test(text) && !/type\s*=\s*["']importmap["']/i.test(text)) {
+    helpers.push('<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}<\/script>');
+  } else if (/\bTHREE\s*\./.test(text) && !/three(\.min)?\.js/i.test(text) && !/from\s*['"]three['"]/.test(text)) {
+    helpers.push('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>');
+  }
+  helpers.push(`<script>window.addEventListener('error',function(e){try{if(document.getElementById('memo-preview-error'))return;var d=document.createElement('div');d.id='memo-preview-error';d.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;border-radius:12px;padding:10px 12px;font:13px/1.45 -apple-system,system-ui,sans-serif';d.textContent='Preview error: '+((e&&e.message)||'script failed to load')+' — tap Open above, or ask Memo Ai to fix it.';document.body&&document.body.appendChild(d);}catch(_){}},true);<\/script>`);
+  const inject = helpers.join('\n');
+  if (/<head[^>]*>/i.test(text)) return text.replace(/<head[^>]*>/i, (m) => `${m}\n${inject}`);
+  if (/<html[^>]*>/i.test(text)) return text.replace(/<html[^>]*>/i, (m) => `${m}\n<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${inject}</head>`);
+  return inject + '\n' + text;
 }
 export function htmlPreviewFilename(code = '') {
   const title = String(code || '').match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || '';

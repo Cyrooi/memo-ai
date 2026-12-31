@@ -2889,3 +2889,7 @@ button.find-row{cursor:pointer}
 .artifact-live .html-preview-frame{height:min(62vh,520px)}
 .artifact-building{padding:44px 16px;text-align:center;color:#64748B;font-size:.92rem;background:#fff}
 .artifact-card pre[data-code-box]{max-height:320px;overflow:auto}
+
+/* v56: preview must mount/run + less scroll lag */
+.msg:has(.artifact-card){content-visibility:visible;contain-intrinsic-size:none}
+.artifact-live .html-preview-frame{height:min(58vh,480px)}
