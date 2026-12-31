@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=50';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=51';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=50';
+} from './web-tools.js?v=51';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=50';
+} from './agent-tools.js?v=51';
 
-const APP_VERSION = 'v50';
+const APP_VERSION = 'v52';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1100,7 +1100,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=50' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=51' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1757,7 +1757,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=50' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=51' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1850,7 +1850,8 @@ function openGithubApproval(write) {
 }
 // Optional self-deployed Worker sync: URL+key local-only, excluded from backup.
 const DEFAULT_NVIDIA_PROXY_URL = 'https://memo-ai-nvidia-proxy.mukthu-j.workers.dev';
-function getWorkerConfig() { const w = loadJson(STORAGE_KEYS.worker, {}); return { url: String(w.url || DEFAULT_NVIDIA_PROXY_URL).replace(/\/+$/, ''), key: String(w.key || '') }; }
+function cleanBackendKey(v) { return String(v || '').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\s`'"\u2018\u2019\u201C\u201D]/g, ''); }
+function getWorkerConfig() { const w = loadJson(STORAGE_KEYS.worker, {}); return { url: String(w.url || DEFAULT_NVIDIA_PROXY_URL).trim().replace(/\/+$/, ''), key: cleanBackendKey(w.key || '') }; }
 // NVIDIA sends no CORS headers, so browsers cannot call it directly (v47).
 // Route it through the user's own free Cloudflare Worker proxy when saved
 // (Settings -> Backend sync + NVIDIA proxy). The NVIDIA key stays on this
@@ -1886,7 +1887,7 @@ async function syncWithWorker() {
   if (!/^https:\/\//i.test(w.url) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(w.url)) throw new Error('Worker URL must be HTTPS.');
   const headers = { Authorization: `Bearer ${w.key}`, 'Content-Type': 'application/json' };
   const getRes = await fetch(`${w.url}/state`, { headers });
-  if (!getRes.ok) throw new Error(getRes.status === 401 ? 'Worker rejected the key.' : `Worker read failed (${getRes.status}).`);
+  if (!getRes.ok) throw new Error(getRes.status === 401 ? `Worker rejected the backend key (saved ${w.key.length} chars, expected 48) — tap Forget, re-paste the full key, then Save on device.` : (getRes.status === 404 || getRes.status === 501) ? 'NVIDIA proxy is ready. Sync is not enabled on this Worker — for NVIDIA, tap Save & test in the key section above.' : `Worker read failed (${getRes.status}).`);
   const remote = await getRes.json();
   tasks = mergeById(tasks, remote.tasks, 500);
   reminders = mergeById(reminders, remote.reminders, 300);
@@ -5628,10 +5629,10 @@ function bindEvents() {
   saveWorkerBtn?.addEventListener('click', () => {
     const prev = getWorkerConfig();
     const url = workerUrlInput.value.trim().replace(/\/+$/, '') || prev.url;
-    const key = workerKeyInput.value.trim() || prev.key;
+    const key = cleanBackendKey(workerKeyInput.value) || prev.key;
     if (!url || !key) { renderWorkerStatus('Paste your backend key once — proxy URL is already prefilled.'); return; }
     saveJson(STORAGE_KEYS.worker, { url, key }); workerKeyInput.value = '';
-    renderWorkerStatus('Saved on this device only.');
+    renderWorkerStatus(key.length === 48 ? 'Saved on this device only.' : `Saved, but key is ${key.length} chars (expected 48) — re-paste the full backend key.`);
   });
   forgetWorkerBtn?.addEventListener('click', () => {
     try { localStorage.removeItem(STORAGE_KEYS.worker); } catch {}
@@ -5639,6 +5640,11 @@ function bindEvents() {
     renderWorkerStatus('Forgotten on this device.');
   });
   syncWorkerBtn?.addEventListener('click', async () => {
+    // Auto-save typed URL/key first so Sync never uses stale saved values.
+    const prevW = getWorkerConfig();
+    const typedUrl = workerUrlInput?.value.trim().replace(/\/+$/, '') || prevW.url;
+    const typedKey = cleanBackendKey(workerKeyInput?.value) || prevW.key;
+    if (typedUrl && typedKey) { saveJson(STORAGE_KEYS.worker, { url: typedUrl, key: typedKey }); if (workerKeyInput) workerKeyInput.value = ''; }
     syncWorkerBtn.disabled = true; renderWorkerStatus('Syncing…');
     try { const r = await syncWithWorker(); renderWorkerStatus(`Synced: ${r.tasks} tasks, ${r.reminders} reminders, ${r.events} events.`); showToast('Backend sync done'); }
     catch (err) { renderWorkerStatus(err.message || 'Sync failed'); showToast(err.message || 'Sync failed'); }
