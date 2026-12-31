@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=53';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=54';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=53';
+} from './web-tools.js?v=54';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=53';
+} from './agent-tools.js?v=54';
 
-const APP_VERSION = 'v53';
+const APP_VERSION = 'v54';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -169,7 +169,8 @@ const STORAGE_KEYS = {
   countdowns: 'memo-ai:v1:countdowns',
   bills: 'memo-ai:v1:bills',
   lifeItems: 'memo-ai:v1:lifeItems',
-  focusTimer: 'memo-ai:v1:focusTimer'
+  focusTimer: 'memo-ai:v1:focusTimer',
+  composerDrafts: 'memo-ai:v1:composerDrafts'
 };
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
@@ -1107,7 +1108,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=53' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=54' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1764,7 +1765,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=53' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=54' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3217,6 +3218,7 @@ function createNewChat(initialTitle = 'New chat') {
   persistChats();
   renderChatList();
   renderMessages();
+  restoreComposerDraft();
   switchView('chat');
   messageInput.focus();
   return chat;
@@ -3231,6 +3233,7 @@ function branchFromMessage(msg) {
   if (!branch) { showToast('Nothing to branch from here yet'); return; }
   chats.unshift(branch);
   activeChatId = branch.id;
+  restoreComposerDraft();
   editingMsgId = null;
   persistChats();
   renderChatList();
@@ -3241,6 +3244,7 @@ function branchFromMessage(msg) {
 }
 
 function deleteChat(chatId) {
+  clearComposerDraft(chatId);
   chats = chats.filter((c) => c.id !== chatId);
   if (expandedChatActionsId === chatId) expandedChatActionsId = null;
   if (activeChatId === chatId) {
@@ -3249,6 +3253,7 @@ function deleteChat(chatId) {
   persistChats();
   renderChatList();
   renderMessages();
+  restoreComposerDraft();
 }
 
 const sessionImageUrls = new Map();
@@ -3586,7 +3591,8 @@ function createMessageNode(msg) {
     prov.className = 'msg-provider-inline';
     const srcCount = Array.isArray(msg.sources) ? msg.sources.length : 0;
     prov.title = msg.provider;
-    prov.textContent = !msg.pending && srcCount > 0 ? `${displayProviderLabel(msg.provider)} · ${srcCount} sources` : displayProviderLabel(msg.provider);
+    const speed = !msg.pending && Number(msg.elapsedMs) >= 400 ? ` · ${(msg.elapsedMs / 1000).toFixed(1)}s` : '';
+    prov.textContent = `${displayProviderLabel(msg.provider)}${!msg.pending && srcCount > 0 ? ` · ${srcCount} sources` : ''}${speed}`;
     head.appendChild(prov);
   }
   wrapper.appendChild(head);
@@ -3924,6 +3930,7 @@ function sendFollowUp(prompt) {
   pendingFiles = [];
   const done = sendMessage(prompt);
   messageInput.value = draft;
+  saveComposerDraft();
   pendingFiles = heldFiles;
   renderAttachmentBar();
   autoSizeComposer();
@@ -4109,6 +4116,7 @@ function resendPlanned(chat, plan) {
   renderMessages();
   const done = sendMessage(plan.text);
   messageInput.value = draft;
+  saveComposerDraft();
   pendingFiles = heldFiles;
   renderAttachmentBar();
   autoSizeComposer();
@@ -4155,6 +4163,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
   let clean = displayClean;
 
   let chat = getActiveChat();
+  const wasNewChat = !chat;
   if (!chat) {
     chat = createNewChat(displayClean.slice(0, 42));
   } else if (chat.messages.length === 0) {
@@ -4184,6 +4193,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
   renderMessages();
 
   messageInput.value = '';
+  clearComposerDraft(targetChatId);
+  if (wasNewChat) clearComposerDraft('new');
   hideSlashMenu();
   hidePromptLibrary();
   pendingFiles = [];
@@ -4195,6 +4206,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
 
   const controller = new AbortController();
   activeAbortController = controller;
+  const sendStartedAt = performance.now();
 
   // Throttle DOM markdown updates (~35ms) for silky 60-120fps streaming on iOS Safari
   let updateTimer = 0;
@@ -4514,6 +4526,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       updateConnectionUi();
     }
   } finally {
+    assistantMsg.elapsedMs = Math.round(performance.now() - sendStartedAt);
     if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
     if (renderRaf) { cancelAnimationFrame(renderRaf); renderRaf = 0; }
     activeAbortController = null;
@@ -4730,6 +4743,7 @@ function toggleDictation(targetTextarea, btn) {
 // Settings UI
 function renderSettingsForm() {
   renderMemorySettings();
+  renderStorageUsage();
   const mode = settings.mode || 'instant';
   const modeMap = [
     [modeInstantBtn, mode === 'instant'],
@@ -4994,6 +5008,52 @@ function closeSkillsModal() {
   skillsModal?.close();
 }
 
+// v54: per-chat composer drafts — typing survives reload, app update and chat switches.
+function loadComposerDrafts() {
+  const v = loadJson(STORAGE_KEYS.composerDrafts, {});
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+function writeComposerDrafts(drafts) {
+  try { localStorage.setItem(STORAGE_KEYS.composerDrafts, JSON.stringify(drafts)); } catch {}
+}
+function saveComposerDraft() {
+  const drafts = loadComposerDrafts();
+  const key = activeChatId || 'new';
+  const text = messageInput.value;
+  if (text.trim()) drafts[key] = text.slice(0, 8000);
+  else delete drafts[key];
+  const keys = Object.keys(drafts);
+  if (keys.length > 50) keys.slice(0, keys.length - 50).forEach((k) => delete drafts[k]);
+  writeComposerDrafts(drafts);
+}
+function restoreComposerDraft() {
+  const drafts = loadComposerDrafts();
+  messageInput.value = String(drafts[activeChatId || 'new'] || '');
+  autoSizeComposer();
+}
+function clearComposerDraft(chatId) {
+  const drafts = loadComposerDrafts();
+  delete drafts[chatId || activeChatId || 'new'];
+  writeComposerDrafts(drafts);
+}
+
+// v54: on-device storage meter (Data & cache) — no account, no tracking.
+function renderStorageUsage() {
+  const node = el('storageUsage');
+  if (!node) return;
+  let bytes = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || '';
+      if (!k.startsWith('memo-ai:')) continue;
+      bytes += (k.length + String(localStorage.getItem(k) || '').length) * 2;
+    }
+  } catch {}
+  const size = bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  const warn = bytes > 4 * 1024 * 1024 ? ' Storage is getting full — export a backup, then clear old chats.' : '';
+  node.textContent = `On this device: ${size} · ${chats.length} chats · ${memos.length} memos.${warn}`;
+}
+
 let resizeRaf = 0;
 function autoSizeComposer() {
   if (resizeRaf) cancelAnimationFrame(resizeRaf);
@@ -5130,6 +5190,7 @@ function bindEvents() {
       activeChatId = item.dataset.chatId;
       renderChatList();
       renderMessages();
+      restoreComposerDraft();
       switchView('chat');
     }
   });
@@ -5159,7 +5220,7 @@ function bindEvents() {
     shouldAutoScroll = isNearBottom(chatScroll);
   }, { passive: true });
 
-  messageInput.addEventListener('input', () => { slashActiveIndex = 0; autoSizeComposer(); renderSlashMenu(); });
+  messageInput.addEventListener('input', () => { slashActiveIndex = 0; saveComposerDraft(); autoSizeComposer(); renderSlashMenu(); });
   slashMenu?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-slash]');
     if (btn) pickSlashCommand(btn.dataset.slash);
@@ -5216,6 +5277,22 @@ function bindEvents() {
       if (!activeAbortController) {
         sendMessage(messageInput.value, { allowStop: false });
       }
+    }
+  });
+
+  // v54 desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat
+  document.addEventListener('keydown', (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const k = String(e.key || '').toLowerCase();
+    if (k === 'k' && !e.shiftKey) {
+      e.preventDefault();
+      switchView('chat');
+      setDrawerOpen(true);
+      const search = el('chatSearchInput');
+      if (search) { search.focus(); search.select?.(); }
+    } else if (k === 'o' && e.shiftKey) {
+      e.preventDefault();
+      createNewChat();
     }
   });
 
@@ -5293,7 +5370,7 @@ function bindEvents() {
   });
   viewTasks?.addEventListener('click', (e) => {
     const findChat = e.target.closest('[data-find-chat]');
-    if (findChat) { activeChatId = findChat.dataset.findChat; switchView('chat'); renderChatList(); renderMessages(); return; }
+    if (findChat) { activeChatId = findChat.dataset.findChat; switchView('chat'); renderChatList(); renderMessages(); restoreComposerDraft(); return; }
     const findMemo = e.target.closest('[data-find-memo]');
     if (findMemo) { switchView('memos'); openMemoModal(findMemo.dataset.findMemo); return; }
     const tog = e.target.closest('[data-toggle-task]');
@@ -6153,7 +6230,7 @@ function bindEvents() {
     persistGoals();
     persistHabits();
     persistArtifacts();
-    try { localStorage.removeItem(STORAGE_KEYS.githubToken); localStorage.removeItem(STORAGE_KEYS.worker); localStorage.removeItem(STORAGE_KEYS.lastBriefingDate); } catch {}
+    try { localStorage.removeItem(STORAGE_KEYS.githubToken); localStorage.removeItem(STORAGE_KEYS.worker); localStorage.removeItem(STORAGE_KEYS.lastBriefingDate); localStorage.removeItem(STORAGE_KEYS.composerDrafts); messageInput.value = ''; } catch {}
     persistCalendar(); renderGithubTokenStatus(); renderWorkerStatus('Forgotten on this device.');
     persistTasks();
     persistReminders();
@@ -6432,7 +6509,7 @@ function init() {
   renderModelSelect();
   renderSettingsForm();
   renderActiveSkillPill();
-  autoSizeComposer();
+  restoreComposerDraft();
   updateConnectionUi();
 
   // Register offline service worker & auto-update installed Home Screen apps seamlessly
