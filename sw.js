@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v64';
+const CACHE_VERSION = 'v65';
 const CACHE_NAME = `memo-ai-shell-${CACHE_VERSION}`;
 const CRITICAL_ASSETS = [
   './index.html',
@@ -8,6 +8,8 @@ const CRITICAL_ASSETS = [
   `./web-tools.js?v=${CACHE_VERSION.slice(1)}`,
   `./agent-tools.js?v=${CACHE_VERSION.slice(1)}`,
   `./quality.js?v=${CACHE_VERSION.slice(1)}`,
+  `./memo-brain.js?v=${CACHE_VERSION.slice(1)}`,
+  `./memo-ops.js?v=${CACHE_VERSION.slice(1)}`,
   `./memo-plus.js?v=${CACHE_VERSION.slice(1)}`,
   `./memo-connect.js?v=${CACHE_VERSION.slice(1)}`,
   `./sherpa-voice.js?v=${CACHE_VERSION.slice(1)}`,
@@ -116,6 +118,8 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/web-tools.js') ||
     url.pathname.endsWith('/agent-tools.js') ||
     url.pathname.endsWith('/quality.js') ||
+    url.pathname.endsWith('/memo-brain.js') ||
+    url.pathname.endsWith('/memo-ops.js') ||
     url.pathname.endsWith('/memo-plus.js') ||
     url.pathname.endsWith('/memo-connect.js') ||
     url.pathname.endsWith('/sherpa-voice.js') ||

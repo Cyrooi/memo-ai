@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=64';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=65';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=64';
+} from './web-tools.js?v=65';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=64';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=64';
+} from './agent-tools.js?v=65';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=65';
 
-const APP_VERSION = 'v64';
+const APP_VERSION = 'v65';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -613,6 +613,8 @@ const emptySubtitle = el('emptySubtitle');
 const starterGrid = el('starterGrid');
 const memoryListEl = el('memoryList');
 const memoryEmptyEl = el('memoryEmpty');
+const memoryPendingEl = el('memoryPending');
+const healthPanelEl = el('healthPanel');
 const setupBanner = el('setupBanner');
 const bannerSetupBtn = el('bannerSetupBtn');
 const messagesEl = el('messages');
@@ -749,17 +751,13 @@ function forgetMemories(query) {
 
 function relevantMemories(query, limit = 14) {
   if (memories.length <= limit) return memories;
-  const words = new Set(String(query || '').toLowerCase().split(/\W+/).filter((w) => w.length > 2));
-  return [...memories]
-    .map((m) => {
-      const t = m.text.toLowerCase();
-      let score = /name is|prefer|like|work|live/.test(t) ? 2 : 0;
-      for (const w of words) if (t.includes(w)) score += 3;
-      return { m, score };
-    })
-    .sort((a, b) => b.score - a.score || b.m.updatedAt - a.m.updatedAt)
-    .slice(0, limit)
-    .map((x) => x.m);
+  try {
+    const ranked = window.MemoBrain?.rankMemory(query, memories.map((m) => ({ id: m.id, title: '', text: m.text, ts: m.updatedAt })), limit) || [];
+    const byId = new Map(memories.map((m) => [m.id, m]));
+    const picked = ranked.map((r) => byId.get(r.id)).filter(Boolean);
+    const rest = [...memories].sort((a, b) => b.updatedAt - a.updatedAt).filter((m) => !picked.includes(m));
+    return [...picked, ...rest].slice(0, limit);
+  } catch { return [...memories].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit); }
 }
 
 function memoryPromptBlock(query) {
@@ -809,6 +807,47 @@ function renderMemorySettings() {
       <button type="button" class="memory-del-btn" data-delete-memory="${escapeHtml(m.id)}" aria-label="Forget this">×</button>
     </div>`).join('');
   if (memoryEmptyEl) memoryEmptyEl.hidden = memories.length > 0;
+}
+
+// ---------- v65: memory approval, health/logs, storage migration ----------
+const PENDING_MEMORY_KEY = 'memo-ai:v65:pendingMemories';
+function loadPendingMemories() { try { return JSON.parse(localStorage.getItem(PENDING_MEMORY_KEY) || '[]'); } catch { return []; } }
+function savePendingMemories(list) { try { localStorage.setItem(PENDING_MEMORY_KEY, JSON.stringify(list.slice(0, 20))); } catch {} renderPendingMemories(); }
+function queueMemoryCandidates(text) {
+  try {
+    const cands = window.MemoBrain?.extractMemoryCandidates(text) || [];
+    const known = new Set([...memories.map((m) => m.text.toLowerCase()), ...loadPendingMemories().map((m) => m.text.toLowerCase())]);
+    const fresh = cands.filter((c) => c.confidence >= 0.7 && !known.has(c.text.toLowerCase()));
+    if (fresh.length) { savePendingMemories([...fresh, ...loadPendingMemories()]); showToast('Memory suggestion waiting in Settings → Memory'); }
+  } catch {}
+}
+function renderPendingMemories() {
+  if (!memoryPendingEl) return;
+  const list = loadPendingMemories();
+  memoryPendingEl.innerHTML = list.length ? `<p class="field-hint">Approve to remember:</p>` + list.map((m, i) => `
+    <div class="memory-row"><span class="memory-text">${escapeHtml(m.text)}</span>
+    <button type="button" class="text-btn" data-approve-memory="${i}">Remember</button>
+    <button type="button" class="memory-del-btn" data-reject-memory="${i}" aria-label="Reject">×</button></div>`).join('') : '';
+}
+function renderHealthPanel() {
+  if (!healthPanelEl) return;
+  try {
+    const h = window.MemoOps?.summarizeHealth() || { total: 0, providers: {} };
+    const rows = Object.entries(h.providers || {}).map(([name, v]) =>
+      `<div class="memory-row"><span class="memory-text">${escapeHtml(name)} · ${v.success || 0} ok · ${v.errors || 0} errors${v.avgLatencyMs ? ` · avg ${Math.round(v.avgLatencyMs)}ms` : ''}</span></div>`).join('');
+    healthPanelEl.innerHTML = h.total ? rows + (h.lastError ? `<p class="field-hint">Last error: ${escapeHtml(String(h.lastError).slice(0, 160))}</p>` : '')
+      : '<p class="field-hint">No provider calls logged yet this session.</p>';
+  } catch { healthPanelEl.innerHTML = '<p class="field-hint">Health log unavailable.</p>'; }
+}
+function logProviderEvent(ok, label, startedAt, error) {
+  try { window.MemoOps?.logEvent({ type: 'provider', provider: String(label || 'Memo Ai').split('·')[0].trim(), ok, latencyMs: startedAt ? Date.now() - startedAt : undefined, error: error ? String(error.message || error) : undefined }); } catch {}
+}
+function scheduleV65Background() {
+  const run = async () => {
+    try { await window.MemoOps?.migrateLocalStorage(Object.values(STORAGE_KEYS)); } catch {}
+    renderPendingMemories();
+  };
+  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 4000 }); else setTimeout(run, 1500);
 }
 
 
@@ -1118,7 +1157,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=64' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=65' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1775,7 +1814,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=64' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=65' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2069,6 +2108,10 @@ async function fetchGitHubRepoContext(owner, repo, signal) {
 }
 function buildAgentPlan(clean, { hasFiles = false, github = null, wantSearch = false, localTool = '' } = {}) {
   if (!settings.agentMode) return [];
+  try {
+    const plan = window.MemoBrain?.planTask(clean);
+    if (plan?.steps?.length) return plan.steps.map((st) => ({ kind: st.tool === 'planner' ? 'plan' : st.tool === 'reviewer' ? 'check' : 'tool', label: st.label + (st.needsApproval ? ' — needs your approval' : ''), status: 'running', needsApproval: Boolean(st.needsApproval) }));
+  } catch {}
   const steps = [{ kind: 'plan', label: 'Plan: understand request, pick tools, then check result', status: 'running' }];
   if (localTool) steps.push({ kind: 'tool', label: `Tool: ${localTool} (on this device)`, status: 'running' });
   if (hasFiles) steps.push({ kind: 'tool', label: 'Tool: read attached text file(s)', status: 'running' });
@@ -4747,6 +4790,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     createdAt: Date.now()
   };
 
+  queueMemoryCandidates(clean);
   chat.messages.push(userMsg, assistantMsg);
   chat.updatedAt = Date.now();
   persistChats();
@@ -5123,6 +5167,13 @@ async function sendMessage(text, { allowStop = false } = {}) {
       });
     }
     if (assistantMsg.notice) assistantMsg.provider = `${assistantMsg.provider || 'Memo Ai'} · ⚠️ ${assistantMsg.notice}`;
+    try {
+      if (assistantMsg.sources?.length && assistantMsg.content) {
+        const renum = window.MemoOps?.renumberCitations(assistantMsg.content, assistantMsg.sources);
+        if (renum?.sources?.length) { assistantMsg.content = renum.answer; assistantMsg.sources = renum.sources; }
+      }
+    } catch {}
+    logProviderEvent(!assistantMsg.error, assistantMsg.provider, sendStartedAt ? Date.now() - (performance.now() - sendStartedAt) : 0);
     assistantMsg.pending = false;
     connectionState = 'connected';
     updateConnectionUi();
@@ -5360,6 +5411,8 @@ function toggleDictation(targetTextarea, btn) {
 // Settings UI
 function renderSettingsForm() {
   renderMemorySettings();
+  renderPendingMemories();
+  renderHealthPanel();
   renderStorageUsage();
   const mode = settings.mode || 'instant';
   const modeMap = [
@@ -5825,6 +5878,13 @@ function bindEvents() {
     }
   });
 
+  memoryPendingEl?.addEventListener('click', (e) => {
+    const list = loadPendingMemories();
+    const approve = e.target.closest('[data-approve-memory]');
+    const reject = e.target.closest('[data-reject-memory]');
+    if (approve) { const item = list.splice(Number(approve.dataset.approveMemory), 1)[0]; if (item) addMemory(item.text); savePendingMemories(list); showToast('Remembered'); }
+    if (reject) { list.splice(Number(reject.dataset.rejectMemory), 1); savePendingMemories(list); }
+  });
   memoryListEl?.addEventListener('click', (e) => {
     const del = e.target.closest('[data-delete-memory]');
     if (!del) return;
@@ -7220,6 +7280,7 @@ function init() {
   renderMessages();
   renderModelSelect();
   renderSettingsForm();
+  scheduleV65Background();
   renderActiveSkillPill();
   restoreComposerDraft();
   updateConnectionUi();

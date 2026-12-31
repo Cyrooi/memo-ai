@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=64">
+  <link rel="manifest" href="./manifest.webmanifest?v=65">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=64">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=64">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=64">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=65">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=65">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=65">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=64">
+  <link rel="stylesheet" href="./styles.css?v=65">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -674,6 +674,13 @@
                 <p class="settings-desc">Facts Memo Ai remembers about you, saved only on this device. Say "remember that …" in chat to add one, "forget …" to remove one.</p>
                 <div id="memoryList" class="memory-list"></div>
                 <p class="field-hint" id="memoryEmpty">Nothing remembered yet.</p>
+                <div id="memoryPending"></div>
+              </section>
+
+              <section class="settings-group">
+                <h2 class="settings-heading">Health &amp; logs (this device)</h2>
+                <p class="settings-desc">Provider success, speed and errors from recent replies. Secrets are redacted. Storage migrates to IndexedDB in the background; originals are kept.</p>
+                <div id="healthPanel" class="memory-list" aria-live="polite"></div>
               </section>
 
               <section class="settings-group">
@@ -693,7 +700,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v64</span>
+                  <span class="version-pill" id="appVersionBadge">v65</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened. Drafts auto-save per chat on this device. Desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat.</p>
                   <p class="field-hint" id="storageUsage" role="status"></p>
@@ -786,9 +793,11 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./memo-plus.js?v=64"></script>
-  <script src="./memo-connect.js?v=64"></script>
-  <script src="./sherpa-voice.js?v=64"></script>
-  <script type="module" src="./app.js?v=64"></script>
+  <script src="./memo-brain.js?v=65"></script>
+  <script src="./memo-ops.js?v=65"></script>
+  <script src="./memo-plus.js?v=65"></script>
+  <script src="./memo-connect.js?v=65"></script>
+  <script src="./sherpa-voice.js?v=65"></script>
+  <script type="module" src="./app.js?v=65"></script>
 </body>
 </html>
