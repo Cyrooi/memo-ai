@@ -608,7 +608,28 @@ export function buildHtmlPreviewDoc(code = '') {
   } else if (/\bTHREE\s*\./.test(text) && !/three(\.min)?\.js/i.test(text) && !/from\s*['"]three['"]/.test(text)) {
     helpers.push('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>');
   }
-  helpers.push(`<script>setTimeout(function(){try{var issues=[];var err=document.getElementById('memo-preview-error');if(err)issues.push('script error');var canvases=document.querySelectorAll('canvas');var text=(document.body&&document.body.innerText||'').trim();var els=document.body?document.body.querySelectorAll('*').length:0;if(els<4)issues.push('almost empty page');if(canvases.length){var c=canvases[0];if(c.width<50||c.height<50)issues.push('canvas too small');try{var ctx=c.getContext('2d');if(ctx){var d=ctx.getImageData(0,0,Math.min(c.width,80),Math.min(c.height,80)).data;var black=0,white=0,n=0;for(var i=0;i<d.length;i+=16){n++;if(d[i]<18&&d[i+1]<18&&d[i+2]<18)black++;if(d[i]>242&&d[i+1]>242&&d[i+2]>242)white++;}if(n&&(black/n>0.82))issues.push('mostly black canvas');if(n&&(white/n>0.97)&&text.length<20)issues.push('blank white canvas');}}catch(_){}}else if(text.length<20){issues.push('no visible content');}parent.postMessage({type:'memo-preview-quality',ok:issues.length===0,issues:issues},'*');}catch(e){parent.postMessage({type:'memo-preview-quality',ok:false,issues:['preview check failed']},'*');}},1600);<\/script>`);
+  helpers.push(`<script>(function(){var sent=false;var errs=[];window.addEventListener('error',function(e){errs.push((e&&e.message)||'script error');},true);window.addEventListener('unhandledrejection',function(){errs.push('unhandled promise rejection');});
+function sampleCanvas(c){try{var w=c.width,h=c.height;if(w<50||h<50)return{small:true};
+var gl=c.getContext('webgl2')||c.getContext('webgl');
+if(gl){var px=new Uint8Array(4*40*40);try{gl.readPixels(0,0,40,40,gl.RGBA,gl.UNSIGNED_BYTE,px);}catch(_){return{unreadable:true};}
+var black=0,white=0,n=0;for(var i=0;i<px.length;i+=16){n++;if(px[i]<18&&px[i+1]<18&&px[i+2]<18)black++;if(px[i]>242&&px[i+1]>242&&px[i+2]>242)white++;}
+return{blackRatio:black/n,whiteRatio:white/n,webgl:true};}
+var ctx=c.getContext('2d');if(!ctx)return{unreadable:true};
+var black=0,white=0,n=0;for(var gy=0;gy<8;gy++)for(var gx=0;gx<8;gx++){try{var d=ctx.getImageData(Math.floor(w*gx/8),Math.floor(h*gy/8),Math.max(1,Math.floor(w/16)),Math.max(1,Math.floor(h/16))).data;}catch(_){continue;}
+for(var i=0;i<d.length;i+=64){n++;if(d[i]<18&&d[i+1]<18&&d[i+2]<18)black++;if(d[i]>242&&d[i+1]>242&&d[i+2]>242)white++;}}
+return n?{blackRatio:black/n,whiteRatio:white/n}:{unreadable:true};}catch(_){return{unreadable:true};}}
+function check(final){if(sent)return;try{var issues=[];if(errs.length)issues.push('script error: '+errs[0]);
+var text=(document.body&&document.body.innerText||'').trim();var els=document.body?document.body.querySelectorAll('*').length:0;
+if(els<4)issues.push('almost empty page');
+var canvases=document.querySelectorAll('canvas');
+if(canvases.length){var worst=null;canvases.forEach(function(c){var r=c.getBoundingClientRect();if(r.width<40||r.height<40)issues.push('canvas displayed too small');
+var m=sampleCanvas(c);if(m.small)issues.push('canvas too small');else if(!m.unreadable&&(!worst||m.blackRatio>worst.blackRatio))worst=m;});
+if(worst&&worst.blackRatio>0.82)issues.push('mostly black canvas');
+if(worst&&worst.whiteRatio>0.97&&text.length<20)issues.push('blank white canvas');}
+else if(text.length<20)issues.push('no visible content');
+if(final||issues.length){sent=true;parent.postMessage({type:'memo-preview-quality',ok:issues.length===0,issues:issues},'*');}
+}catch(e){if(final){sent=true;parent.postMessage({type:'memo-preview-quality',ok:false,issues:['preview check failed']},'*');}}}
+setTimeout(function(){check(false);},900);setTimeout(function(){check(false);},2200);setTimeout(function(){check(true);},4200);})();<\/script>`);
   helpers.push(`<script>window.addEventListener('error',function(e){try{if(document.getElementById('memo-preview-error'))return;var d=document.createElement('div');d.id='memo-preview-error';d.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;border-radius:12px;padding:10px 12px;font:13px/1.45 -apple-system,system-ui,sans-serif';d.textContent='Preview error: '+((e&&e.message)||'script failed to load')+' — tap Open above, or ask Memo Ai to fix it.';document.body&&document.body.appendChild(d);}catch(_){}},true);<\/script>`);
   const inject = helpers.join('\n');
   if (/<head[^>]*>/i.test(text)) return text.replace(/<head[^>]*>/i, (m) => `${m}\n${inject}`);

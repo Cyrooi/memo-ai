@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=63';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=64';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=63';
+} from './web-tools.js?v=64';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=63';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality } from './quality.js?v=63';
+} from './agent-tools.js?v=64';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=64';
 
-const APP_VERSION = 'v63';
+const APP_VERSION = 'v64';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -687,8 +687,11 @@ function loadJson(key, fallback) {
 function saveJson(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    showToast('Storage is full on this device. Export a backup to clear old chats.');
+    window.__memoStorageError = true;
+    showToast('⚠️ NOT saved — storage is full on this device. Export a backup, then clear old chats.');
+    return false;
   }
 }
 
@@ -1115,7 +1118,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=63' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=64' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1772,7 +1775,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=63' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=64' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1968,7 +1971,7 @@ async function toggleVoiceNote(btn) {
         try { if (localStorage.getItem('memo-sherpa-voice') === 'on') sherpa?.enable?.().catch(() => {}); } catch {}
         text = await MP.transcribeVoice(blob, { groqKey: getProviderKeys('groq')[0] || '', geminiKey: getProviderKeys('google')[0] || '' });
       }
-      if (text) { const sep = messageInput.value.trim() ? ' ' : ''; messageInput.value += sep + text; messageInput.dispatchEvent(new Event('input')); showToast('Voice note added'); }
+      if (text) { const sep = messageInput.value.trim() ? ' ' : ''; messageInput.value += sep + text; messageInput.dispatchEvent(new Event('input')); showToast('Voice note added'); } else { showToast('No speech heard — tap mic and try again, closer to the phone'); }
     } catch (err) { showToast(err.message || 'Transcription failed — try keyboard mic'); }
     return;
   }
@@ -1978,7 +1981,7 @@ async function toggleVoiceNote(btn) {
     setTimeout(() => { if (activeVoiceNote) toggleVoiceNote(btn); }, 120000);
     btn.classList.add('recording');
     showToast('Recording voice note… tap mic again to stop + transcribe');
-  } catch { toggleDictation(messageInput, btn); }
+  } catch (err) { showToast('Mic blocked or unavailable — allow microphone, or use keyboard mic'); toggleDictation(messageInput, btn); }
 }
 // v60: pairing code + push subscription + Google connect (all approval/local).
 async function workerPairCreate() {
@@ -2066,13 +2069,13 @@ async function fetchGitHubRepoContext(owner, repo, signal) {
 }
 function buildAgentPlan(clean, { hasFiles = false, github = null, wantSearch = false, localTool = '' } = {}) {
   if (!settings.agentMode) return [];
-  const steps = [{ kind: 'plan', label: 'Plan: understand request, pick tools, then check result', status: 'done' }];
-  if (localTool) steps.push({ kind: 'tool', label: `Tool: ${localTool} (on this device)`, status: 'done' });
-  if (hasFiles) steps.push({ kind: 'tool', label: 'Tool: read attached text file(s)', status: 'done' });
-  if (github) steps.push({ kind: 'tool', label: `Tool: read public GitHub repo ${github.owner}/${github.repo}`, status: 'done' });
-  if (wantSearch) steps.push({ kind: 'tool', label: 'Tool: live web search', status: 'done' });
-  if (!localTool) steps.push({ kind: 'tool', label: 'Tool: free AI model (streaming)', status: 'done' });
-  steps.push({ kind: 'check', label: 'Check: verify answer matches request before showing', status: 'done' });
+  const steps = [{ kind: 'plan', label: 'Plan: understand request, pick tools, then check result', status: 'running' }];
+  if (localTool) steps.push({ kind: 'tool', label: `Tool: ${localTool} (on this device)`, status: 'running' });
+  if (hasFiles) steps.push({ kind: 'tool', label: 'Tool: read attached text file(s)', status: 'running' });
+  if (github) steps.push({ kind: 'tool', label: `Tool: read public GitHub repo ${github.owner}/${github.repo}`, status: 'running' });
+  if (wantSearch) steps.push({ kind: 'tool', label: 'Tool: live web search', status: 'running' });
+  if (!localTool) steps.push({ kind: 'tool', label: 'Tool: free AI model (streaming)', status: 'running' });
+  steps.push({ kind: 'check', label: 'Check: verify answer matches request before showing', status: 'running' });
   return steps;
 }
 function renderAgentSteps(msg) {
@@ -2081,8 +2084,9 @@ function renderAgentSteps(msg) {
   wrap.className = 'agent-steps';
   wrap.setAttribute('aria-label', 'Agent plan, tools and check');
   const icons = { plan: '◎', tool: '⚙', check: '✓' };
+  const stateIcon = { done: '✓', failed: '✕', empty: '○', running: '…' };
   wrap.innerHTML = msg.agentSteps.map((s) =>
-    `<div class="agent-step"><span class="agent-step-icon" aria-hidden="true">${icons[s.kind] || '•'}</span><span>${escapeHtml(s.label)}</span></div>`
+    `<div class="agent-step agent-step-${escapeHtml(s.status || 'running')}"><span class="agent-step-icon" aria-hidden="true">${stateIcon[s.status] || icons[s.kind] || '•'}</span><span>${escapeHtml(s.label)}${s.status === 'failed' ? ' — failed' : s.status === 'empty' ? ' — no result' : ''}</span></div>`
   ).join('');
   return wrap;
 }
@@ -2266,7 +2270,7 @@ function artifactCardTitle(code) {
 // and turn long inline citations into small [n] markers.
 function cleanBrowsingAnswer(raw, sources) {
   let text = String(raw || '');
-  if (!Array.isArray(sources) || !sources.length) return text;
+  if (!Array.isArray(sources)) sources = [];
   const byUrl = new Map();
   sources.forEach((s, i) => { if (s?.url) byUrl.set(String(s.url).replace(/\/$/, ''), i + 1); });
   // Drop code fences that are really search dumps / JSON, keep real code + HTML builds
@@ -2717,7 +2721,7 @@ function setSlotCooldown(slotKey, ms, reason = '') {
   providerCooldowns.set(slotKey, Date.now() + ms);
   saveCooldowns();
   if (reason) {
-    const pid = slotKey.split('#')[0];
+    const pid = slotKey.split('::')[0].split('#')[0];
     poolHealth[pid] = { ok: false, reason, at: Date.now() };
     saveJson(STORAGE_KEYS.poolHealth, poolHealth);
   }
@@ -2755,7 +2759,9 @@ function getProviderCooldownLeftSec(providerId) {
   const now = Date.now();
   let minLeft = Infinity;
   keys.forEach((_, idx) => {
-    const until = Number(providerCooldowns.get(`${providerId}#${idx}`) || 0);
+    const until = Math.max(0, ...[...providerCooldowns.entries()]
+      .filter(([k]) => k.startsWith(`${providerId}::`) && k.endsWith(`#${idx}`))
+      .map(([, ts]) => Number(ts) || 0));
     if (until <= now) minLeft = 0;
     else minLeft = Math.min(minLeft, Math.ceil((until - now) / 1000));
   });
@@ -2786,7 +2792,10 @@ function updateConnectionUi() {
 
   statusDot.classList.remove('connected', 'error');
   const totalKeys = getTotalPooledKeys();
-  if (connectionState === 'error') {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    statusDot.classList.add('error');
+    statusText.textContent = 'Offline — local tools only';
+  } else if (connectionState === 'error') {
     statusDot.classList.add('error');
     statusText.textContent = 'Connection error';
   } else if (settings.mode === 'instant') {
@@ -3118,7 +3127,7 @@ function getCompletionTargets(task = null) {
     return buildInstantTargets(chosen, false, task);
   }
 
-  const configured = getConfiguredDirectProviders();
+  const configured = getConfiguredDirectProviders().filter((p) => !(p.id === 'nvidia' && nvidiaProxyMissing()));
   if (!configured.length) {
     if (settings.fallbackToInstant !== false) {
       return buildInstantTargets('auto', true, task);
@@ -3142,9 +3151,10 @@ function getCompletionTargets(task = null) {
     models = [...new Set(models)];
     const keys = getProviderKeys(p.id);
     keys.forEach((apiKey, idx) => {
-      const slotKey = `${p.id}#${idx}`;
+      const slotKeyFor = (model) => `${p.id}::${model}#${idx}`;
       const req = providerRequest(p, apiKey);
       models.forEach((model) => {
+        const slotKey = slotKeyFor(model);
         poolTargets.push({
           id: p.id,
           cooldownKey: slotKey,
@@ -3152,7 +3162,7 @@ function getCompletionTargets(task = null) {
           url: `${req.baseUrl}/chat/completions`,
           model,
           isPool: true,
-          qualityRank: modelQualityRank(p.id, model),
+          qualityRank: modelQualityRank(p.id, model, task),
           cooling: (providerCooldowns.get(slotKey) || 0) > now ? 1 : 0,
           headers: {
             'Content-Type': 'application/json',
@@ -3163,14 +3173,13 @@ function getCompletionTargets(task = null) {
     });
   }
 
-  if (task && (task.tier === 'build' || task.tier === 'complex')) {
-    // v63 ROOT FIX: best free model first for hard tasks. Previously the
-    // chain fell through to Groq gpt-oss-20b (weak/fast) and presented its
-    // black-trapezoid build. Weak models are last-resort only here.
-    poolTargets.sort((a, b) => (a.cooling - b.cooling) || (a.qualityRank - b.qualityRank));
-  } else {
-    poolTargets.sort((a, b) => a.cooling - b.cooling);
-  }
+  // v64: best free model for the task first, every tier. Standard chat
+  // previously sorted by cooling only, so openrouter/free (random model,
+  // possibly 1.7B) answered most chats and burned the 50/day budget.
+  // Cooling demotes a target but never lets a weak model jump a strong
+  // one by more than the rank gap: strong-but-cooling still beats weak.
+  poolTargets.sort((a, b) =>
+    ((a.qualityRank + (a.cooling ? 6 : 0)) - (b.qualityRank + (b.cooling ? 6 : 0))));
 
   if (settings.fallbackToInstant !== false) {
     return [...poolTargets, ...buildInstantTargets('auto', true, task)];
@@ -3197,12 +3206,19 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
   }
   // v59 vision: Gemini/OpenRouter free models can see images; try them
   // first when a photo is attached, text-only providers keep OCR fallback.
-  const visionIds = ['google', 'openrouter'];
+  const visionIds = ['google', 'openrouter', 'nvidia'];
   if (images.length) {
-    targets = [...targets].sort((a, b) => (visionIds.includes(b.id) ? 1 : 0) - (visionIds.includes(a.id) ? 1 : 0));
+    // v64 strict: text-only models must never win an image request blind.
+    const seeing = targets.filter((t) => isVisionModel(t.id, t.model));
+    if (seeing.length) targets = seeing;
+  }
+  const promptChars = messages.reduce((n, m) => n + String(typeof m.content === 'string' ? m.content : '').length, 0);
+  if (promptChars > 24000) {
+    const roomy = targets.filter((t) => t.id !== 'groq');
+    if (roomy.length) targets = roomy;
   }
   const messagesFor = (target) => {
-    if (!images.length || !visionIds.includes(target.id)) return messages;
+    if (!images.length || !isVisionModel(target.id, target.model)) return messages;
     const out = messages.map((m) => ({ ...m }));
     for (let i = out.length - 1; i >= 0; i--) {
       if (out[i].role === 'user' && typeof out[i].content === 'string') {
@@ -3305,11 +3321,12 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       };
       let reader = null;
       let streamDone = false;
+      let finishReason = '';
 
       const emitToken = (tok) => {
         if (!winnerKey) {
           winnerKey = key;
-          winnerInfo = { providerId: target.id, model: target.model, label: target.label };
+          winnerInfo = { providerId: target.id, model: target.model, label: target.label, get truncated() { return finishReason === 'length'; } };
           if (hedgeTimer) { clearTimeout(hedgeTimer); hedgeTimer = 0; }
           recordProviderLatency(target.id, performance.now() - startedAt, true);
           if (settings.mode === 'instant' && !target.isBackup) {
@@ -3342,8 +3359,12 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
             model: target.model,
             messages: messagesFor(target),
             stream: true,
-            temperature: task?.tier === 'build' ? 0.35 : task?.tier === 'complex' ? 0.45 : 0.7,
-            max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : 12000) : task?.tier === 'complex' ? 6000 : 3000
+            temperature: task?.tier === 'build' ? 0.35 : task?.tier === 'complex' ? (task.kind === 'writing' ? 0.6 : 0.35) : task?.tier === 'trivial' ? 0.3 : 0.55,
+            max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : 12000) : task?.tier === 'complex' ? 6000 : 3000,
+            ...(target.id === 'groq' && /gpt-oss/.test(target.model)
+              ? { reasoning_effort: task?.tier === 'trivial' ? 'low' : 'medium' } : {}),
+            ...(target.id === 'openrouter'
+              ? { reasoning: { effort: task?.tier === 'trivial' ? 'low' : 'medium' } } : {})
           })
         });
 
@@ -3360,6 +3381,9 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
           } else if (res.status === 401 || res.status === 403) {
             coolMs = 600000;
             shortReason = 'Invalid key';
+          } else if (res.status === 404 || res.status === 400) {
+            coolMs = 3600000;
+            shortReason = res.status === 404 ? 'Model unavailable (404)' : 'Request rejected (400)';
           } else if (res.status >= 500) {
             coolMs = 45000;
             shortReason = `Server ${res.status}`;
@@ -3402,6 +3426,8 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
               reportedModel = true;
               emitMeta(`${target.label} · ${chunk.model}`);
             }
+            if (chunk?.choices?.[0]?.finish_reason) finishReason = chunk.choices[0].finish_reason;
+            if (chunk?.error) throw new Error(chunk.error.message || 'provider stream error');
             const delta = chunk?.choices?.[0]?.delta?.content;
             if (!delta && chunk?.choices?.[0]?.delta?.reasoning && !winnerKey) onMeta('Thinking…');
             if (typeof delta === 'string' && delta.length > 0) emitToken(delta);
@@ -3554,12 +3580,14 @@ function persistChats() {
     while (trimOldestImageDataUrls()) {
       try {
         localStorage.setItem(STORAGE_KEYS.chats, JSON.stringify(chats));
-        return;
+        return true;
       } catch {
         // continue trimming older cached images
       }
     }
-    showToast('Storage is full on this device. Export a backup to clear old chats.');
+    window.__memoStorageError = true;
+    showToast('⚠️ Chat NOT saved — storage is full. Export a backup, then clear old chats.');
+    return false;
   }
 }
 
@@ -3777,7 +3805,7 @@ function displayProviderLabel(label) {
 // sandboxed preview only when it nears the screen, so old 3D builds in a
 // long chat don't all run at once. Preview cannot read chats/keys.
 function autoSaveHtmlArtifacts(msg) {
-  if (!msg || msg.role !== 'assistant' || msg.pending || msg.error || msg.builtArtifact) return;
+  if (!msg || msg.role !== 'assistant' || msg.pending || msg.error || msg.builtArtifact || msg.qualityState === 'failed') return;
   const content = String(msg.content || '');
   const blocks = [...content.matchAll(/^[ \t]{0,3}(?:```|~~~)[ \t]*([a-zA-Z0-9_.:+-]*)[^\n]*\n?([\s\S]*?)(?:```|~~~)/gim)];
   if (!blocks.length && isPreviewableHtml('', content)) blocks.push([content, 'html', content]);
@@ -3805,7 +3833,8 @@ function mountHtmlPreview(box, code) {
   const onProbe = (e) => {
     if (e.source !== frame.contentWindow || e.data?.type !== 'memo-preview-quality') return;
     window.removeEventListener('message', onProbe);
-    if (e.data.ok || !box.isConnected) return;
+    if (e.data.ok) { box.dataset.probeOk = '1'; return; }
+    if (!box.isConnected) return;
     const banner = document.createElement('div');
     banner.className = 'preview-quality-banner';
     const txt = document.createElement('span');
@@ -3822,7 +3851,15 @@ function mountHtmlPreview(box, code) {
     box.prepend(banner);
   };
   window.addEventListener('message', onProbe);
-  setTimeout(() => window.removeEventListener('message', onProbe), 15000);
+  setTimeout(() => {
+    window.removeEventListener('message', onProbe);
+    if (box.isConnected && !box.querySelector('.preview-quality-banner') && !box.dataset.probeOk) {
+      const banner = document.createElement('div');
+      banner.className = 'preview-quality-banner';
+      banner.textContent = '⚠️ Preview could not be verified (it may be blank or still loading). Tap Fix this build if it looks wrong.';
+      box.prepend(banner);
+    }
+  }, 7000);
 }
 function unmountHtmlPreview(box) {
   // v56 lag fix: a live 3D/WebGL preview keeps animating off-screen.
@@ -3913,28 +3950,6 @@ function createMessageNode(msg) {
     branchBtn.addEventListener('click', () => branchFromMessage(msg));
     meta.appendChild(branchBtn);
     meta.appendChild(makeSaveMessageBtn(msg));
-    if (!msg.error) {
-      // Reply feedback (v29): 👍/👎 stored on-device on the message;
-      // recent feedback quietly steers the next reply's style.
-      for (const [value, label, title] of [['up', '👍 Helpful', 'Mark this reply helpful'], ['down', '👎 Not helpful', 'Mark this reply not helpful']]) {
-        const fbBtn = document.createElement('button');
-        fbBtn.type = 'button';
-        fbBtn.className = 'msg-action-btn msg-feedback-btn';
-        fbBtn.textContent = label;
-        fbBtn.title = title;
-        fbBtn.setAttribute('aria-pressed', String(msg.feedback === value));
-        fbBtn.addEventListener('click', () => {
-          msg.feedback = toggleFeedback(msg.feedback, value);
-          if (!msg.feedback) delete msg.feedback;
-          persistChats();
-          meta.querySelectorAll('.msg-feedback-btn').forEach((b, i) => {
-            b.setAttribute('aria-pressed', String(msg.feedback === (i === 0 ? 'up' : 'down')));
-          });
-          showToast(msg.feedback === 'up' ? 'Thanks — more like this' : msg.feedback === 'down' ? 'Got it — next reply will be clearer' : 'Feedback removed');
-        });
-        meta.appendChild(fbBtn);
-      }
-    }
     wrapper.appendChild(meta);
     return wrapper;
   }
@@ -3961,6 +3976,14 @@ function createMessageNode(msg) {
   wrapper.appendChild(head);
   const stepsEl = renderAgentSteps(msg);
   if (stepsEl) wrapper.appendChild(stepsEl);
+  if (msg.qualityState === 'failed' || msg.qualityState === 'unverified') {
+    const banner = document.createElement('div');
+    banner.className = 'preview-quality-banner quality-failed-banner';
+    banner.textContent = msg.qualityState === 'failed'
+      ? `❌ This didn't pass quality check (${(msg.qualityIssues || []).join(', ') || 'result was not good enough'}). It is NOT finished — tap Regenerate to retry with another model.`
+      : `⚠️ Couldn't verify this properly (${(msg.qualityIssues || []).join(', ') || 'unverified'}). Treat it as a draft, not a final answer.`;
+    wrapper.appendChild(banner);
+  }
 
   const content = document.createElement('div');
   content.className = 'msg-content';
@@ -4503,7 +4526,18 @@ async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi,
     });
     const calls = parseToolCalls(collected, 3);
     if (!calls.length || round === 3) {
-      assistantMsg.content = stripToolCalls(collected) || collected;
+      const finalText = stripToolCalls(collected).trim();
+      if (!finalText || (round === 3 && calls.length)) {
+        assistantMsg.qualityState = 'unverified';
+        assistantMsg.qualityIssues = ['agent ran out of tool rounds without a final answer'];
+        assistantMsg.content = finalText || 'I could not finish that with the available tools. Tap Regenerate to retry.';
+      } else {
+        assistantMsg.content = finalText;
+      }
+      if (Array.isArray(assistantMsg.agentSteps)) {
+        assistantMsg.agentSteps = assistantMsg.agentSteps.map((st) =>
+          st.status === 'running' ? { ...st, status: assistantMsg.qualityState ? 'failed' : 'done' } : st);
+      }
       return;
     }
     messages.push({ role: 'assistant', content: collected });
@@ -4515,10 +4549,11 @@ async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi,
         if (signal.aborted) throw err;
         result = { label: `Tool: ${call.tool} (failed)`, text: `Tool error: ${err.message || err}` };
       }
+      const toolFailed = /\(failed\)|Tool error|Could not read|No matches|unknown/i.test(`${result.label} ${result.text}`);
       assistantMsg.agentSteps = [
         ...(assistantMsg.agentSteps || []).filter((s) => s.kind !== 'check'),
-        { kind: 'tool', label: result.label, status: 'done' },
-        { kind: 'check', label: 'Check: verify answer matches request before showing', status: 'done' }
+        { kind: 'tool', label: result.label, status: toolFailed ? 'failed' : 'done' },
+        { kind: 'check', label: 'Check: verify answer matches request before showing', status: 'running' }
       ];
       if (result.sources?.length) {
         const seen = new Set((assistantMsg.sources || []).map((s) => s.url));
@@ -4602,11 +4637,13 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
       if (winner) exclude.add(`${winner.providerId}::${winner.model}`);
       const html = extractHtmlBlock(text);
       const gate = assessBuildQuality(html, task, clean);
+      if (winner?.truncated) { gate.ok = false; gate.score = Math.min(gate.score, 40); gate.issues.push('build was cut off (token limit)'); }
       const candidate = { text, meta, html, gate };
       if (!best || gate.score > best.gate.score) best = candidate;
       if (gate.ok) {
         assistantMsg.content = text;
         assistantMsg.provider = `${meta || winner?.label || 'Best free model'} · quality ✓ ${gate.score}/100`;
+        assistantMsg.qualityState = 'passed';
         return;
       }
       if (pass === 3) break;
@@ -4616,9 +4653,24 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
         { role: 'user', content: `Original request: ${clean}\n\nQuality gate failed (${gate.score}/100):\n- ${gate.issues.join('\n- ')}\n\nPrevious attempt HTML (fix ALL issues, keep what works, output ONE short line + ONE complete corrected \`\`\`html block, nothing else):\n${(html || text).slice(0, 14000)}` }
       ];
     }
-    assistantMsg.content = best.text;
-    assistantMsg.provider = `${best.meta || 'Best free model'} · quality ${best.gate.score}/100 after 3 passes`;
+    // STRICT: never present failed scrap as done. Known kinds get a
+    // deterministic working fallback; anything else is labelled FAILED.
+    const fb = fallbackBuild(task, clean);
+    if (fb) {
+      const fbGate = assessBuildQuality(fb.html, task, clean);
+      if (fbGate.ok) {
+        assistantMsg.content = `Built a working ${fb.title} (free models failed quality check ${best.gate.score}/100, so Memo used its checked built-in version).\n\n\`\`\`html\n${fb.html}\n\`\`\``;
+        assistantMsg.provider = `Memo built-in · quality ✓ ${fbGate.score}/100`;
+        assistantMsg.qualityState = 'passed';
+        assistantMsg.qualityIssues = [];
+        return;
+      }
+    }
+    assistantMsg.content = `❌ I could not build that to a good standard with the free models right now (quality ${best.gate.score}/100: ${best.gate.issues.join(', ')}). I won't show you a broken build as finished. Tap Regenerate to retry with another model, or simplify the request.`;
+    assistantMsg.provider = 'Quality check failed — not presented as done';
+    assistantMsg.qualityState = 'failed';
     assistantMsg.qualityIssues = best.gate.issues;
+    assistantMsg.error = true;
     return;
   }
   // Complex / browsing: best model first, reviewer pass only when needed.
@@ -4633,14 +4685,23 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
   setStatus('Checking answer… improving with another model…');
   const exclude = new Set(first.winner ? [`${first.winner.providerId}::${first.winner.model}`] : []);
   try {
+    const sourceList = (assistantMsg.sources || []).map((src, i) =>
+      `[${i + 1}] ${src.title || src.domain || 'Source'} — ${String(src.snippet || src.excerpt || '').slice(0, 500)}`).join('\n');
     const reviewed = await collect([
-      { role: 'system', content: 'You are a strict reviewer. Rewrite the answer properly: direct answer first, concrete detail, correct citations [1] [2] when sources were given, no raw URLs/JSON/code dump, no false refusal. Output only the improved answer.' },
-      { role: 'user', content: `Question: ${clean}\n\nProblems: ${gate.issues.join('; ')}\n\nDraft answer:\n${first.text.slice(0, 8000)}` }
+      { role: 'system', content: 'You are a strict reviewer. Rewrite the answer properly: direct answer first, concrete detail, correct citations [1] [2] matching the numbered sources, no raw URLs/JSON/code dump, no false refusal, never invent a citation. Output only the improved answer.' },
+      { role: 'user', content: `Question: ${clean}\n\nProblems: ${gate.issues.join('; ')}\n\nNumbered sources:\n${sourceList || '(none)'}\n\nDraft answer:\n${first.text.slice(0, 8000)}` }
     ], exclude);
     const gate2 = assessAnswerQuality(reviewed.text, task, assistantMsg.sources?.length || 0);
-    const useReviewed = gate2.ok || reviewed.text.length > first.text.length;
+    const useReviewed = gate2.score >= gate.score;
     assistantMsg.content = useReviewed ? reviewed.text : first.text;
     assistantMsg.provider = (useReviewed ? reviewed.meta : first.meta) || assistantMsg.provider;
+    const finalGate = useReviewed ? gate2 : gate;
+    if (!finalGate.ok) {
+      assistantMsg.qualityState = 'unverified';
+      assistantMsg.qualityIssues = finalGate.issues;
+    } else {
+      assistantMsg.qualityState = 'passed';
+    }
   } catch {
     assistantMsg.content = first.text;
     assistantMsg.provider = first.meta || assistantMsg.provider;
@@ -4768,7 +4829,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (gmailMatch) {
       assistantMsg.provider = 'Gmail · read-only';
       try { assistantMsg.content = await googleGmailSearchText(gmailMatch[1] || 'newer_than:7d'); }
-      catch (err) { assistantMsg.content = err.message || 'Gmail search failed'; }
+      catch (err) { assistantMsg.error = true; assistantMsg.content = `❌ Gmail: ${err.message || 'search failed'} — reconnect in Settings → Connect, then retry.`; }
       assistantMsg.pending = false;
       return;
     }
@@ -4840,7 +4901,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
                 webContextParts.push(formatSourcesForPrompt(pages, ''));
               }
             })
-            .catch(() => {})
+            .catch(() => { assistantMsg.searchFailed = true; })
         );
       }
       tasks.push(
@@ -4851,7 +4912,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
               webContextParts.unshift(formatSourcesForPrompt([w], ''));
             }
           })
-          .catch(() => {})
+          .catch(() => { assistantMsg.searchFailed = true; })
       );
       tasks.push(
         fetchLiveCurrencyIfRelevant(lookupText, controller.signal)
@@ -4861,7 +4922,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
               webContextParts.unshift(formatSourcesForPrompt([fx], ''));
             }
           })
-          .catch(() => {})
+          .catch(() => { assistantMsg.searchFailed = true; })
       );
       const pureLiveLookup = /\b(weather|forecast|temperature|humidity)\b/i.test(clean) || /\b(usd|inr|eur|gbp|aed|dollars?|rupees?|euros?)\b.*\b(to|in|into|vs)\b.*\b(usd|inr|eur|gbp|aed|dollars?|rupees?|euros?)\b/i.test(clean);
       if (wantSearch && searchQuery && !(pureLiveLookup && !/\b(search|look ?up|news|latest)\b/i.test(clean))) {
@@ -4873,13 +4934,16 @@ async function sendMessage(text, { allowStop = false } = {}) {
                 webContextParts.push(formatSourcesForPrompt(results, searchQuery));
               }
             })
-            .catch(() => {})
+            .catch(() => { assistantMsg.searchFailed = true; })
         );
       }
 
       await Promise.all(tasks);
       if (controller.signal.aborted) throw controller.signal.reason || new DOMException('Aborted', 'AbortError');
 
+      if (assistantMsg.searchFailed && !collectedSources.length) {
+        assistantMsg.notice = 'search failed — answering from memory, retry for live results';
+      }
       // Deduplicate sources by URL
       const seenUrls = new Set();
       assistantMsg.sources = collectedSources.filter((s) => {
@@ -4926,15 +4990,22 @@ async function sendMessage(text, { allowStop = false } = {}) {
       hour: '2-digit',
       minute: '2-digit'
     });
+    const prevAssistant = [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.id !== assistantMsg.id && m.content);
+    const previousWasBuild = Boolean(prevAssistant && extractHtmlBlock(prevAssistant.content));
     const taskInfo = classifyTask(clean, {
       hasSources: collectedSources.length > 0 || wantSearch,
-      hasImages: attached.some((f) => f.imageDataUrl)
+      hasImages: attached.some((f) => f.imageDataUrl),
+      previousWasBuild,
+      previousBuildKind: prevAssistant?.taskKind || '',
+      fileChars: attached.reduce((n, f) => n + String(f.text || '').length, 0)
     });
+    assistantMsg.taskKind = taskInfo.kind;
     assistantMsg.taskTier = taskInfo.tier;
-    const sysParts = [];
-    if (settings.systemPrompt?.trim()) sysParts.push(settings.systemPrompt.trim());
+    const sysParts = [systemPromptForTask(taskInfo)];
+    if (settings.systemPrompt?.trim() && !/calm, sharp, and concise personal assistant/.test(settings.systemPrompt)) {
+      sysParts.push(`User instruction: ${settings.systemPrompt.trim()}`);
+    }
     if (taskInfo.tier === 'build') sysParts.push(buildScaffold(taskInfo, clean));
-    if (taskInfo.tier === 'complex') sysParts.push('QUALITY: this is a complex task. Think carefully, be concrete and complete, show working/steps where useful, and never give a thin or generic answer.');
     sysParts.push(
       `Current local date & time: ${nowLabel} (${userTz}). Memo Ai has built-in live internet search, news, weather, currency rates, URL reading (mode: ${webMode}), and free image generation directly from the user's connection. Never say you lack internet access or cannot generate images (users can ask "Generate an image of ..." to create one). Answer directly and accurately like a real-time search engine. When a user asks for Excel or spreadsheet files, output a clean Markdown table — Memo Ai automatically adds a one-tap CSV/Excel download button to every table.`
     );
@@ -5016,6 +5087,16 @@ async function sendMessage(text, { allowStop = false } = {}) {
         signal: controller.signal,
         onUi: () => { if (activeChatId === targetChatId) updateStreamingNode(assistantMsg); }
       });
+      // Agent mode must pass the same strict gate — no bypass.
+      if (!assistantMsg.qualityState && (taskInfo.tier === 'complex' || assistantMsg.sources?.length)) {
+        const gate = assessAnswerQuality(assistantMsg.content, taskInfo, assistantMsg.sources?.length || 0);
+        if (!gate.ok) {
+          assistantMsg.qualityState = 'unverified';
+          assistantMsg.qualityIssues = gate.issues;
+        } else {
+          assistantMsg.qualityState = 'passed';
+        }
+      }
     } else if (taskInfo.tier === 'build' || taskInfo.tier === 'complex') {
       await runQualityPipeline({
         apiMessages,
@@ -5041,6 +5122,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         }
       });
     }
+    if (assistantMsg.notice) assistantMsg.provider = `${assistantMsg.provider || 'Memo Ai'} · ⚠️ ${assistantMsg.notice}`;
     assistantMsg.pending = false;
     connectionState = 'connected';
     updateConnectionUi();

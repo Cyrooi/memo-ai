@@ -1,90 +1,214 @@
-// Memo Ai v63 quality routing + build gate. Pure helpers, unit-testable.
-// Free models only. Weak/fast models are for trivial chat, never first
-// choice for builds, code, 3D, maps, games or complex reasoning.
+// Memo Ai v64 quality system: task-aware free-model routing, strict
+// build/answer gates, scaffolds, deterministic fallbacks.
+// Rule (Mukthar, 2027-01-01): one more scrap result presented as done is
+// not acceptable. Weak/fast models are for trivial chat only; a failed
+// gate is repaired with a different model, replaced by a known-good
+// fallback, or shown as FAILED — never as finished.
+//
+// Quota logic (verified 2026-12-31/2027-01-01): NVIDIA free endpoint is
+// the abundant workhorse (~40/min); Groq free is per-model buckets
+// (100/day/model); OpenRouter :free is 50/day shared; Gemini free is
+// ~20/day/model. So: NVIDIA/Groq carry daily work, OpenRouter/Gemini
+// quality is reserved for build/complex/vision/long-context.
 
-export const MODEL_LADDERS = {
-  openrouter: {
-    build: ['z-ai/glm-5.3:free', 'recursive/flint-v1.1:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'prime-intellect/intellect-4:free', 'openrouter/free'],
-    complex: ['z-ai/glm-5.3:free', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'prime-intellect/intellect-4:free', 'openrouter/free'],
-    standard: ['openrouter/free', 'google/gemma-4-31b-it:free'],
-    trivial: ['openrouter/free']
-  },
-  nvidia: {
-    build: ['z-ai/glm-5.3-flash', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
-    complex: ['z-ai/glm-5.3-flash', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
-    standard: ['nvidia/nemotron-3.5-lightning-30b-a3b'],
-    trivial: ['nvidia/nemotron-3.5-lightning-30b-a3b']
-  },
-  google: {
-    build: ['gemini-flash-latest', 'gemini-flash-lite-latest'],
-    complex: ['gemini-flash-latest', 'gemini-flash-lite-latest'],
-    standard: ['gemini-flash-lite-latest', 'gemini-flash-latest'],
-    trivial: ['gemini-flash-lite-latest']
-  },
-  groq: {
-    build: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
-    complex: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
-    standard: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'],
-    trivial: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']
-  },
-  cerebras: { build: ['llama-3.3-70b'], complex: ['llama-3.3-70b'], standard: ['llama-3.3-70b'], trivial: ['llama-3.3-70b'] },
-  mistral: { build: ['mistral-small-latest'], complex: ['mistral-small-latest'], standard: ['mistral-small-latest'], trivial: ['mistral-small-latest'] },
-  cohere: { build: ['command-a-plus-05-2026'], complex: ['command-a-plus-05-2026'], standard: ['command-a-plus-05-2026'], trivial: ['command-a-plus-05-2026'] },
-  llm7: { build: ['gemma4:31b'], complex: ['gemma4:31b'], standard: ['gemma4:31b'], trivial: ['gemma4:31b'] }
+export const TASK_LADDERS = {
+  build: [
+    ['openrouter', 'particle-ai/particle-1:free'],
+    ['openrouter', 'recursive/flint-v1.1:free'],
+    ['nvidia', 'minimaxai/minimax-m3.1-flash'],
+    ['openrouter', 'z-ai/glm-5.3:free'],
+    ['nvidia', 'moonshotai/kimi-k3.1-pro'],
+    ['groq', 'openai/gpt-oss-120b'],
+    ['google', 'gemini-flash-latest'],
+    ['openrouter', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
+    ['cerebras', 'llama-3.3-70b'],
+    ['cohere', 'command-a-plus-05-2026'],
+    ['openrouter', 'openrouter/free']
+  ],
+  code: [
+    ['openrouter', 'recursive/flint-v1.1:free'],
+    ['openrouter', 'particle-ai/particle-1:free'],
+    ['nvidia', 'moonshotai/kimi-k3.1-pro'],
+    ['openrouter', 'z-ai/glm-5.3:free'],
+    ['nvidia', 'minimaxai/minimax-m3.1-flash'],
+    ['groq', 'openai/gpt-oss-120b'],
+    ['google', 'gemini-flash-latest']
+  ],
+  complex: [
+    ['openrouter', 'z-ai/glm-5.3:free'],
+    ['nvidia', 'moonshotai/kimi-k3.1-pro'],
+    ['openrouter', 'prime-intellect/intellect-4:free'],
+    ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
+    ['groq', 'openai/gpt-oss-120b'],
+    ['google', 'gemini-flash-latest'],
+    ['cerebras', 'llama-3.3-70b']
+  ],
+  browse: [
+    ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
+    ['openrouter', 'z-ai/glm-5.3:free'],
+    ['groq', 'openai/gpt-oss-120b'],
+    ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
+    ['google', 'gemini-flash-latest']
+  ],
+  vision: [
+    ['google', 'gemini-flash-latest'],
+    ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'],
+    ['openrouter', 'nvidia/nemotron-3.5-super-vl:free'],
+    ['openrouter', 'particle-ai/particle-1:free'],
+    ['openrouter', 'google/gemma-4-31b-it:free'],
+    ['google', 'gemini-flash-lite-latest']
+  ],
+  writing: [
+    ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
+    ['openrouter', 'z-ai/glm-5.3:free'],
+    ['groq', 'openai/gpt-oss-120b'],
+    ['google', 'gemini-flash-latest'],
+    ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b']
+  ],
+  translate: [
+    ['groq', 'qwen/qwen3.8-27b'],
+    ['google', 'gemini-flash-lite-latest'],
+    ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
+    ['groq', 'openai/gpt-oss-120b']
+  ],
+  longctx: [
+    ['google', 'gemini-flash-latest'],
+    ['openrouter', 'z-ai/glm-5.3:free'],
+    ['nvidia', 'moonshotai/kimi-k3.1-pro'],
+    ['openrouter', 'prime-intellect/intellect-4:free']
+  ],
+  standard: [
+    ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
+    ['groq', 'qwen/qwen3.8-27b'],
+    ['groq', 'openai/gpt-oss-120b'],
+    ['cerebras', 'llama-3.3-70b'],
+    ['mistral', 'mistral-small-latest'],
+    ['llm7', 'gemma4:31b']
+  ],
+  trivial: [
+    ['groq', 'openai/gpt-oss-20b'],
+    ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
+    ['groq', 'qwen/qwen3.8-27b']
+  ]
 };
+// Back-compat export (v63 shape) for any other importer.
+export const MODEL_LADDERS = {};
+for (const [kind, ladder] of Object.entries(TASK_LADDERS)) {
+  for (const [pid, model] of ladder) {
+    MODEL_LADDERS[pid] = MODEL_LADDERS[pid] || {};
+    const tier = kind === 'build' || kind === 'code' ? 'build' : kind === 'trivial' ? 'trivial' : kind === 'standard' || kind === 'translate' ? 'standard' : 'complex';
+    MODEL_LADDERS[pid][tier] = MODEL_LADDERS[pid][tier] || [];
+    if (!MODEL_LADDERS[pid][tier].includes(model)) MODEL_LADDERS[pid][tier].push(model);
+  }
+}
 
-// Global quality rank (lower = try first) for build/complex tasks.
-const RANK = [
-  ['openrouter', 'z-ai/glm-5.3:free'],
-  ['openrouter', 'recursive/flint-v1.1:free'],
-  ['nvidia', 'z-ai/glm-5.3-flash'],
-  ['google', 'gemini-flash-latest'],
-  ['groq', 'openai/gpt-oss-120b'],
-  ['openrouter', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
-  ['openrouter', 'prime-intellect/intellect-4:free'],
-  ['cerebras', 'llama-3.3-70b'],
-  ['cohere', 'command-a-plus-05-2026'],
-  ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
-  ['openrouter', 'openrouter/free'],
-  ['mistral', 'mistral-small-latest'],
-  ['llm7', 'gemma4:31b'],
-  ['google', 'gemini-flash-lite-latest'],
-  ['groq', 'openai/gpt-oss-20b']
-];
-export function modelQualityRank(providerId, model) {
-  const i = RANK.findIndex(([p, m]) => p === providerId && m === model);
-  if (i >= 0) return i;
-  if (/20b|lite|nano|1\.7b|small/i.test(String(model || ''))) return 90;
-  return 50;
+const KNOWN_FREE = new Map();
+for (const ladder of Object.values(TASK_LADDERS)) {
+  for (const [pid, model] of ladder) {
+    if (!KNOWN_FREE.has(pid)) KNOWN_FREE.set(pid, new Set());
+    KNOWN_FREE.get(pid).add(model);
+  }
+}
+// Extra verified-free defaults that may be saved in Settings.
+[['openrouter', 'openrouter/free'], ['google', 'gemini-3.5-flash-lite'],
+ ['nvidia', 'z-ai/glm-5.3-flash'], ['groq', 'whisper-large-v3-turbo'],
+ ['groq', 'whisper-large-v3']].forEach(([p, m]) => {
+  if (!KNOWN_FREE.has(p)) KNOWN_FREE.set(p, new Set());
+  KNOWN_FREE.get(p).add(m);
+});
+export function isKnownFreeModel(providerId, model) {
+  const m = String(model || '').trim();
+  if (!m) return false;
+  if (providerId === 'openrouter') return m === 'openrouter/free' || m.endsWith(':free');
+  return KNOWN_FREE.get(providerId)?.has(m) || false;
 }
 export function isWeakModel(model) {
-  return /gpt-oss-20b|flash-lite|nano|lfm-3-1\.7b/i.test(String(model || ''));
+  return /gpt-oss-20b|flash-lite|nano|lfm-3-1\.7b|lightning-30b/i.test(String(model || ''));
+}
+const VISION_MODELS = new Set(TASK_LADDERS.vision.map(([p, m]) => `${p}::${m}`));
+export function isVisionModel(providerId, model) {
+  return VISION_MODELS.has(`${providerId}::${model}`) || /gemini|super-vl|particle|gemma-4/i.test(String(model || ''));
 }
 
-export function classifyTask(text = '', { hasSources = false, hasImages = false } = {}) {
+function ladderKeyFor(task) {
+  if (!task) return 'standard';
+  if (task.tier === 'build') return 'build';
+  if (task.tier === 'trivial') return 'trivial';
+  if (TASK_LADDERS[task.kind]) return task.kind;
+  if (task.tier === 'complex') return 'complex';
+  return 'standard';
+}
+export function modelQualityRank(providerId, model, task = null) {
+  const ladder = TASK_LADDERS[ladderKeyFor(task)] || TASK_LADDERS.standard;
+  const i = ladder.findIndex(([p, m]) => p === providerId && m === model);
+  if (i >= 0) return i;
+  // Model from another ladder: rank by best position anywhere, else weak last.
+  let best = 60;
+  for (const l of Object.values(TASK_LADDERS)) {
+    const j = l.findIndex(([p, m]) => p === providerId && m === model);
+    if (j >= 0) best = Math.min(best, 20 + j);
+  }
+  if (isWeakModel(model)) return Math.max(best, 90);
+  return best;
+}
+
+export function classifyTask(text = '', opts = {}) {
+  const { hasSources = false, hasImages = false, previousWasBuild = false,
+    previousBuildKind = '', fileChars = 0 } = opts;
   const t = String(text || '').trim();
   const lower = t.toLowerCase();
-  const buildVerb = /\b(build|make|create|design|develop|code|generate|draw|show me|give me)\b/.test(lower);
-  const visual = /\b(3d|map|globe|game|website|web ?page|web ?app|app ui|dashboard|calculator|tool|chart|simulation|animation|interactive|landing page|portfolio|snake|tetris|car|airports?)\b/.test(lower);
-  const editBuild = /\b(fix|improve|change|add|make it|update)\b/.test(lower) && /\b(build|map|game|website|page|app|3d|car|preview|it)\b/.test(lower);
+  // "airport code" is a fact, not a coding/build request.
+  const noAirportCode = lower.replace(/\bairport code\b/g, 'airport identifier');
+  const buildVerb = /\b(build|make|create|design|develop|generate|draw|code up|program)\b/.test(noAirportCode);
+  const wantVerb = /\b(i want|i need|give me|show me|please|can you|make me)\b/.test(lower);
+  const visualNoun = /\b(3d|map|globe|game|website|web ?page|web ?app|landing page|portfolio|dashboard|calculator|chart|simulation|animation|interactive|quiz|snake|tetris|flappy|racing game|aeroplane|airplane|airports?)\b/.test(lower);
+  const explainy = /\b(how does|how do|why does|why do|explain|what is|what are|tell me about|difference between)\b/.test(lower);
+  const editFollowUp = /\b(fix it|redo|again|not good|make it|add|remove|change|improve|bigger|smaller|faster|slower|colou?r|zoom|buttons?|properly)\b/.test(lower);
+
+  if (previousWasBuild && editFollowUp && t.length < 400) {
+    return { tier: 'build', kind: previousBuildKind || 'build', reason: 'edit previous build' };
+  }
   let kind = 'chat';
-  if (/\b(map|globe|airports?|india|world|route)\b/.test(lower) && (visual || buildVerb)) kind = 'map3d';
-  else if (/\bgame|snake|tetris|flappy|racing\b/.test(lower)) kind = 'game';
-  else if (/\bdashboard|chart|analytics|tracker\b/.test(lower)) kind = 'dashboard';
-  else if (/\bwebsite|web ?page|landing page|portfolio\b/.test(lower)) kind = 'website';
-  else if (visual && buildVerb) kind = 'build';
-  if ((buildVerb && visual) || editBuild && visual || kind !== 'chat' && buildVerb) {
-    return { tier: 'build', kind: kind === 'chat' ? 'build' : kind, reason: 'visual build' };
+  if (/\b(map|globe|airports?|world map|route map)\b/.test(lower) && (visualNoun || buildVerb)) kind = 'map3d';
+  else if (/\b(game|snake|tetris|flappy|racing)\b/.test(lower)) kind = 'game';
+  else if (/\b(dashboard|analytics|tracker)\b/.test(lower)) kind = 'dashboard';
+  else if (/\b(chart|graph|plot)\b/.test(lower)) kind = 'chart';
+  else if (/\b(calculator|converter|timer|stopwatch|tool)\b/.test(lower)) kind = 'tool';
+  else if (/\bquiz|flashcards?\b/.test(lower)) kind = 'quiz';
+  else if (/\b(website|web ?page|landing page|portfolio)\b/.test(lower)) kind = 'website';
+  else if (/\b3d\b/.test(lower)) kind = 'object3d';
+  else if (visualNoun) kind = 'build';
+
+  const copyOnly = /\b(copy|text|content|words) for\b/.test(lower) && kind === 'website';
+  const factualQ = /airport identifier/.test(noAirportCode) || (/\?$/.test(t) && !buildVerb && !/\bplease\b/.test(lower));
+  const isBuild = kind !== 'chat' && !copyOnly && !explainy && !factualQ &&
+    (buildVerb || wantVerb || t.length <= 60);
+  if (isBuild) return { tier: 'build', kind, reason: 'visual build' };
+
+  if (hasImages) return { tier: 'complex', kind: 'vision', reason: 'image attached' };
+  if (fileChars > 30000) return { tier: 'complex', kind: 'longctx', reason: 'long file/context' };
+  if (hasSources) return { tier: 'complex', kind: 'browse', reason: 'browsing synthesis' };
+  if (/\btranslate\b/.test(lower)) {
+    return t.length > 400
+      ? { tier: 'complex', kind: 'translate', reason: 'long translation' }
+      : { tier: 'standard', kind: 'translate', reason: 'translation' };
   }
-  const code = /\b(code|function|bug|debug|algorithm|api|sql|python|javascript|typescript|regex|script)\b/.test(lower);
-  const complexWords = /\b(compare|analyse|analyze|strategy|plan|explain in detail|pros and cons|step by step|research|why does|how does|architecture|optimise|optimize|business|itinerary)\b/.test(lower);
-  if (code || complexWords || hasSources || hasImages || t.length > 600) {
-    return { tier: 'complex', kind: hasSources ? 'browse' : code ? 'code' : 'complex', reason: hasSources ? 'browsing synthesis' : 'complex/code' };
+  const code = /\b(code|function|bug|debug|algorithm|api|sql|python|javascript|typescript|regex|script|error in my|stack trace)\b/.test(noAirportCode);
+  if (code) return { tier: 'complex', kind: 'code', reason: 'code' };
+  const writing = /\b(write|draft|compose|rewrite)\b[^.]{0,40}\b(email|essay|poem|story|resume|cv|cover letter|complaint|letter|speech|caption|bio|summary|copy|content)\b/.test(lower)
+    || /\b(essay|cover letter|resume summary)\b/.test(lower);
+  if (writing) return { tier: 'complex', kind: 'writing', reason: 'writing' };
+  const complexWords = /\b(compare|analyse|analyze|strategy|plan|pros and cons|step by step|research|architecture|optimise|optimize|business|itinerary|in detail|detailed|explain|how does|how do|why does|why is|why are|should i|loan|medicine|legal|proof|solve)\b/.test(lower);
+  if (complexWords || fileChars > 3000 || t.length > 600) {
+    return { tier: 'complex', kind: fileChars > 3000 ? 'longctx' : 'complex', reason: 'complex' };
   }
-  if (t.length <= 80 && !/\?/.test(t.slice(0, -1)) && /\b(hi|hello|hey|thanks|thank you|ok|okay|yes|no|bye|good morning|good night)\b/.test(lower)) {
+  if (/\b(summarise|summarize|summary of)\b/.test(lower)) {
+    return { tier: 'complex', kind: 'writing', reason: 'summary' };
+  }
+  if (t.length <= 40 && /^(hi|hello|hey|thanks|thank you|ok|okay|yes|no|bye|good morning|good night|say ok)\b/.test(lower)) {
     return { tier: 'trivial', kind: 'chat', reason: 'trivial' };
   }
-  if (t.length <= 60 && /^(what is|who is|when is|translate|meaning of)\b/.test(lower)) {
+  if (t.length <= 60 && /^(what is|who is|when is|where is|capital of|meaning of)\b/.test(lower)) {
     return { tier: 'trivial', kind: 'chat', reason: 'short factual' };
   }
   return { tier: 'standard', kind: 'chat', reason: 'standard' };
@@ -92,17 +216,42 @@ export function classifyTask(text = '', { hasSources = false, hasImages = false 
 
 export function modelsForTask(providerId, task, userOverride = '', defaultModel = '') {
   const tier = task?.tier || 'standard';
-  const ladder = MODEL_LADDERS[providerId]?.[tier] || [defaultModel].filter(Boolean);
+  const ladder = (TASK_LADDERS[ladderKeyFor(task)] || [])
+    .filter(([p]) => p === providerId).map(([, m]) => m);
   const out = [];
   const push = (m) => { if (m && !out.includes(m)) out.push(m); };
-  // A user override is respected, but a weak saved model must not lead a
-  // build/complex task — quality ladder goes first, override stays as fallback.
-  if (userOverride && !(tier !== 'trivial' && isWeakModel(userOverride))) push(userOverride);
+  // Strict free-only: an unknown/paid override never leads, never runs.
+  const override = isKnownFreeModel(providerId, userOverride) ? String(userOverride).trim() : '';
+  if (override && !(tier !== 'trivial' && isWeakModel(override))) push(override);
   ladder.forEach(push);
-  if (userOverride) push(userOverride);
-  if (defaultModel) push(defaultModel);
+  if (override) push(override);
+  if (defaultModel && isKnownFreeModel(providerId, defaultModel)) push(defaultModel);
+  if (!out.length && defaultModel) push(defaultModel);
   const cap = tier === 'build' ? 4 : tier === 'complex' ? 3 : tier === 'standard' ? 2 : 1;
   return out.slice(0, cap);
+}
+
+// Per-task system prompt: compact core + rubric. Replaces generic filler.
+export function systemPromptForTask(task = {}) {
+  const core = [
+    'You are Memo Ai. Give the best useful result, not a generic one.',
+    '- Start with the direct answer or the built result. Match the user language, format and length asked.',
+    '- Be concrete: names, numbers, steps, examples. No filler, no repetition, no "as an AI".',
+    '- State important assumptions. If uncertain, say what is uncertain; never invent facts, citations, prices, dates or availability.',
+    '- Before finishing, silently check: exact question answered? numbers/dates consistent? anything unsupported or missing?'
+  ];
+  const rubrics = {
+    browse: 'BROWSING: use only the numbered sources for current facts. Cite every specific factual claim as [1], [2] matching the source cards. Direct answer first, then at most 5 short bullets unless detail was asked. If sources conflict or are old, say so with dates. If the answer is not in the sources, say that plainly. Never raw URLs, source lists, excerpts, JSON or code dump.',
+    code: 'CODE: runnable code first, handle edge cases, include a quick test/example, then a brief explanation. No pseudocode unless asked.',
+    writing: 'WRITING: output the actual draft first, matching audience, tone, purpose and length. Placeholders only for truly missing names/numbers.',
+    complex: 'COMPLEX: structure the answer (short headings or steps), show working/criteria, give a recommendation where a choice is asked, note risks and common mistakes.',
+    translate: 'TRANSLATION: output the translation only, natural in the target language, keep names/numbers exact. Add a one-line note only if a phrase is ambiguous.',
+    vision: 'IMAGE: describe only what is actually visible, read text exactly, say clearly if something is unreadable. Never guess hidden details.',
+    longctx: 'LONG INPUT: answer from the provided material, quote/summarise faithfully, flag anything not present instead of inventing it.',
+    chat: 'CHAT: short and natural unless detail is asked. Simple English if the user writes simple English.'
+  };
+  core.push(rubrics[task.kind] || rubrics[task.tier === 'complex' ? 'complex' : 'chat']);
+  return core.join('\n');
 }
 
 // Simplified India outline [lon,lat], clockwise from Kashmir. Real shape,
@@ -126,91 +275,357 @@ export const INDIA_CITIES = [
 
 export function buildScaffold(task, prompt = '') {
   const kind = task?.kind || 'build';
+  const scrollable = ['website', 'dashboard'].includes(kind);
   const common = [
     'QUALITY SCAFFOLD (follow exactly; this is how a top result is built):',
-    '- One complete self-contained HTML file. Full-viewport layout (100dvh), no page scroll, works at 390x844 phone size first.',
-    '- Real content and real data only. No placeholder, no lorem, no single black shape, no tiny object lost in empty space. Main subject fills 70-90% of the preview.',
-    '- Bright readable colours on a light or rich gradient background. Never a mostly-black canvas. Add a title bar, labels, and a small hint line.',
-    '- Touch + mouse controls that visibly work: drag to rotate/pan, pinch or buttons to zoom, tap targets at least 44px.',
-    '- Handle resize. requestAnimationFrame loop. No console errors. Test every variable is defined before use.',
-    '- For Three.js: exactly the cdnjs r128 global THREE script, PerspectiveCamera fov 45 positioned to frame the subject, hemisphere + directional light with shadows off, antialias true, renderer clear colour a sky/gradient tone (never black), fog optional.'
+    `- One complete self-contained HTML file, phone-first at 390x844. ${scrollable ? 'Page may scroll naturally; sticky header.' : 'Full-viewport layout (100dvh), no page scroll.'}`,
+    '- Real content and real data only. No placeholder, no lorem, no single black shape, no tiny object lost in empty space. Main subject fills most of the preview.',
+    '- Bright readable colours, light or rich gradient background, never mostly-black. Title bar, labels, small hint line. Text contrast at least 4.5:1.',
+    '- Every button must visibly work. Touch targets at least 44px. Handle resize. No console errors. Every variable defined before use.',
+    '- Design: system font stack, 8px spacing scale, cards radius 16px with soft shadow, clear primary/secondary buttons, empty/error states where relevant.'
   ];
   if (kind === 'map3d') {
     common.push(
-      '- MAP DATA: use these real simplified India outline [lon,lat] points, projected x=(lon-82.5)*1.6, z=-(lat-21.5)*1.6, drawn as an extruded THREE.Shape (depth 0.35, warm land colour like #f2c879 with darker edge), on a soft blue ground/sea plane. The outline MUST look like India (Kashmir top, Gujarat left, Kanyakumari bottom tip, Northeast right).',
+      '- MAP DATA: use these real simplified India outline [lon,lat] points, projected x=(lon-82.5)*1.6, z=-(lat-21.5)*1.6, extruded THREE.Shape (depth 0.35, warm land colour #f2c879, darker edge), soft blue sea plane. Outline MUST look like India (Kashmir top, Gujarat left, Kanyakumari bottom tip, Northeast right).',
       `INDIA_OUTLINE=${JSON.stringify(INDIA_OUTLINE)}`,
-      '- City markers: glowing spheres + text sprites/labels for at least these real cities [name, airport code, lon, lat]:',
+      '- City markers: glowing spheres + labels for at least these real cities [name, airport code, lon, lat]:',
       `CITIES=${JSON.stringify(INDIA_CITIES)}`,
-      '- If a car/vehicle is asked: build it from primitives (rounded body box, cabin box with glass material, 4 cylinder wheels rotated z 90deg, headlights), bright colour (red/orange), scale so it is clearly visible (about 1.2 units long), place it ON the land, add on-screen drive buttons (forward/left/right/back) plus keyboard arrows and drag-to-orbit; show nearest city name as it moves. Roads: draw 3-4 curved lines connecting major cities.',
-      '- Camera starts framing all of India. Add zoom +/- and reset buttons.'
+      '- Car if asked: primitives (body, cabin glass, 4 cylinder wheels, headlights), bright red/orange, clearly visible, ON the land, drive buttons (forward/left/right/back) + keyboard arrows + drag-orbit, nearest city shown as it moves, roads connecting major cities.',
+      '- Three.js: cdnjs r128 global THREE only, PerspectiveCamera fov 45 framing all of India, hemisphere + directional light, antialias, sky clear colour (never black), zoom +/- and reset buttons, requestAnimationFrame loop.'
     );
+  } else if (kind === 'object3d') {
+    common.push('- 3D OBJECT: build the named object from labelled primitive parts (body, wings/wheels/windows as relevant), materials with colour variety, hemisphere + directional light, ground plane with soft shadow colour, camera framing the whole object, drag-orbit + pinch/button zoom + reset, part labels toggle. Three.js cdnjs r128 global THREE, sky background, animation loop.');
   } else if (kind === 'game') {
-    common.push('- GAME: start screen with title + Play, score, lives/level, game-over + restart, touch buttons AND keyboard, sound-free, 60fps canvas, difficulty increases, no dead buttons.');
+    common.push('- GAME: start screen with title + Play, score, lives/level, pause, game-over + restart, touch buttons AND keyboard, difficulty increases, collision/win-lose actually work, no dead buttons, 60fps canvas filling the preview.');
   } else if (kind === 'dashboard') {
-    common.push('- DASHBOARD: header, 3-4 KPI cards with real-looking numbers, one chart drawn on canvas/SVG with axis labels, a table with 6+ rows, filter/search that actually filters, responsive cards stack on phone.');
+    common.push('- DASHBOARD: header, 3-4 KPI cards with realistic numbers, one labelled chart (canvas/SVG, axis + units), table with 6+ rows, search/filter that actually filters, empty state, responsive stacking.');
+  } else if (kind === 'chart') {
+    common.push('- CHART: real labelled dataset, title, axis labels with units, legend, tap/hover values, responsive resize, data table or values shown under the chart.');
+  } else if (kind === 'tool') {
+    common.push('- TOOL/CALCULATOR: large display, history, clear/backspace, keyboard support, error state (never NaN/undefined shown), 44px keys, correct arithmetic including decimals and percent.');
+  } else if (kind === 'quiz') {
+    common.push('- QUIZ: question card, 4 options, instant right/wrong feedback, score, progress, next button, final result + restart, at least 8 real questions.');
   } else if (kind === 'website') {
-    common.push('- WEBSITE: hero with headline + CTA, 3 feature cards, a section with real copy (not lorem), footer, sticky nav, smooth scroll, buttons that respond, pleasant not-AI look, no broken images (use CSS gradients/SVG, not external photo URLs).');
+    common.push('- WEBSITE: sticky nav, hero with headline + working CTA, 3 feature cards, real copy sections (not lorem), footer, smooth scroll, mobile menu, CSS gradients/SVG instead of external photos, pleasant not-AI look.');
   } else {
-    common.push('- BUILD: labelled controls, visible state changes for every button, a reset button, and a short hint. Subject large and centred.');
+    common.push('- BUILD: labelled controls, visible state change for every button, reset button, short hint, subject large and centred, drag/zoom only if the subject needs it.');
   }
-  common.push(`User request: ${String(prompt || '').slice(0, 600)}`);
+  common.push(`User request: ${String(prompt || '').slice(0, 1200)}`);
   return common.join('\n');
 }
 
 export function extractHtmlBlock(text = '') {
   const s = String(text || '');
-  const fence = s.match(/```(?:html|htm|web|javascript|js)?[^\n]*\n([\s\S]*?)```/i);
-  if (fence && /<(!doctype|html|body|div|canvas|section|main|style|script)[\s>]/i.test(fence[1])) return fence[1].trim();
+  const fences = [...s.matchAll(/```([a-z0-9._-]*)[^\n]*\n([\s\S]*?)(?:```|$)/gi)]
+    .map((m) => m[2].trim())
+    .filter((b) => /<(!doctype|html|body|div|canvas|section|main|style|script)[\s>]/i.test(b));
   const doc = s.match(/<!doctype html[\s\S]*<\/html>/i) || s.match(/<html[\s>][\s\S]*<\/html>/i);
-  return doc ? doc[0].trim() : '';
+  const candidates = [...fences, ...(doc ? [doc[0].trim()] : [])];
+  if (!candidates.length) {
+    // Unfenced fragment starting with markup.
+    const frag = s.match(/<(div|canvas|section|main|style)[\s>][\s\S]*<\/(div|canvas|section|main|style)>/i);
+    return frag ? frag[0].trim() : '';
+  }
+  // Best block wins: complete document + length, not merely the first.
+  return candidates.sort((a, b) =>
+    ((/<\/html>/i.test(b) ? 1e6 : 0) + b.length) - ((/<\/html>/i.test(a) ? 1e6 : 0) + a.length))[0];
+}
+
+function stripComments(html) {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 }
 
 export function assessBuildQuality(code = '', task = {}, prompt = '') {
-  const html = String(code || '');
+  const raw = String(code || '');
+  const html = stripComments(raw);
   const issues = [];
+  const hard = [];
   let score = 100;
-  const fail = (msg, pts) => { issues.push(msg); score -= pts; };
-  if (!html) return { ok: false, score: 0, issues: ['no HTML build returned'] };
-  if (html.length < 2500) fail(`build too small/thin (${html.length} chars) — needs real scene/content`, 30);
-  if (!/<title[^>]*>[^<]{3,}<\/title>/i.test(html)) fail('missing <title>', 8);
+  const fail = (msg, pts, isHard = false) => { issues.push(msg); score -= pts; if (isHard) hard.push(msg); };
+  if (!html.trim()) return { ok: false, score: 0, issues: ['no HTML build returned'], hard: ['no HTML build returned'] };
+  const darkOk = /\b(night|space|dark theme|black theme|starfield)\b/i.test(prompt);
+  if (/(<!doctype|<html[\s>])/i.test(html) && !/<\/html>/i.test(html)) fail('truncated HTML (missing </html>)', 40, true);
+  if (/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*$/i.test(html) && !/<\/script>/i.test(html.slice(html.lastIndexOf('<script')))) fail('truncated script', 40, true);
+  if (html.length < 1800) fail(`build too small/thin (${html.length} chars after comments) — needs real scene/content`, 35, true);
+  if (!/<title[^>]*>[^<]{3,}<\/title>/i.test(html) && !/<h1[^>]*>[^<]{3,}<\/h1>/i.test(html)) fail('missing title/heading', 10);
   if (!/viewport/i.test(html)) fail('missing mobile viewport', 8);
-  if (/lorem|placeholder|coming soon|TODO/i.test(html)) fail('placeholder content present', 25);
-  const blackBg = /(background(?:-color)?\s*:\s*(#000\b|#000000|black|rgb\(0,\s*0,\s*0\))|setClearColor\(\s*0x000000|scene\.background\s*=\s*new THREE\.Color\(0x000000\))/i.test(html);
-  const lightScene = /(HemisphereLight|AmbientLight|DirectionalLight|linear-gradient|#(?:87ceeb|e0f2fe|bae6fd|fef3c7|fff7ed|f8fafc))/i.test(html);
-  if (blackBg && !lightScene) fail('mostly-black canvas/background (the black-trapezoid failure)', 35);
-  if ((task.kind === 'map3d' || /3d|three/i.test(prompt))) {
-    if (!/THREE\./.test(html)) fail('3D asked but no THREE scene', 30);
-    if (!/(PerspectiveCamera)/.test(html)) fail('no PerspectiveCamera framing', 12);
-    if (!/(HemisphereLight|AmbientLight|DirectionalLight)/.test(html)) fail('no scene lighting', 15);
-    if (!/(requestAnimationFrame|animate\s*\()/.test(html)) fail('no animation loop', 12);
+  const noPlaceholderAttr = html.replace(/placeholder\s*=\s*"[^"]*"/gi, '');
+  if (/\blorem\b|coming soon|your text here|feature [123]\b|john doe|example\.com|\bTODO\b/i.test(noPlaceholderAttr)) {
+    fail('placeholder content present', 40, true);
+  }
+  const darkColour = '(#0[0-9a-f]{5}\\b|#1[0-2][0-9a-f]{4}\\b|#000\\b|#111\\b|black|rgb\\(\\s*[0-2]?\\d\\s*,\\s*[0-2]?\\d\\s*,\\s*[0-2]?\\d\\s*\\)|hsl\\(\\s*0\\s+0%\\s+[0-7]%\\))';
+  const nearBlack = new RegExp(`(?:^|[\\s}])(?:body|html|canvas|\\*)\\s*\\{[^}]*background(?:-color)?\\s*:\\s*${darkColour}`, 'i').test(html)
+    || new RegExp(`<body[^>]*style\\s*=\\s*["'][^"']*background(?:-color)?\\s*:\\s*${darkColour}`, 'i').test(html)
+    || /setClearColor\(\s*0x0[0-9a-f]{5}/i.test(html)
+    || /scene\.background\s*=\s*new THREE\.Color\(\s*0x0[0-9a-f]{5}/i.test(html)
+    || /fillStyle\s*=\s*['"]#(000|111|0a0a0a)['"][\s\S]{0,200}fillRect\(\s*0\s*,\s*0/i.test(html);
+  if (nearBlack && !darkOk) fail('mostly-black canvas/background (the black-trapezoid failure)', 45, true);
+  if (/undefined|NaN|\[object Object\]/.test(html.replace(/<script[\s\S]*?<\/script>/gi, ''))) fail('visible undefined/NaN text', 20, true);
+
+  const kind = task.kind || 'build';
+  const interactive = ['map3d', 'object3d', 'game', 'tool', 'quiz', 'dashboard', 'chart', 'build'].includes(kind);
+  const canvasMapOk = kind === 'map3d' && /<canvas/i.test(html)
+    && (html.match(/\[\s*\d{2}\.\d+\s*,\s*\d{2}\.\d+\s*\]/g) || []).length >= 15
+    && /(Chennai|MAA)/.test(html) && /(drive|forward|arrow)/i.test(html);
+  if (!canvasMapOk && (kind === 'map3d' || kind === 'object3d' || /\b3d\b/i.test(prompt))) {
+    if (!/THREE\./.test(html)) fail('3D asked but no THREE scene', 40, true);
+    if (!/PerspectiveCamera/.test(html)) fail('no PerspectiveCamera framing', 15, true);
+    if (!/(HemisphereLight|AmbientLight|DirectionalLight)/.test(html)) fail('no scene lighting', 20, true);
+    if (!/(requestAnimationFrame|animate\s*\()/.test(html)) fail('no animation loop', 15, true);
     const meshes = (html.match(/new THREE\.Mesh/g) || []).length;
-    if (meshes < 4) fail(`too few 3D objects (${meshes} meshes) — scene will look empty`, 20);
+    const loopMesh = /for\s*\([\s\S]{0,300}new THREE\.Mesh/.test(html);
+    if (meshes < 4 && !loopMesh) fail(`too few 3D objects (${meshes} meshes) — scene will look empty`, 25, true);
   }
-  if (task.kind === 'map3d') {
+  if (kind === 'map3d') {
     const coords = (html.match(/\[\s*\d{2}\.\d+\s*,\s*\d{2}\.\d+\s*\]/g) || []).length;
-    if (coords < 15) fail(`map lacks real geography data (only ${coords} coordinate pairs)`, 30);
-    if (!/(Chennai|MAA|Delhi|DEL|Mumbai|BOM)/.test(html)) fail('map has no real city/airport labels', 15);
-    if (/car|vehicle|drive/i.test(prompt) && !/(wheel|drive|forward|arrow)/i.test(html)) fail('movable car asked but no wheels/drive controls', 20);
+    if (coords < 15) fail(`map lacks real geography data (only ${coords} coordinate pairs)`, 40, true);
+    if (!/(Chennai|MAA|Delhi|DEL|Mumbai|BOM)/.test(html)) fail('map has no real city/airport labels', 20, true);
+    if (/car|vehicle|drive/i.test(prompt) && !/(wheel|drive|forward|arrow)/i.test(html)) fail('movable car asked but no wheels/drive controls', 25, true);
   }
-  if (!/(addEventListener|onclick|ontouch|pointerdown|touchstart)/i.test(html)) fail('no interaction handlers', 18);
-  if (!/(button|input|select)/i.test(html)) fail('no visible controls', 10);
-  // Syntax-check inline scripts (strip module imports/exports first).
+  if (kind === 'game' && !/(score|restart|game over|play)/i.test(html)) fail('game missing score/play/restart', 25, true);
+  if (kind === 'tool' && !/(display|result|input)/i.test(html)) fail('tool missing display/result', 20, true);
+  if (kind === 'chart' && !/(canvas|svg)/i.test(html)) fail('chart missing canvas/svg', 25, true);
+  if (kind === 'dashboard' && !/(<table|kpi|card)/i.test(html)) fail('dashboard missing KPI/table', 20, true);
+  if (kind === 'website' && !/(<nav|<header|hero|footer)/i.test(html)) fail('website missing nav/hero/footer structure', 20, true);
+  if (kind === 'quiz' && !/(option|answer|score|question)/i.test(html)) fail('quiz missing questions/options/score', 25, true);
+  if (interactive && !/(addEventListener|onclick|ontouch|pointerdown|touchstart|oninput|onchange)/i.test(html)) {
+    fail('no interaction handlers — controls would be dead', 30, true);
+  }
+  if (interactive && !/(<button|<input|<select|createElement\(['"]button['"]\))/i.test(html)) fail('no visible controls', 20, true);
   const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
   for (const src of scripts) {
     const cleaned = src.replace(/^\s*import[\s\S]*?;?\s*$/gm, '').replace(/^\s*export\s+/gm, '');
-    try { new Function(cleaned); } catch (e) { fail(`script syntax error: ${String(e.message || e).slice(0, 90)}`, 35); break; }
+    try { new Function(cleaned); } catch (e) { fail(`script syntax error: ${String(e.message || e).slice(0, 90)}`, 45, true); break; }
   }
   score = Math.max(0, score);
-  return { ok: score >= 70 && !issues.some((i) => /black|no HTML|syntax|geography/.test(i)), score, issues };
+  return { ok: score >= 85 && hard.length === 0, score, issues, hard };
 }
 
 export function assessAnswerQuality(text = '', task = {}, sourceCount = 0) {
   const s = String(text || '').trim();
   const issues = [];
-  if (s.length < 120) issues.push('answer too short/thin for a complex question');
-  if (/as an ai|i (?:cannot|can't) (?:browse|access)|no internet/i.test(s)) issues.push('false capability refusal');
-  if (task.kind === 'browse' && sourceCount > 0 && !/\[\d+\]/.test(s)) issues.push('browsing answer missing [1] citations');
-  if (/^```(?:json)?\s*[\[{]/m.test(s)) issues.push('raw JSON/code dump instead of a proper result');
-  if ((s.match(/https?:\/\//g) || []).length > 3) issues.push('raw URL dump');
-  return { ok: issues.length === 0, issues };
+  const hard = [];
+  let score = 100;
+  const fail = (msg, pts, isHard = false) => { issues.push(msg); score -= pts; if (isHard) hard.push(msg); };
+  if (!s) return { ok: false, score: 0, issues: ['empty answer'], hard: ['empty answer'] };
+  const kind = task.kind || 'chat';
+  const thinAt = ['complex', 'code', 'writing', 'longctx'].includes(kind) ? 350
+    : kind === 'browse' ? 120 : task.tier === 'complex' ? 350 : 0;
+  if (thinAt && s.length < thinAt) fail(`answer too short/thin for this task (${s.length} chars)`, 35, true);
+  if (/as an ai|i (?:cannot|can't|can not) (?:browse|access|check)|no (?:internet|real-time) (?:access|data|information)|knowledge cutoff/i.test(s)) {
+    fail('false capability refusal', 45, true);
+  }
+  if (/^```(?:json)?\s*[\[{]/m.test(s) || /"(url|title|snippet|excerpt)"\s*:/.test(s)) {
+    fail('raw JSON/search dump instead of a proper result', 40, true);
+  }
+  if (/^\s*(sources|references)\s*:?\s*$/im.test(s) && (s.match(/https?:\/\//g) || []).length >= 2) {
+    fail('source list dump instead of a proper result', 35, true);
+  }
+  const urls = (s.match(/https?:\/\//g) || []).length;
+  if (urls > 3) fail('raw URL dump', 25, urls > 6);
+  const cites = [...s.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
+  if (kind === 'browse' && sourceCount > 0) {
+    if (!cites.length) fail('browsing answer missing [1] citations', 40, true);
+    if (cites.some((n) => n < 1 || n > sourceCount)) fail('citation number does not match any source card', 40, true);
+    const bullets = (s.match(/^\s*[-*•]\s+/gm) || []).length;
+    if (bullets >= 3 && new Set(cites).size < 2 && sourceCount >= 2) {
+      fail('multi-claim browsing answer cites only one source', 20);
+    }
+  }
+  const sentences = s.split(/[.!?]\s+/).map((x) => x.trim().toLowerCase()).filter((x) => x.length > 30);
+  const counts = {};
+  for (const x of sentences) counts[x] = (counts[x] || 0) + 1;
+  if (Object.values(counts).some((n) => n >= 3)) fail('repetition loop', 35, true);
+  if (/\b(in conclusion|it is important to note|delve into|furthermore, it is)\b/i.test(s) && s.length < 600) {
+    fail('generic filler instead of concrete detail', 15);
+  }
+  score = Math.max(0, score);
+  return { ok: score >= 85 && hard.length === 0, score, issues, hard };
+}
+
+// Deterministic known-good fallbacks: if free models fail the gate after
+// repairs, Mukthar gets a working build for known kinds, not scrap.
+export function fallbackBuild(task = {}, prompt = '') {
+  const kind = task.kind || 'build';
+  const title = String(prompt || 'Memo Ai build').replace(/[<>&"]/g, '').slice(0, 60) || 'Memo Ai build';
+  if (kind === 'map3d') {
+    return { title: 'India Map with Car', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>India Map with Car</title>
+<style>body{margin:0;font-family:system-ui;background:linear-gradient(#bae6fd,#e0f2fe);color:#0f172a}header{padding:12px 16px;font-weight:800;font-size:20px}#wrap{position:relative;height:calc(100dvh - 130px)}canvas{width:100%;height:100%;display:block;touch-action:none}.bar{display:flex;gap:8px;justify-content:center;padding:10px;flex-wrap:wrap}button{min-width:52px;min-height:48px;border:0;border-radius:14px;background:#0f172a;color:#fff;font-size:18px;padding:10px 14px}#near{text-align:center;font-weight:700;padding:4px}</style></head>
+<body><header>🇮🇳 India Map — drive the car</header><div id="near">Nearest city: Chennai (MAA)</div><div id="wrap"><canvas id="c"></canvas></div>
+<div class="bar"><button id="left">◀</button><button id="fwd">▲ Drive</button><button id="back">▼</button><button id="right">▶</button><button id="reset">Reset</button></div>
+<script>
+const OUTLINE=${JSON.stringify(INDIA_OUTLINE)};
+const CITIES=${JSON.stringify(INDIA_CITIES)};
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let car={lon:80.27,lat:13.08,angle:-Math.PI/2},zoom=1,pan={x:0,y:0};
+function resize(){cv.width=cv.clientWidth*devicePixelRatio;cv.height=cv.clientHeight*devicePixelRatio;draw();}
+function proj(lon,lat){const s=Math.min(cv.width/34,cv.height/34)*zoom;return[cv.width/2+(lon-82.5)*s+pan.x,cv.height/2-(lat-21.5)*s+pan.y];}
+function draw(){ctx.clearRect(0,0,cv.width,cv.height);ctx.fillStyle='#7dd3fc';ctx.fillRect(0,0,cv.width,cv.height);
+ctx.beginPath();OUTLINE.forEach((p,i)=>{const[x,y]=proj(p[0],p[1]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.closePath();
+ctx.fillStyle='#f2c879';ctx.fill();ctx.lineWidth=3*devicePixelRatio;ctx.strokeStyle='#b45309';ctx.stroke();
+ctx.strokeStyle='rgba(120,53,15,.45)';ctx.lineWidth=2*devicePixelRatio;
+[[0,1],[1,2],[0,3],[2,4],[1,5]].forEach(([a,b])=>{const[x1,y1]=proj(CITIES[a][2],CITIES[a][3]);const[x2,y2]=proj(CITIES[b][2],CITIES[b][3]);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();});
+ctx.font='700 '+(12*devicePixelRatio)+'px system-ui';ctx.textAlign='center';
+CITIES.forEach(c=>{const[x,y]=proj(c[2],c[3]);ctx.fillStyle='#dc2626';ctx.beginPath();ctx.arc(x,y,5*devicePixelRatio,0,7);ctx.fill();ctx.fillStyle='#0f172a';ctx.fillText(c[0]+' '+c[1],x,y-10*devicePixelRatio);});
+const[cx,cy]=proj(car.lon,car.lat);ctx.save();ctx.translate(cx,cy);ctx.rotate(car.angle+Math.PI/2);const u=devicePixelRatio;
+ctx.fillStyle='#111827';[[-14,-12],[10,-12],[-14,10],[10,10]].forEach(w=>ctx.fillRect(w[0]*u,w[1]*u,7*u,10*u));
+ctx.fillStyle='#dc2626';ctx.beginPath();ctx.roundRect(-13*u,-22*u,26*u,44*u,8*u);ctx.fill();
+ctx.fillStyle='#bae6fd';ctx.fillRect(-10*u,-12*u,20*u,16*u);ctx.fillStyle='#fde68a';ctx.fillRect(-11*u,-24*u,6*u,4*u);ctx.fillRect(5*u,-24*u,6*u,4*u);ctx.restore();
+let best=null,bd=1e9;CITIES.forEach(c=>{const d=(c[2]-car.lon)**2+(c[3]-car.lat)**2;if(d<bd){bd=d;best=c;}});
+document.getElementById('near').textContent='Nearest city: '+best[0]+' ('+best[1]+') — drive with buttons or arrow keys';}
+function drive(dir){car.lon+=Math.cos(car.angle)*0.45*dir;car.lat-=Math.sin(car.angle)*0.45*dir;car.lon=Math.max(68,Math.min(97.5,car.lon));car.lat=Math.max(8,Math.min(35.5,car.lat));draw();}
+document.getElementById('fwd').addEventListener('click',()=>drive(1));
+document.getElementById('back').addEventListener('click',()=>drive(-1));
+document.getElementById('left').addEventListener('click',()=>{car.angle-=0.4;draw();});
+document.getElementById('right').addEventListener('click',()=>{car.angle+=0.4;draw();});
+document.getElementById('reset').addEventListener('click',()=>{car={lon:80.27,lat:13.08,angle:-Math.PI/2};zoom=1;pan={x:0,y:0};draw();});
+addEventListener('keydown',e=>{if(e.key==='ArrowUp')drive(1);if(e.key==='ArrowDown')drive(-1);if(e.key==='ArrowLeft'){car.angle-=0.4;draw();}if(e.key==='ArrowRight'){car.angle+=0.4;draw();}});
+let drag=null;cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};});
+cv.addEventListener('pointermove',e=>{if(!drag)return;pan.x+=(e.clientX-drag.x)*devicePixelRatio;pan.y+=(e.clientY-drag.y)*devicePixelRatio;drag={x:e.clientX,y:e.clientY};draw();});
+cv.addEventListener('pointerup',()=>drag=null);
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(0.6,Math.min(3,zoom*(e.deltaY<0?1.1:0.9)));draw();},{passive:false});
+addEventListener('resize',resize);resize();
+</script></body></html>` };
+  }
+  if (kind === 'tool') {
+    return { title: 'Calculator', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calculator</title>
+<style>body{margin:0;font-family:system-ui;background:linear-gradient(#fef3c7,#fff7ed);display:grid;place-items:center;min-height:100dvh}.card{background:#fff;border-radius:24px;box-shadow:0 18px 50px rgba(0,0,0,.15);padding:20px;width:min(92vw,380px)}h1{margin:0 0 12px;font-size:22px}#display{font-size:38px;font-weight:800;text-align:right;background:#f8fafc;border-radius:16px;padding:18px;min-height:52px;word-break:break-all}#history{color:#64748b;text-align:right;min-height:22px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}button{min-height:56px;border:0;border-radius:16px;font-size:20px;font-weight:700;background:#f1f5f9}button.op{background:#fde68a}button.eq{background:#0f172a;color:#fff}</style></head>
+<body><main class="card"><h1>Calculator</h1><div id="history"></div><div id="display">0</div><div class="grid" id="keys"></div><p>Tap keys or type on keyboard. Percent works: 200 + 10% = 220.</p></main>
+<script>
+let expr='',display=document.getElementById('display'),history=document.getElementById('history');
+const keys=['C','⌫','%','÷','7','8','9','×','4','5','6','−','1','2','3','+','0','.','='];
+const grid=document.getElementById('keys');
+keys.forEach(k=>{const b=document.createElement('button');b.textContent=k;if('÷×−+%'.includes(k))b.className='op';if(k==='=')b.className='eq';if(k==='0')b.style.gridColumn='span 2';b.addEventListener('click',()=>press(k));grid.appendChild(b);});
+function show(){display.textContent=expr||'0';}
+function press(k){if(k==='C'){expr='';history.textContent='';}else if(k==='⌫'){expr=expr.slice(0,-1);}else if(k==='='){try{const js=expr.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/(\\d+(?:\\.\\d+)?)%/g,'($1/100)');if(!/^[0-9+\\-*/.() ]+$/.test(js))throw 0;const val=Function('return ('+js+')')();if(!Number.isFinite(val))throw 0;history.textContent=expr+' =';expr=String(Math.round(val*1e10)/1e10);}catch{history.textContent='Error — check the expression';}}else{expr+=k;}show();}
+addEventListener('keydown',e=>{if(/^[0-9.+\\-*/%()]$/.test(e.key))press(e.key.replace('*','×').replace('/','÷').replace('-','−'));if(e.key==='Enter')press('=');if(e.key==='Backspace')press('⌫');if(e.key==='Escape')press('C');});
+show();
+</script></body></html>` };
+  }
+  if (kind === 'game') {
+    return { title: 'Snake Game', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snake Game</title>
+<style>body{margin:0;font-family:system-ui;background:linear-gradient(#dcfce7,#f0fdf4);color:#14532d;text-align:center}header{padding:12px;font-size:22px;font-weight:800}canvas{background:#166534;border-radius:18px;width:min(92vw,420px);aspect-ratio:1;touch-action:none}.bar{display:flex;gap:8px;justify-content:center;padding:10px;flex-wrap:wrap}button{min-width:56px;min-height:48px;border:0;border-radius:14px;background:#14532d;color:#fff;font-size:18px;padding:10px 16px}</style></head>
+<body><header>🐍 Snake — score <span id="score">0</span></header><canvas id="c" width="420" height="420"></canvas>
+<div class="bar"><button id="play">▶ Play</button><button id="pause">Pause</button><button id="restart">Restart</button></div>
+<div class="bar"><button data-d="left">◀</button><button data-d="up">▲</button><button data-d="down">▼</button><button data-d="right">▶</button></div>
+<p>Eat the red food. Touch buttons or arrow keys. Game over on wall or self.</p>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),N=21,S=20;
+let snake,dir,food,score,timer=null,speed;
+function reset(){snake=[{x:10,y:10},{x:9,y:10},{x:8,y:10}];dir={x:1,y:0};score=0;speed=170;place();draw();document.getElementById('score').textContent=score;}
+function place(){food={x:Math.floor(Math.random()*N),y:Math.floor(Math.random()*N)};}
+function draw(){ctx.fillStyle='#166534';ctx.fillRect(0,0,420,420);ctx.fillStyle='#ef4444';ctx.beginPath();ctx.arc(food.x*S+10,food.y*S+10,8,0,7);ctx.fill();snake.forEach((p,i)=>{ctx.fillStyle=i?'#4ade80':'#bbf7d0';ctx.fillRect(p.x*S+1,p.y*S+1,S-2,S-2);});}
+function step(){const head={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
+if(head.x<0||head.y<0||head.x>=N||head.y>=N||snake.some(p=>p.x===head.x&&p.y===head.y)){clearInterval(timer);timer=null;document.getElementById('play').textContent='Game over — Play again';return;}
+snake.unshift(head);if(head.x===food.x&&head.y===food.y){score+=10;document.getElementById('score').textContent=score;place();if(speed>80){speed-=8;clearInterval(timer);timer=setInterval(step,speed);}}else snake.pop();draw();}
+function play(){if(timer)return;if(document.getElementById('play').textContent.includes('Game over'))reset();document.getElementById('play').textContent='Playing…';timer=setInterval(step,speed);}
+document.getElementById('play').addEventListener('click',play);
+document.getElementById('pause').addEventListener('click',()=>{clearInterval(timer);timer=null;document.getElementById('play').textContent='▶ Resume';});
+document.getElementById('restart').addEventListener('click',()=>{clearInterval(timer);timer=null;reset();play();});
+const DIRS={up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
+document.querySelectorAll('[data-d]').forEach(b=>b.addEventListener('click',()=>{const d=DIRS[b.dataset.d];if(d.x!==-dir.x||d.y!==-dir.y)dir=d;}));
+addEventListener('keydown',e=>{const m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'}[e.key];if(m){const d=DIRS[m];if(d.x!==-dir.x||d.y!==-dir.y)dir=d;e.preventDefault();}});
+reset();
+</script></body></html>` };
+  }
+
+  if (kind === 'chart') {
+    return { title: 'Sales Chart', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sales Chart</title>
+<style>body{margin:0;font-family:system-ui;background:linear-gradient(#eff6ff,#fff);color:#1e3a8a;text-align:center}header{padding:16px;font-size:22px;font-weight:800}canvas{background:#fff;border-radius:18px;box-shadow:0 12px 36px rgba(0,0,0,.1);width:min(94vw,640px)}table{margin:16px auto;border-collapse:collapse;background:#fff}td,th{padding:9px 14px;border:1px solid #dbeafe}button{min-height:48px;border:0;border-radius:14px;background:#1d4ed8;color:#fff;padding:10px 18px;font-weight:700}</style></head>
+<body><header>📊 Monthly Sales (₹ lakh)</header><canvas id="c" width="640" height="380"></canvas>
+<div><button id="toggle">Switch to line chart</button></div>
+<table><tr><th>Month</th><th>Sales ₹ lakh</th></tr><tr><td>Jan</td><td>42</td></tr><tr><td>Feb</td><td>55</td></tr><tr><td>Mar</td><td>48</td></tr><tr><td>Apr</td><td>71</td></tr><tr><td>May</td><td>66</td></tr><tr><td>Jun</td><td>84</td></tr></table>
+<p>Tap the button to switch chart type. Ask Memo for your own numbers.</p>
+<script>
+const data=[['Jan',42],['Feb',55],['Mar',48],['Apr',71],['May',66],['Jun',84]];
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');let line=false;
+function draw(){ctx.clearRect(0,0,640,380);ctx.fillStyle='#fff';ctx.fillRect(0,0,640,380);
+ctx.strokeStyle='#cbd5e1';ctx.fillStyle='#334155';ctx.font='13px system-ui';ctx.textAlign='right';
+[0,25,50,75,100].forEach(v=>{const y=330-v*3;ctx.beginPath();ctx.moveTo(60,y);ctx.lineTo(610,y);ctx.stroke();ctx.fillText(v,52,y+4);});
+ctx.textAlign='center';const pts=data.map((d,i)=>[100+i*92,330-d[1]*3]);
+if(line){ctx.strokeStyle='#2563eb';ctx.lineWidth=4;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke();
+pts.forEach((p,i)=>{ctx.fillStyle='#dc2626';ctx.beginPath();ctx.arc(p[0],p[1],6,0,7);ctx.fill();ctx.fillStyle='#1e3a8a';ctx.fillText(data[i][1],p[0],p[1]-12);});}
+else pts.forEach((p,i)=>{ctx.fillStyle='#3b82f6';ctx.fillRect(p[0]-30,p[1],60,330-p[1]);ctx.fillStyle='#1e3a8a';ctx.fillText(data[i][1],p[0],p[1]-8);});
+data.forEach((d,i)=>{ctx.fillStyle='#334155';ctx.fillText(d[0],pts[i][0],356);});
+ctx.fillStyle='#1e3a8a';ctx.font='700 15px system-ui';ctx.fillText('Sales ₹ lakh by month',320,28);}
+document.getElementById('toggle').addEventListener('click',e=>{line=!line;e.target.textContent=line?'Switch to bar chart':'Switch to line chart';draw();});
+cv.addEventListener('click',draw);draw();
+</script></body></html>` };
+  }
+  if (kind === 'quiz') {
+    return { title: 'Quiz', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quiz</title>
+<style>body{margin:0;font-family:system-ui;background:linear-gradient(#fef9c3,#fff7ed);display:grid;place-items:center;min-height:100dvh}.card{background:#fff;border-radius:24px;box-shadow:0 18px 50px rgba(0,0,0,.14);padding:24px;width:min(92vw,440px)}h1{margin:0 0 6px}#q{font-size:20px;font-weight:700;margin:16px 0}.opt{display:block;width:100%;text-align:left;margin:9px 0;padding:15px;border:2px solid #e5e7eb;border-radius:15px;background:#fff;font-size:16px;min-height:52px}.opt.right{border-color:#16a34a;background:#dcfce7}.opt.wrong{border-color:#dc2626;background:#fee2e2}#next,#restart{background:#111827;color:#fff;border:0;border-radius:999px;padding:13px 22px;font-weight:700;min-height:48px}</style></head>
+<body><main class="card"><h1>🧠 Quick Quiz</h1><div id="prog"></div><div id="q"></div><div id="opts"></div><p id="msg" role="status"></p><button id="next">Next question</button> <button id="restart">Restart</button></main>
+<script>
+const QS=[['Capital of India?',['Mumbai','New Delhi','Chennai','Kolkata'],1],['Airport code for Chennai?',['DEL','BOM','MAA','BLR'],2],['Which planet is the Red Planet?',['Venus','Mars','Jupiter','Saturn'],1],['Water chemical formula?',['CO2','O2','H2O','NaCl'],2],['Largest ocean?',['Atlantic','Indian','Arctic','Pacific'],3],['How many days in a leap year?',['364','365','366','367'],2],['Currency of Japan?',['Won','Yuan','Yen','Ringgit'],2],['Who wrote the Indian national anthem?',['Tagore','Gandhi','Nehru','Bose'],0]];
+let i=0,score=0,answered=false;
+function render(){answered=false;document.getElementById('prog').textContent='Question '+(i+1)+' of '+QS.length+' · Score '+score;
+document.getElementById('q').textContent=QS[i][0];document.getElementById('msg').textContent='';
+const box=document.getElementById('opts');box.innerHTML='';
+QS[i][1].forEach((o,j)=>{const b=document.createElement('button');b.className='opt';b.textContent=o;b.addEventListener('click',()=>{if(answered)return;answered=true;const right=j===QS[i][2];b.classList.add(right?'right':'wrong');if(right)score+=10;document.getElementById('msg').textContent=right?'✅ Correct! +10':'❌ Answer: '+QS[i][1][QS[i][2]];});box.appendChild(b);});}
+document.getElementById('next').addEventListener('click',()=>{if(i<QS.length-1){i++;render();}else{document.getElementById('q').textContent='🏁 Finished! Final score: '+score+' / '+(QS.length*10);document.getElementById('opts').innerHTML='';document.getElementById('msg').textContent='Tap Restart to play again.';}});
+document.getElementById('restart').addEventListener('click',()=>{i=0;score=0;render();});
+render();
+</script></body></html>` };
+  }
+  if (kind === 'object3d') {
+    return { title: '3D Aeroplane', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>3D Aeroplane</title>
+<style>body{margin:0;font-family:system-ui;background:linear-gradient(#bae6fd,#e0f2fe);overflow:hidden}header{position:fixed;top:0;left:0;right:0;padding:14px 18px;font-weight:800;font-size:20px;color:#0c4a6e;z-index:2}.bar{position:fixed;bottom:16px;left:0;right:0;display:flex;gap:8px;justify-content:center;z-index:2}button{min-height:48px;border:0;border-radius:999px;background:#0c4a6e;color:#fff;padding:10px 18px;font-weight:700}canvas{display:block}</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script></head>
+<body><header>✈️ 3D Aeroplane — drag to rotate</header><div class="bar"><button id="zin">Zoom +</button><button id="zout">Zoom −</button><button id="reset">Reset view</button><button id="spin">Spin</button></div>
+<script>
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xbae6fd);
+const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.1,100);camera.position.set(7,4,9);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x7dd3fc,0.95));
+const sun=new THREE.DirectionalLight(0xffffff,0.9);sun.position.set(6,10,4);scene.add(sun);
+const ground=new THREE.Mesh(new THREE.CircleGeometry(9,48),new THREE.MeshLambertMaterial({color:0x86efac}));ground.rotation.x=-Math.PI/2;ground.position.y=-1.6;scene.add(ground);
+const plane=new THREE.Group();scene.add(plane);
+const white=new THREE.MeshLambertMaterial({color:0xffffff}),blue=new THREE.MeshLambertMaterial({color:0x2563eb}),red=new THREE.MeshLambertMaterial({color:0xdc2626}),dark=new THREE.MeshLambertMaterial({color:0x1f2937});
+const body=new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.55,5.4,24),white);body.rotation.z=Math.PI/2;plane.add(body);
+const nose=new THREE.Mesh(new THREE.SphereGeometry(0.55,24,16),white);nose.position.x=2.7;plane.add(nose);
+const tail=new THREE.Mesh(new THREE.ConeGeometry(0.55,1.4,24),blue);tail.rotation.z=Math.PI/2;tail.position.x=-3.2;plane.add(tail);
+const wing=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.12,6.4),blue);wing.position.set(0.2,-0.15,0);plane.add(wing);
+const fin=new THREE.Mesh(new THREE.BoxGeometry(1,1.4,0.12),red);fin.position.set(-3.4,0.8,0);plane.add(fin);
+const stab=new THREE.Mesh(new THREE.BoxGeometry(0.8,0.1,2.6),blue);stab.position.set(-3.4,0.15,0);plane.add(stab);
+[-1.7,1.7].forEach(z=>{const eng=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.32,1,20),dark);eng.rotation.z=Math.PI/2;eng.position.set(0.45,-0.55,z);plane.add(eng);});
+for(let i=0;i<9;i++){const win=new THREE.Mesh(new THREE.SphereGeometry(0.11,10,8),dark);win.position.set(1.9-i*0.45,0.22,0.53);plane.add(win);}
+let spinning=true,theta=0.7,phi=1.05,dist=12,drag=null;
+function frame(){camera.position.set(dist*Math.sin(phi)*Math.cos(theta),dist*Math.cos(phi),dist*Math.sin(phi)*Math.sin(theta));camera.lookAt(0,0,0);}
+document.getElementById('zin').addEventListener('click',()=>{dist=Math.max(6,dist-1.5);frame();});
+document.getElementById('zout').addEventListener('click',()=>{dist=Math.min(22,dist+1.5);frame();});
+document.getElementById('reset').addEventListener('click',()=>{theta=0.7;phi=1.05;dist=12;frame();});
+document.getElementById('spin').addEventListener('click',e=>{spinning=!spinning;e.target.textContent=spinning?'Spin':'Paused';});
+renderer.domElement.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};});
+addEventListener('pointermove',e=>{if(!drag)return;theta-=(e.clientX-drag.x)*0.008;phi=Math.max(0.25,Math.min(1.45,phi-(e.clientY-drag.y)*0.008));drag={x:e.clientX,y:e.clientY};frame();});
+addEventListener('pointerup',()=>drag=null);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+frame();
+function animate(){requestAnimationFrame(animate);if(spinning&&!drag)plane.rotation.y+=0.006;plane.position.y=Math.sin(Date.now()/600)*0.12;renderer.render(scene,camera);}
+animate();
+</script></body></html>` };
+  }
+
+  if (kind === 'website' || kind === 'dashboard' || kind === 'build') {
+    return { title, html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
+<style>body{margin:0;font-family:system-ui;background:linear-gradient(160deg,#fff7ed,#fdf2f8);color:#1f2937}nav{position:sticky;top:0;background:rgba(255,255,255,.9);backdrop-filter:blur(8px);padding:14px 20px;font-weight:800;display:flex;justify-content:space-between}nav button{border:0;background:#111827;color:#fff;border-radius:999px;padding:10px 16px;min-height:44px}.hero{padding:48px 20px;text-align:center}.hero h1{font-size:38px;margin:0 0 12px}.hero p{color:#4b5563;max-width:560px;margin:0 auto 20px}.cta{background:#db2777;color:#fff;border:0;border-radius:999px;padding:14px 24px;font-size:17px;font-weight:700;min-height:48px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;padding:20px;max-width:980px;margin:auto}.card{background:#fff;border-radius:18px;padding:20px;box-shadow:0 10px 30px rgba(0,0,0,.08)}.card h3{margin-top:0}footer{text-align:center;color:#6b7280;padding:28px}input{width:min(92vw,420px);padding:13px 16px;border-radius:999px;border:1px solid #e5e7eb;font-size:16px}</style></head>
+<body><nav><span>${title}</span><button id="menuBtn">Menu</button></nav>
+<section class="hero"><h1>${title}</h1><p>A clean, working page built for your request — real sections, working buttons, phone-friendly layout.</p>
+<input id="search" placeholder="Search sections…" aria-label="Search sections"><br><br><button class="cta" id="ctaBtn">Get started</button><p id="msg" role="status"></p></section>
+<main class="cards" id="cards">
+<article class="card"><h3>✨ Quality first</h3><p>Checked layout, readable text, touch-friendly controls and no placeholder content.</p></article>
+<article class="card"><h3>📱 Phone friendly</h3><p>Responsive cards, sticky header and large tap targets for mobile use.</p></article>
+<article class="card"><h3>⚡ Fast and simple</h3><p>One self-contained page that opens instantly and works offline after load.</p></article>
+<article class="card"><h3>💬 Ask Memo</h3><p>Say “make it blue” or “add prices” and Memo rebuilds this page with your change.</p></article>
+</main><footer>Built by Memo Ai · ${title}</footer>
+<script>
+document.getElementById('ctaBtn').addEventListener('click',()=>{document.getElementById('msg').textContent='✅ Started — scroll down to explore, or ask Memo to customise this page.';document.getElementById('cards').scrollIntoView({behavior:'smooth'});});
+document.getElementById('menuBtn').addEventListener('click',()=>{document.getElementById('msg').textContent='Menu: Home · Features · Contact — ask Memo to add pages.';});
+document.getElementById('search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('.card').forEach(c=>{c.style.display=c.textContent.toLowerCase().includes(q)?'':'none';});});
+</script></body></html>` };
+  }
+  return null;
 }
