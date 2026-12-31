@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=51';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=53';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=51';
+} from './web-tools.js?v=53';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=51';
+} from './agent-tools.js?v=53';
 
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -396,10 +396,17 @@ function getOrderedDirectProviders() {
   return settings.directOrder.map((id) => byId.get(id)).filter(Boolean);
 }
 
+function isFreeOpenRouterModel(model) {
+  const m = String(model || '').trim();
+  return m === 'openrouter/free' || m.endsWith(':free');
+}
+
 function getProviderModel(p) {
   const override = String(settings.directModels[p.id] || '').trim();
   if (!override) return p.defaultModel;
-  if (p.id === 'openrouter' && !(override.endsWith(':free') || override === 'openrouter/free')) return p.defaultModel;
+  // v53: a saved non-free OpenRouter model must never stop the whole chain.
+  // Auto-correct it to the free router and let provider failover continue.
+  if (p.id === 'openrouter' && !isFreeOpenRouterModel(override)) return p.defaultModel;
   return override;
 }
 
@@ -1100,7 +1107,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=51' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=53' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1757,7 +1764,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=51' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=53' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2383,7 +2390,7 @@ function persistDraftInputs() {
     directProvidersList.querySelectorAll('[data-direct-model]').forEach((inp) => {
       const pid = inp.dataset.directModel;
       const val = inp.value.trim();
-      if (pid === 'openrouter' && val && !(val.endsWith(':free') || val === 'openrouter/free')) {
+      if (pid === 'openrouter' && val && !isFreeOpenRouterModel(val)) {
         showToast('OpenRouter models must end with :free to stay $0.');
         settings.directModels[pid] = '';
         inp.value = '';
@@ -2905,9 +2912,11 @@ function getCompletionTargets() {
   const now = Date.now();
   const poolTargets = [];
   for (const p of ordered) {
-    const model = getProviderModel(p);
-    if (p.id === 'openrouter' && !model.endsWith(':free')) {
-      throw new Error('Blocked non-free OpenRouter model to keep Memo Ai strictly free.');
+    let model = getProviderModel(p);
+    if (p.id === 'openrouter' && !isFreeOpenRouterModel(model)) {
+      // Defence in depth: coerce to free instead of throwing, so NVIDIA /
+      // Groq / Gemini auto-switch targets are still built after OpenRouter.
+      model = p.defaultModel;
     }
     const keys = getProviderKeys(p.id);
     keys.forEach((apiKey, idx) => {
@@ -4843,7 +4852,7 @@ function renderSettingsForm() {
               autocapitalize="off"
               spellcheck="false"
             >
-            ${p.id === 'openrouter' ? `<span class="field-hint">Must end with <code>:free</code> ($0 lock).</span>` : `<span class="field-hint">Leave blank for default (${escapeHtml(p.defaultModel)}).</span>`}
+            ${p.id === 'openrouter' ? `<span class="field-hint">Use <code>openrouter/free</code> or a model ending <code>:free</code> ($0 lock).</span>` : `<span class="field-hint">Leave blank for default (${escapeHtml(p.defaultModel)}).</span>`}
           </div>
         </details>
       </div>`;
