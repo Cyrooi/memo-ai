@@ -2913,3 +2913,6 @@ button.find-row{cursor:pointer}
 
 /* v58: long-chat window */
 .show-earlier-btn{display:block;margin:12px auto;padding:10px 16px;border-radius:999px;border:1px solid var(--border,#ddd);background:var(--surface,#fff);color:inherit;font:inherit;cursor:pointer}
+
+.preview-quality-banner{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#FEF2F2;color:#991B1B;border-bottom:1px solid #FECACA;padding:10px 12px;font-size:.86rem;line-height:1.4}
+.preview-fix-btn{flex:0 0 auto;background:#991B1B;color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:700;min-height:40px}

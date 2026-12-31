@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=62';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=63';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=62';
+} from './web-tools.js?v=63';
 import {
   runPython,
   extractPdfText,
@@ -134,9 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=62';
+} from './agent-tools.js?v=63';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality } from './quality.js?v=63';
 
-const APP_VERSION = 'v62';
+const APP_VERSION = 'v63';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -184,7 +185,7 @@ const DIRECT_PROVIDERS = [
     id: 'groq',
     name: 'Groq',
     baseUrl: 'https://api.groq.com/openai/v1',
-    defaultModel: 'openai/gpt-oss-20b',
+    defaultModel: 'openai/gpt-oss-120b',
     docsUrl: 'https://console.groq.com/keys',
     placeholder: 'gsk_...',
     freeNote: 'Very fast · Free tier (~1,000 req/day) · Skip billing'
@@ -1114,7 +1115,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=62' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=63' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1771,7 +1772,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=62' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=63' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3028,7 +3029,7 @@ async function testConnection({ silent = false } = {}) {
 }
 
 // Build candidate targets for a completion request (supports multi-key rotation & automatic failover)
-function buildInstantTargets(chosen = 'auto', isBackup = false) {
+function buildInstantTargets(chosen = 'auto', isBackup = false, task = null) {
   const now = Date.now();
   let ordered = [...INSTANT_PROVIDERS];
   if (chosen !== 'auto' && chosen.startsWith('instant::')) {
@@ -3050,6 +3051,11 @@ function buildInstantTargets(chosen = 'auto', isBackup = false) {
       .map((p, idx) => ({ p, s: score(p, idx) }))
       .sort((a, b) => a.s - b.s)
       .map((x) => x.p);
+    if (task && (task.tier === 'build' || task.tier === 'complex')) {
+      // Quality first for hard tasks: Nemotron/Kilo routers before weak keyless.
+      const qRank = { 'kilo-nemotron': 0, 'kilo-auto': 1, 'kilo-router': 2, 'ovh-llama': 3, 'ovh-qwen': 4, 'pollinations': 5 };
+      ordered.sort((a, b) => (qRank[a.id] ?? 9) - (qRank[b.id] ?? 9));
+    }
   }
   return ordered.map((p) => ({
     id: p.id,
@@ -3080,10 +3086,10 @@ function recordProviderLatency(id, ms, ok) {
   saveJson(STORAGE_KEYS.providerStats, stats);
 }
 
-function getCompletionTargets() {
+function getCompletionTargets(task = null) {
   const chosen = settings.selectedModel || 'auto';
   if (settings.mode === 'instant') {
-    return buildInstantTargets(chosen, false);
+    return buildInstantTargets(chosen, false, task);
   }
 
   if (settings.mode === 'freellmapi') {
@@ -3109,13 +3115,13 @@ function getCompletionTargets() {
 
   // Mini FreeLLMAPI (Key Pool mode): rotate keys per provider + priority chain + cooldown sorting + optional Free Instant backup
   if (chosen.startsWith('instant::')) {
-    return buildInstantTargets(chosen, false);
+    return buildInstantTargets(chosen, false, task);
   }
 
   const configured = getConfiguredDirectProviders();
   if (!configured.length) {
     if (settings.fallbackToInstant !== false) {
-      return buildInstantTargets('auto', true);
+      return buildInstantTargets('auto', true, task);
     }
     throw new Error('Open Setup and add at least one free API key in Key Pool, or switch to Free Instant.');
   }
@@ -3130,37 +3136,44 @@ function getCompletionTargets() {
   const now = Date.now();
   const poolTargets = [];
   for (const p of ordered) {
-    let model = getProviderModel(p);
-    if (p.id === 'openrouter' && !isFreeOpenRouterModel(model)) {
-      // Defence in depth: coerce to free instead of throwing, so NVIDIA /
-      // Groq / Gemini auto-switch targets are still built after OpenRouter.
-      model = p.defaultModel;
-    }
+    const override = String(settings.directModels[p.id] || '').trim();
+    let models = modelsForTask(p.id, task, override, p.defaultModel);
+    if (p.id === 'openrouter') models = models.map((m) => (isFreeOpenRouterModel(m) ? m : p.defaultModel));
+    models = [...new Set(models)];
     const keys = getProviderKeys(p.id);
     keys.forEach((apiKey, idx) => {
       const slotKey = `${p.id}#${idx}`;
       const req = providerRequest(p, apiKey);
-      poolTargets.push({
-        id: p.id,
-        cooldownKey: slotKey,
-        label: keys.length > 1 ? `${p.name} #${idx + 1}` : p.name,
-        url: `${req.baseUrl}/chat/completions`,
-        model,
-        isPool: true,
-        cooling: (providerCooldowns.get(slotKey) || 0) > now ? 1 : 0,
-        headers: {
-          'Content-Type': 'application/json',
-          ...req.headers
-        }
+      models.forEach((model) => {
+        poolTargets.push({
+          id: p.id,
+          cooldownKey: slotKey,
+          label: keys.length > 1 ? `${p.name} #${idx + 1}` : p.name,
+          url: `${req.baseUrl}/chat/completions`,
+          model,
+          isPool: true,
+          qualityRank: modelQualityRank(p.id, model),
+          cooling: (providerCooldowns.get(slotKey) || 0) > now ? 1 : 0,
+          headers: {
+            'Content-Type': 'application/json',
+            ...req.headers
+          }
+        });
       });
     });
   }
 
-  // Stable sort: healthy keys first (preserving your exact priority order), cooled-down keys pushed behind
-  poolTargets.sort((a, b) => a.cooling - b.cooling);
+  if (task && (task.tier === 'build' || task.tier === 'complex')) {
+    // v63 ROOT FIX: best free model first for hard tasks. Previously the
+    // chain fell through to Groq gpt-oss-20b (weak/fast) and presented its
+    // black-trapezoid build. Weak models are last-resort only here.
+    poolTargets.sort((a, b) => (a.cooling - b.cooling) || (a.qualityRank - b.qualityRank));
+  } else {
+    poolTargets.sort((a, b) => a.cooling - b.cooling);
+  }
 
   if (settings.fallbackToInstant !== false) {
-    return [...poolTargets, ...buildInstantTargets('auto', true)];
+    return [...poolTargets, ...buildInstantTargets('auto', true, task)];
   }
   return poolTargets;
 }
@@ -3176,8 +3189,12 @@ const STREAM_IDLE_TIMEOUT_MS = 30000;
 const HEDGE_DELAY_MS = 2800;
 const MAX_RACE_ATTEMPTS = 3;
 
-async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [] }) {
-  let targets = getCompletionTargets();
+async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null }) {
+  let targets = getCompletionTargets(task);
+  if (excludeModels?.size) {
+    const filtered = targets.filter((t) => !excludeModels.has(`${t.id}::${t.model}`));
+    if (filtered.length) targets = filtered;
+  }
   // v59 vision: Gemini/OpenRouter free models can see images; try them
   // first when a photo is attached, text-only providers keep OCR fallback.
   const visionIds = ['google', 'openrouter'];
@@ -3208,6 +3225,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
     let nextIdx = 0;
     let active = 0;
     let winnerKey = null;
+    let winnerInfo = null;
     let settled = false;
     let hedgeTimer = 0;
 
@@ -3246,7 +3264,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       const key = `${target.cooldownKey || target.id}#${idx}`;
       active++;
       runAttempt(target, key)
-        .then(() => { if (winnerKey === key) finish(resolve); })
+        .then(() => { if (winnerKey === key) finish(resolve, winnerInfo); })
         .catch((err) => {
           if (settled) return;
           if (signal?.aborted) { onExternalAbort(); return; }
@@ -3281,7 +3299,8 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       };
       // v49 auto-switch: until first token, deadline is total elapsed, not per-read.
       const armFirstTokenTimeout = () => {
-        const left = STREAM_FIRST_TOKEN_TIMEOUT_MS - (performance.now() - startedAt);
+        const budget = task && (task.tier === 'build' || task.tier === 'complex') ? 60000 : STREAM_FIRST_TOKEN_TIMEOUT_MS;
+        const left = budget - (performance.now() - startedAt);
         armTimeout(Math.max(1, left), `${target.label}: slow first token (>${STREAM_FIRST_TOKEN_TIMEOUT_MS / 1000}s), auto-switching`);
       };
       let reader = null;
@@ -3290,6 +3309,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       const emitToken = (tok) => {
         if (!winnerKey) {
           winnerKey = key;
+          winnerInfo = { providerId: target.id, model: target.model, label: target.label };
           if (hedgeTimer) { clearTimeout(hedgeTimer); hedgeTimer = 0; }
           recordProviderLatency(target.id, performance.now() - startedAt, true);
           if (settings.mode === 'instant' && !target.isBackup) {
@@ -3309,13 +3329,22 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       };
       const emitMeta = (label) => { att.pendingMeta = label; if (winnerKey === key) onMeta(label); };
 
+      const hardTask = task && (task.tier === 'build' || task.tier === 'complex');
       try {
-        armTimeout(STREAM_TTFB_TIMEOUT_MS, `Request timed out after ${STREAM_TTFB_TIMEOUT_MS / 1000}s`);
+        // Best free models are slower to first token. 12s was switching away
+        // from them to weak fast models; hard tasks now wait for quality.
+        armTimeout(hardTask ? 45000 : STREAM_TTFB_TIMEOUT_MS, `Request timed out after ${(hardTask ? 45000 : STREAM_TTFB_TIMEOUT_MS) / 1000}s`);
         const res = await fetch(target.url, {
           method: 'POST',
           headers: target.headers,
           signal: attemptController.signal,
-          body: JSON.stringify({ model: target.model, messages: messagesFor(target), stream: true })
+          body: JSON.stringify({
+            model: target.model,
+            messages: messagesFor(target),
+            stream: true,
+            temperature: task?.tier === 'build' ? 0.35 : task?.tier === 'complex' ? 0.45 : 0.7,
+            max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : 12000) : task?.tier === 'complex' ? 6000 : 3000
+          })
         });
 
         if (!res.ok) {
@@ -3422,9 +3451,10 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
 }
 
 // Single-shot completion helper for Memo AI actions
-async function runQuickAiTask(systemPrompt, userText, signal = null) {
+async function runQuickAiTask(systemPrompt, userText, signal = null, task = null) {
   let result = '';
   await streamChatCompletion({
+    task,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userText }
@@ -3769,6 +3799,30 @@ function mountHtmlPreview(box, code) {
   frame.srcdoc = buildHtmlPreviewDoc(code || box._memoCode || '');
   box.innerHTML = '';
   box.appendChild(frame);
+  // v63 preview gate: probe inside the sandbox reports blank/black/error
+  // previews. A failed build gets a visible warning + one-tap Fix that
+  // re-runs the quality pipeline — never silently presented as done.
+  const onProbe = (e) => {
+    if (e.source !== frame.contentWindow || e.data?.type !== 'memo-preview-quality') return;
+    window.removeEventListener('message', onProbe);
+    if (e.data.ok || !box.isConnected) return;
+    const banner = document.createElement('div');
+    banner.className = 'preview-quality-banner';
+    const txt = document.createElement('span');
+    txt.textContent = `Quality check failed: ${(e.data.issues || []).join(', ') || 'preview looks blank'}.`;
+    const fixBtn = document.createElement('button');
+    fixBtn.type = 'button';
+    fixBtn.className = 'preview-fix-btn';
+    fixBtn.textContent = 'Fix this build';
+    fixBtn.addEventListener('click', () => {
+      if (activeAbortController) { showToast('Wait for the current reply, or stop it first'); return; }
+      sendMessage(`Fix and rebuild this properly to top quality (it failed quality check: ${(e.data.issues || []).join(', ')}). Make a complete working build, not a black/blank shape:\n\n\`\`\`html\n${String(box._memoCode || code || '').slice(0, 12000)}\n\`\`\``);
+    });
+    banner.append(txt, fixBtn);
+    box.prepend(banner);
+  };
+  window.addEventListener('message', onProbe);
+  setTimeout(() => window.removeEventListener('message', onProbe), 15000);
 }
 function unmountHtmlPreview(box) {
   // v56 lag fix: a live 3D/WebGL preview keeps animating off-screen.
@@ -4433,7 +4487,7 @@ async function executeAgentTool(call, { attached = [], signal } = {}) {
   return { label: `Tool: ${tool} (unknown)`, text: `Tool error: unknown tool "${tool}". Available: web_search, read_url, github_repo, search_files.` };
 }
 
-async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi }) {
+async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi, task = null }) {
   const messages = [...apiMessages];
   for (let round = 0; round < 4; round++) {
     let collected = '';
@@ -4441,6 +4495,7 @@ async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi 
     onUi?.();
     await streamChatCompletion({
       messages,
+      task,
       images: (attached || []).map((f) => f.imageDataUrl).filter(Boolean),
       signal,
       onMeta: (label) => { assistantMsg.provider = label; },
@@ -4519,6 +4574,77 @@ async function regenerateReply(msg) {
   if (plan.hadAttachments) warnings.push('attachments from that message cannot be re-sent');
   if (warnings.length && !window.confirm(`Regenerate this reply? ${warnings.join('; ')}.`)) return;
   await resendPlanned(chat, plan);
+}
+
+
+// v63 multi-pass quality pipeline: plan (scaffold) -> build with best free
+// model -> static quality gate -> automatic repair with a different
+// provider/model (max 3 passes). A weak first result is never presented
+// as done. Complex/browsing answers get a reviewer pass when thin/dumpy.
+async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, signal, images = [], onUi }) {
+  const setStatus = (label) => { assistantMsg.provider = label; onUi?.(); };
+  const collect = async (messages, excludeModels) => {
+    let text = ''; let meta = '';
+    const winner = await streamChatCompletion({
+      messages, task, signal, images, excludeModels,
+      onMeta: (label) => { meta = label; },
+      onToken: (tok) => { text += tok; }
+    });
+    return { text, meta, winner };
+  };
+  if (task.tier === 'build') {
+    const exclude = new Set();
+    let best = null;
+    let messages = apiMessages;
+    for (let pass = 1; pass <= 3; pass++) {
+      setStatus(pass === 1 ? 'Planning… building with best free model…' : `Checking… fixing build (pass ${pass}/3, stronger model)…`);
+      const { text, meta, winner } = await collect(messages, exclude);
+      if (winner) exclude.add(`${winner.providerId}::${winner.model}`);
+      const html = extractHtmlBlock(text);
+      const gate = assessBuildQuality(html, task, clean);
+      const candidate = { text, meta, html, gate };
+      if (!best || gate.score > best.gate.score) best = candidate;
+      if (gate.ok) {
+        assistantMsg.content = text;
+        assistantMsg.provider = `${meta || winner?.label || 'Best free model'} · quality ✓ ${gate.score}/100`;
+        return;
+      }
+      if (pass === 3) break;
+      setStatus(`Quality check ${gate.score}/100 — fixing: ${gate.issues[0] || 'improving'}…`);
+      messages = [
+        { role: 'system', content: `You are a senior front-end builder. Repair the build to top quality. ${buildScaffold(task, clean)}` },
+        { role: 'user', content: `Original request: ${clean}\n\nQuality gate failed (${gate.score}/100):\n- ${gate.issues.join('\n- ')}\n\nPrevious attempt HTML (fix ALL issues, keep what works, output ONE short line + ONE complete corrected \`\`\`html block, nothing else):\n${(html || text).slice(0, 14000)}` }
+      ];
+    }
+    assistantMsg.content = best.text;
+    assistantMsg.provider = `${best.meta || 'Best free model'} · quality ${best.gate.score}/100 after 3 passes`;
+    assistantMsg.qualityIssues = best.gate.issues;
+    return;
+  }
+  // Complex / browsing: best model first, reviewer pass only when needed.
+  setStatus(task.kind === 'browse' ? 'Writing answer with best free model…' : 'Thinking with best free model…');
+  const first = await collect(apiMessages, null);
+  const gate = assessAnswerQuality(first.text, task, assistantMsg.sources?.length || 0);
+  if (gate.ok) {
+    assistantMsg.content = first.text;
+    assistantMsg.provider = first.meta || assistantMsg.provider;
+    return;
+  }
+  setStatus('Checking answer… improving with another model…');
+  const exclude = new Set(first.winner ? [`${first.winner.providerId}::${first.winner.model}`] : []);
+  try {
+    const reviewed = await collect([
+      { role: 'system', content: 'You are a strict reviewer. Rewrite the answer properly: direct answer first, concrete detail, correct citations [1] [2] when sources were given, no raw URLs/JSON/code dump, no false refusal. Output only the improved answer.' },
+      { role: 'user', content: `Question: ${clean}\n\nProblems: ${gate.issues.join('; ')}\n\nDraft answer:\n${first.text.slice(0, 8000)}` }
+    ], exclude);
+    const gate2 = assessAnswerQuality(reviewed.text, task, assistantMsg.sources?.length || 0);
+    const useReviewed = gate2.ok || reviewed.text.length > first.text.length;
+    assistantMsg.content = useReviewed ? reviewed.text : first.text;
+    assistantMsg.provider = (useReviewed ? reviewed.meta : first.meta) || assistantMsg.provider;
+  } catch {
+    assistantMsg.content = first.text;
+    assistantMsg.provider = first.meta || assistantMsg.provider;
+  }
 }
 
 async function sendMessage(text, { allowStop = false } = {}) {
@@ -4800,8 +4926,15 @@ async function sendMessage(text, { allowStop = false } = {}) {
       hour: '2-digit',
       minute: '2-digit'
     });
+    const taskInfo = classifyTask(clean, {
+      hasSources: collectedSources.length > 0 || wantSearch,
+      hasImages: attached.some((f) => f.imageDataUrl)
+    });
+    assistantMsg.taskTier = taskInfo.tier;
     const sysParts = [];
     if (settings.systemPrompt?.trim()) sysParts.push(settings.systemPrompt.trim());
+    if (taskInfo.tier === 'build') sysParts.push(buildScaffold(taskInfo, clean));
+    if (taskInfo.tier === 'complex') sysParts.push('QUALITY: this is a complex task. Think carefully, be concrete and complete, show working/steps where useful, and never give a thin or generic answer.');
     sysParts.push(
       `Current local date & time: ${nowLabel} (${userTz}). Memo Ai has built-in live internet search, news, weather, currency rates, URL reading (mode: ${webMode}), and free image generation directly from the user's connection. Never say you lack internet access or cannot generate images (users can ask "Generate an image of ..." to create one). Answer directly and accurately like a real-time search engine. When a user asks for Excel or spreadsheet files, output a clean Markdown table — Memo Ai automatically adds a one-tap CSV/Excel download button to every table.`
     );
@@ -4874,17 +5007,29 @@ async function sendMessage(text, { allowStop = false } = {}) {
       apiMessages.push({ role: 'user', content: clean });
     }
 
-    if (settings.agentMode) {
+    if (settings.agentMode && taskInfo.tier !== 'build') {
       await runAgentLoop({
         apiMessages,
         assistantMsg,
         attached,
+        task: taskInfo,
         signal: controller.signal,
+        onUi: () => { if (activeChatId === targetChatId) updateStreamingNode(assistantMsg); }
+      });
+    } else if (taskInfo.tier === 'build' || taskInfo.tier === 'complex') {
+      await runQualityPipeline({
+        apiMessages,
+        assistantMsg,
+        clean,
+        task: taskInfo,
+        signal: controller.signal,
+        images: attached.map((f) => f.imageDataUrl).filter(Boolean),
         onUi: () => { if (activeChatId === targetChatId) updateStreamingNode(assistantMsg); }
       });
     } else {
       await streamChatCompletion({
         messages: apiMessages,
+        task: taskInfo,
         images: attached.map((f) => f.imageDataUrl).filter(Boolean),
         signal: controller.signal,
         onMeta: (providerLabel) => {
