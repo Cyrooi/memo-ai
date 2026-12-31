@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=49';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=50';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=49';
+} from './web-tools.js?v=50';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=49';
+} from './agent-tools.js?v=50';
 
-const APP_VERSION = 'v49';
+const APP_VERSION = 'v50';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1100,7 +1100,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=49' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=50' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1757,7 +1757,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=49' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=50' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1849,7 +1849,8 @@ function openGithubApproval(write) {
   githubApprovalModal?.showModal();
 }
 // Optional self-deployed Worker sync: URL+key local-only, excluded from backup.
-function getWorkerConfig() { const w = loadJson(STORAGE_KEYS.worker, {}); return { url: String(w.url || '').replace(/\/+$/, ''), key: String(w.key || '') }; }
+const DEFAULT_NVIDIA_PROXY_URL = 'https://memo-ai-nvidia-proxy.mukthu-j.workers.dev';
+function getWorkerConfig() { const w = loadJson(STORAGE_KEYS.worker, {}); return { url: String(w.url || DEFAULT_NVIDIA_PROXY_URL).replace(/\/+$/, ''), key: String(w.key || '') }; }
 // NVIDIA sends no CORS headers, so browsers cannot call it directly (v47).
 // Route it through the user's own free Cloudflare Worker proxy when saved
 // (Settings -> Backend sync + NVIDIA proxy). The NVIDIA key stays on this
@@ -1875,9 +1876,9 @@ function nvidiaProxyMissing() {
 }
 function renderWorkerStatus(msg = '') {
   const w = getWorkerConfig();
-  if (workerUrlInput && w.url && !workerUrlInput.value) workerUrlInput.value = w.url;
+  if (workerUrlInput && !workerUrlInput.value) workerUrlInput.value = w.url;
   if (workerKeyInput && w.key && !workerKeyInput.value) workerKeyInput.placeholder = 'Saved — paste to replace';
-  if (workerStatus) workerStatus.textContent = msg || (w.url && w.key ? 'Saved on this device. NVIDIA will route through this Worker.' : 'Not configured — NVIDIA needs this free Worker proxy to work in the browser.');
+  if (workerStatus) workerStatus.textContent = msg || (w.url && w.key ? 'Saved on this device. NVIDIA will route through this Worker.' : 'Proxy URL is prefilled — paste your backend key once, then Save on device. Key stays only on this device.');
 }
 async function syncWithWorker() {
   const w = getWorkerConfig();
@@ -5628,13 +5629,13 @@ function bindEvents() {
     const prev = getWorkerConfig();
     const url = workerUrlInput.value.trim().replace(/\/+$/, '') || prev.url;
     const key = workerKeyInput.value.trim() || prev.key;
-    if (!url || !key) { renderWorkerStatus('Paste Worker URL + key first.'); return; }
+    if (!url || !key) { renderWorkerStatus('Paste your backend key once — proxy URL is already prefilled.'); return; }
     saveJson(STORAGE_KEYS.worker, { url, key }); workerKeyInput.value = '';
     renderWorkerStatus('Saved on this device only.');
   });
   forgetWorkerBtn?.addEventListener('click', () => {
     try { localStorage.removeItem(STORAGE_KEYS.worker); } catch {}
-    if (workerUrlInput) workerUrlInput.value = ''; if (workerKeyInput) { workerKeyInput.value = ''; workerKeyInput.placeholder = 'Your MEMO_API_KEY'; }
+    if (workerUrlInput) workerUrlInput.value = DEFAULT_NVIDIA_PROXY_URL; if (workerKeyInput) { workerKeyInput.value = ''; workerKeyInput.placeholder = 'Your MEMO_API_KEY'; }
     renderWorkerStatus('Forgotten on this device.');
   });
   syncWorkerBtn?.addEventListener('click', async () => {
