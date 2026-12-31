@@ -2879,3 +2879,13 @@ button.find-row{cursor:pointer}
 .composer .send-btn{width:36px;height:36px;flex:0 0 auto;margin-bottom:0}
 .composer-wrap{padding-top:6px}
 @media (max-width:520px){.composer .composer-icon-btn{width:34px;height:34px}.composer .send-btn{width:34px;height:34px}.composer-input{padding:7px 2px}}
+
+/* v55: auto-built preview artifacts (live build first, code hidden) */
+.artifact-card{border-color:var(--border-strong,var(--border))}
+.artifact-card-header{flex-wrap:wrap;gap:6px}
+.artifact-card-title{font-family:var(--font-sans);font-weight:700;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.artifact-card .code-copy-btn{min-height:32px;padding:5px 11px}
+.artifact-live{background:#fff}
+.artifact-live .html-preview-frame{height:min(62vh,520px)}
+.artifact-building{padding:44px 16px;text-align:center;color:#64748B;font-size:.92rem;background:#fff}
+.artifact-card pre[data-code-box]{max-height:320px;overflow:auto}

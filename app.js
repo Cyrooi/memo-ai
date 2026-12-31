@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=54';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=55';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=54';
+} from './web-tools.js?v=55';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=54';
+} from './agent-tools.js?v=55';
 
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1108,7 +1108,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=54' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=55' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1765,7 +1765,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=54' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=55' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2125,7 +2125,13 @@ function formatDate(ts) {
 }
 
 // Safe Markdown renderer (escapes HTML first, then formats blocks/inline)
-function renderMarkdown(raw) {
+function artifactCardTitle(code) {
+  const t = String(code || '').match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim();
+  return (t || 'Built for you').slice(0, 60);
+}
+// v55: HTML replies auto-build into a live preview artifact (code hidden
+// behind the Code button) instead of dumping code the user must save/open.
+function renderMarkdown(raw, { builtSaved = false } = {}) {
   const codeBlocks = [];
   const rawCodes = [];
   const rawLangs = [];
@@ -2147,9 +2153,15 @@ function renderMarkdown(raw) {
     const langKey = String(lang || '').toLowerCase();
     const runnable = ['js', 'javascript', 'mjs', 'node', 'py', 'python'].includes(langKey);
     const previewable = isPreviewableHtml(langKey, cleanCode);
-    codeBlocks.push(
-      `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><span class="code-block-actions">${previewable ? `<button class="code-copy-btn code-run-btn" type="button" data-preview-code="${idx}" aria-expanded="false">Preview</button><button class="code-copy-btn" type="button" data-download-html="${idx}">Download .html</button>` : ''}${runnable ? `<button class="code-copy-btn code-run-btn" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}<button class="code-copy-btn" type="button" data-save-artifact="${idx}" title="Save this code block to your Artifacts library">Save</button><button class="code-copy-btn" type="button" data-github-code="${idx}">GitHub…</button><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><pre><code>${safeCode}</code></pre>${previewable ? `<div class="html-preview" data-preview-box="${idx}" hidden></div>` : ''}${runnable ? `<pre class="code-run-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
-    );
+    if (previewable) {
+      codeBlocks.push(
+        `<div class="code-block artifact-card"><div class="code-block-header artifact-card-header"><span class="artifact-card-title">✨ ${escapeHtml(artifactCardTitle(cleanCode))}${builtSaved ? ' · saved' : ''}</span><span class="code-block-actions"><button class="code-copy-btn code-run-btn" type="button" data-open-html="${idx}">Open</button><button class="code-copy-btn" type="button" data-download-html="${idx}">Download</button><button class="code-copy-btn" type="button" data-save-artifact="${idx}" title="Save to your Artifacts library">Save</button><button class="code-copy-btn" type="button" data-toggle-code="${idx}" aria-expanded="false">Code</button><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><div class="html-preview artifact-live" data-preview-box="${idx}" data-auto-preview="${idx}"><div class="artifact-building">Building your preview…</div></div><pre data-code-box="${idx}" hidden><code>${safeCode}</code></pre></div>`
+      );
+    } else {
+      codeBlocks.push(
+        `<div class="code-block"><div class="code-block-header"><span>${safeLang}</span><span class="code-block-actions">${runnable ? `<button class="code-copy-btn code-run-btn" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}<button class="code-copy-btn" type="button" data-save-artifact="${idx}" title="Save this code block to your Artifacts library">Save</button><button class="code-copy-btn" type="button" data-github-code="${idx}">GitHub…</button><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><pre><code>${safeCode}</code></pre>${runnable ? `<pre class="code-run-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
+      );
+    }
     return token;
   });
 
@@ -3492,6 +3504,43 @@ function displayProviderLabel(label) {
   return shortModel && shortModel.length <= 26 ? `${provider} · ${shortModel}` : provider;
 }
 
+// v55: auto-save HTML builds to Artifacts (deduped) + lazy-mount the live
+// sandboxed preview only when it nears the screen, so old 3D builds in a
+// long chat don't all run at once. Preview cannot read chats/keys.
+function autoSaveHtmlArtifacts(msg) {
+  if (!msg || msg.role !== 'assistant' || msg.pending || msg.error || msg.builtArtifact) return;
+  const blocks = [...String(msg.content || '').matchAll(/```(html|htm|xhtml)?\n?([\s\S]*?)```/gi)];
+  let saved = false;
+  for (const b of blocks) {
+    if (isPreviewableHtml(b[1] || '', b[2] || '')) { saveArtifact(b[2].replace(/\n$/, ''), b[1] || 'html'); saved = true; }
+  }
+  if (saved) { msg.builtArtifact = true; persistChats(); }
+}
+function mountHtmlPreview(box, code) {
+  if (!box || box.dataset.mounted) return;
+  box.dataset.mounted = '1';
+  const frame = document.createElement('iframe');
+  frame.className = 'html-preview-frame';
+  frame.title = 'Built preview (sandboxed)';
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.setAttribute('loading', 'lazy');
+  frame.srcdoc = buildHtmlPreviewDoc(code || '');
+  box.innerHTML = '';
+  box.appendChild(frame);
+}
+let htmlPreviewObserver = null;
+function observeHtmlPreview(box, code) {
+  if (!('IntersectionObserver' in window)) { mountHtmlPreview(box, code); return; }
+  if (!htmlPreviewObserver) {
+    htmlPreviewObserver = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) { mountHtmlPreview(e.target, e.target._memoCode); htmlPreviewObserver.unobserve(e.target); }
+      }
+    }, { rootMargin: '240px' });
+  }
+  box._memoCode = code;
+  htmlPreviewObserver.observe(box);
+}
 function createMessageNode(msg) {
   const wrapper = document.createElement('div');
   wrapper.className = `msg msg-${msg.role}${msg.error ? ' error' : ''}`;
@@ -3604,7 +3653,8 @@ function createMessageNode(msg) {
   if (msg.pending && !msg.content) {
     content.innerHTML = `<div class="typing-dots" aria-label="Thinking"><span></span><span></span><span></span></div>`;
   } else {
-    const rendered = renderMarkdown(msg.content);
+    autoSaveHtmlArtifacts(msg);
+    const rendered = renderMarkdown(msg.content, { builtSaved: Boolean(msg.builtArtifact) });
     content.innerHTML = rendered.html;
     content.querySelectorAll('[data-copy-code]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3681,6 +3731,28 @@ function createMessageNode(msg) {
         showToast('HTML file downloaded — open it in any browser');
       });
     });
+    content.querySelectorAll('[data-toggle-code]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const box = content.querySelector(`[data-code-box="${btn.dataset.toggleCode}"]`);
+        if (!box) return;
+        box.hidden = !box.hidden;
+        btn.textContent = box.hidden ? 'Code' : 'Hide code';
+        btn.setAttribute('aria-expanded', String(!box.hidden));
+      });
+    });
+    content.querySelectorAll('[data-open-html]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const code = rendered.rawCodes[Number(btn.dataset.openHtml)] || '';
+        const url = URL.createObjectURL(new Blob([buildHtmlPreviewDoc(code)], { type: 'text/html' }));
+        window.open(url, '_blank', 'noopener');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      });
+    });
+    if (!msg.pending) {
+      content.querySelectorAll('[data-auto-preview]').forEach((box) => {
+        observeHtmlPreview(box, rendered.rawCodes[Number(box.dataset.autoPreview)] || '');
+      });
+    }
     content.querySelectorAll('[data-download-csv]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.downloadCsv);
@@ -4422,10 +4494,11 @@ async function sendMessage(text, { allowStop = false } = {}) {
         'A live web search returned no results for this query (possible temporary network limit). Do not say Memo Ai lacks internet access — answer with what you know and suggest retrying or checking the connection.'
       );
     }
+    sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries like three.js only when needed, e.g. 3D). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with normal code blocks.');
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, a sandboxed Preview + Download .html on HTML code blocks (when asked for a website, page, game or app UI, output ONE complete self-contained ```html block with inline CSS/JS so Preview works), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /checklists /focus /reading /readlater /expenses /expense /people /person /countdowns /countdown /bills /bill /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists code blocks saved with the Save button on a code block, kept in Tasks → Artifacts with Preview for HTML, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and checklists (\"add checklist Packing: passport, charger\", \"my checklists\" or /checklists, \"tick checklist 1 item 2\" — tick-off lists in Tasks → Checklists), and focus timer (\"start focus 25 Galileo study\" or /focus 25 …, \"pause/resume/stop focus\", \"my focus sessions\" — timed work sessions logged on-device in Tasks → Focus timer, rings while the app is open), and reading list (\"read later https://…\", \"save link Title | https://…\", \"my reading list\" or /reading, \"done reading 1\", \"unread reading 1\" — links to read later in Tasks → Reading list, only http/https, unread count in the daily briefing), and expenses (\"add expense 250 lunch #food\", \"spent ₹250 on lunch\", \"my expenses\" or /expenses, \"delete expense 1\" — rupee spending log in Tasks → Expenses with today/month totals, daily total in the briefing), and people (\"add person Twinkle | likes making cakes | birthday 2 Jan\", \"note about Twinkle: …\", \"my people\" or /people, \"who is Twinkle?\", \"delete person 1\" — a page of notes per person in Tasks → People, birthdays in the daily briefing, notes used when that person is mentioned), and countdowns (\\"add countdown Japan trip | 2027-04-03\\", \\"my countdowns\\" or /countdowns, \\"how many days until Japan trip?\\", \\"delete countdown 1\\" — days until a date in Tasks → Countdowns, within 30 days in the daily briefing), and bills (\"add bill Netflix | 649 | monthly | 2027-01-05\", \"my bills\" or /bills, \"paid bill 1\" moves a monthly/yearly bill one cycle forward and removes a one-off, \"delete bill 1\" — bills and subscriptions with next due dates in Tasks → Bills, overdue/due-soon in the daily briefing; Memo Ai never pays them), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns and bills on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, HTML builds auto-run as a live preview artifact (code hidden behind a Code button, auto-saved to Artifacts, with Open/Download), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /checklists /focus /reading /readlater /expenses /expense /people /person /countdowns /countdown /bills /bill /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists HTML builds auto-saved from replies plus code saved with the Save button, kept in Tasks → Artifacts with Preview, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and checklists (\"add checklist Packing: passport, charger\", \"my checklists\" or /checklists, \"tick checklist 1 item 2\" — tick-off lists in Tasks → Checklists), and focus timer (\"start focus 25 Galileo study\" or /focus 25 …, \"pause/resume/stop focus\", \"my focus sessions\" — timed work sessions logged on-device in Tasks → Focus timer, rings while the app is open), and reading list (\"read later https://…\", \"save link Title | https://…\", \"my reading list\" or /reading, \"done reading 1\", \"unread reading 1\" — links to read later in Tasks → Reading list, only http/https, unread count in the daily briefing), and expenses (\"add expense 250 lunch #food\", \"spent ₹250 on lunch\", \"my expenses\" or /expenses, \"delete expense 1\" — rupee spending log in Tasks → Expenses with today/month totals, daily total in the briefing), and people (\"add person Twinkle | likes making cakes | birthday 2 Jan\", \"note about Twinkle: …\", \"my people\" or /people, \"who is Twinkle?\", \"delete person 1\" — a page of notes per person in Tasks → People, birthdays in the daily briefing, notes used when that person is mentioned), and countdowns (\\"add countdown Japan trip | 2027-04-03\\", \\"my countdowns\\" or /countdowns, \\"how many days until Japan trip?\\", \\"delete countdown 1\\" — days until a date in Tasks → Countdowns, within 30 days in the daily briefing), and bills (\"add bill Netflix | 649 | monthly | 2027-01-05\", \"my bills\" or /bills, \"paid bill 1\" moves a monthly/yearly bill one cycle forward and removes a one-off, \"delete bill 1\" — bills and subscriptions with next due dates in Tasks → Bills, overdue/due-soon in the daily briefing; Memo Ai never pays them), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns and bills on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
     }
     const projectBlock = activeProjectPrompt(projects, activeProjectId);
     if (projectBlock) sysParts.push(projectBlock);
@@ -5008,7 +5081,7 @@ function closeSkillsModal() {
   skillsModal?.close();
 }
 
-// v54: per-chat composer drafts — typing survives reload, app update and chat switches.
+// v55: per-chat composer drafts — typing survives reload, app update and chat switches.
 function loadComposerDrafts() {
   const v = loadJson(STORAGE_KEYS.composerDrafts, {});
   return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
@@ -5037,7 +5110,7 @@ function clearComposerDraft(chatId) {
   writeComposerDrafts(drafts);
 }
 
-// v54: on-device storage meter (Data & cache) — no account, no tracking.
+// v55: on-device storage meter (Data & cache) — no account, no tracking.
 function renderStorageUsage() {
   const node = el('storageUsage');
   if (!node) return;
@@ -5280,7 +5353,7 @@ function bindEvents() {
     }
   });
 
-  // v54 desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat
+  // v55 desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat
   document.addEventListener('keydown', (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
     const k = String(e.key || '').toLowerCase();
