@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v58';
+const CACHE_VERSION = 'v59';
 const CACHE_NAME = `memo-ai-shell-${CACHE_VERSION}`;
 const CRITICAL_ASSETS = [
   './index.html',

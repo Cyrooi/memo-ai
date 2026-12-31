@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=58';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=59';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=58';
+} from './web-tools.js?v=59';
 import {
   runPython,
   extractPdfText,
@@ -130,10 +130,13 @@ import {
   emiText,
   generatePassword,
   pickRandomText,
-  wordCountText
-} from './agent-tools.js?v=58';
+  wordCountText,
+  createXlsxBlob,
+  createDocxBlob,
+  createPptxBlob
+} from './agent-tools.js?v=59';
 
-const APP_VERSION = 'v58';
+const APP_VERSION = 'v59';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1108,7 +1111,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=58' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=59' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1765,7 +1768,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=58' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=59' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1983,7 +1986,10 @@ async function handleAttachFiles(fileList) {
         const text = isPdf
           ? await extractPdfText(file, { onStatus })
           : await ocrImage(file, { onStatus });
-        pendingFiles.push({ name: file.name, text, kind: isPdf ? 'PDF' : 'OCR' });
+        // v59 vision: keep a compact copy so Gemini/OpenRouter free vision
+        // models can actually see the photo; OCR text stays as fallback.
+        const imageDataUrl = isImage ? await blobToCompactDataUrl(file, 1024, 0.82) : '';
+        pendingFiles.push({ name: file.name, text, kind: isPdf ? 'PDF' : 'Image', imageDataUrl });
       } else {
         if (file.size > 512 * 1024) { showToast(`${file.name} is over 512 KB — skipped`); continue; }
         if (!textExt.test(file.name) && !String(file.type || '').startsWith('text/')) {
@@ -2150,8 +2156,18 @@ function cleanBrowsingAnswer(raw, sources) {
       || (body.match(/https?:\/\//g) || []).length >= 3;
     return dump ? '' : m;
   });
-  // Drop trailing Sources/References section (cards replace it)
+  // Drop Sources/References section wherever it sits (cards replace it)
+  text = text.replace(/(^|\n)#{0,3}\s*\**\s*(sources|references|citations)\s*\**\s*:?\s*\n(?:[ \t]*[-*\d].*\n?|[ \t]*https?:\/\/.*\n?|[ \t]*\[[^\]]+\]\([^)]+\)[^\n]*\n?)*/gi, '\n');
   text = text.replace(/\n#{0,3}\s*\**\s*(sources|references|citations)\s*\**\s*:?\s*\n[\s\S]*$/i, '\n');
+  // v59: drop dump lines — numbered URL lists, unfenced JSON, excerpt labels
+  text = text.split('\n').filter((line) => {
+    const l = line.trim();
+    if (/^\[\d+\]\s+https?:\/\//.test(l)) return false;
+    if (/^[-*]\s+https?:\/\/\S+$/.test(l)) return false;
+    if (/^"(url|title|snippet|excerpt|domain)"\s*:/.test(l)) return false;
+    if (/^(excerpt|snippet|url|source)\s*:\s*https?:\/\//i.test(l)) return false;
+    return true;
+  }).join('\n');
   // [Long title](url) -> [n] when it matches a card; else keep link text short
   text = text.replace(/\[([^\]]{1,200})\]\((https?:\/\/[^)\s]+)\)/g, (m, label, url) => {
     const n = byUrl.get(url.replace(/\/$/, ''));
@@ -2165,7 +2181,13 @@ function cleanBrowsingAnswer(raw, sources) {
     if (n) return `${pre}[${n}]`;
     try { return pre + new URL(url).hostname.replace(/^www\./, ''); } catch { return pre; }
   });
-  return text.replace(/\n{3,}/g, '\n\n').trim();
+  text = text.replace(/\n{3,}/g, '\n\n').trim();
+  // v59 length guard: browsing = proper result, not a bunch of text.
+  if (text.length > 4000) {
+    const cut = text.lastIndexOf('\n\n', 4000);
+    text = `${text.slice(0, cut > 1200 ? cut : 4000).trim()}\n\n…shortened — tap a source card below for full detail, or ask for more.`;
+  }
+  return text;
 }
 
 function renderMarkdown(raw, { builtSaved = false, streaming = false } = {}) {
@@ -2187,6 +2209,14 @@ function renderMarkdown(raw, { builtSaved = false, streaming = false } = {}) {
       const before = text.slice(0, docAt).trim();
       const doc = text.slice(docAt).trim();
       text = `${before ? before + '\n\n' : ''}\`\`\`html\n${doc}\n\`\`\``;
+    } else {
+      // v59: raw HTML fragment with no fence (div/canvas + script) = build
+      const fragAt = text.search(/<(div|canvas|section|main|style|button|svg)[\s>]/i);
+      if (fragAt >= 0 && /<\/(div|canvas|section|main|style|script|button|svg)>/i.test(text.slice(fragAt))) {
+        const before = text.slice(0, fragAt).trim();
+        const frag = text.slice(fragAt).trim();
+        if (frag.length > 40) text = `${before ? before + '\n\n' : ''}\`\`\`html\n${frag}\n\`\`\``;
+      }
     }
   }
   text = text.replace(/^[ \t]{0,3}(?:```|~~~)[ \t]*([a-zA-Z0-9_.:+-]*)[^\n]*\n?([\s\S]*?)(?:```|~~~)/gm, (_, lang, code) => {
@@ -2306,7 +2336,7 @@ function renderMarkdown(raw, { builtSaved = false, streaming = false } = {}) {
       const tIdx = rawTables.length;
       rawTables.push(rows);
       out.push(
-        `<div class="md-table-wrap"><div class="md-table-head"><span>Table (${rows.length - 1} rows)</span><button class="table-csv-btn" type="button" data-download-csv="${tIdx}">Download CSV</button></div><div class="md-table-scroll"><table class="md-table"><thead><tr>${headerCells.map((h) => `<th>${inlineFormat(h)}</th>`).join('')}</tr></thead><tbody>${bodyHtml.join('')}</tbody></table></div></div>`
+        `<div class="md-table-wrap"><div class="md-table-head"><span>Table (${rows.length - 1} rows)</span><button class="table-csv-btn" type="button" data-download-csv="${tIdx}">CSV</button><button class="table-csv-btn" type="button" data-download-xlsx="${tIdx}">Excel</button></div><div class="md-table-scroll"><table class="md-table"><thead><tr>${headerCells.map((h) => `<th>${inlineFormat(h)}</th>`).join('')}</tr></thead><tbody>${bodyHtml.join('')}</tbody></table></div></div>`
       );
       i = j - 1;
       continue;
@@ -2394,6 +2424,13 @@ function downloadCsvTable(rows) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
   showToast('CSV downloaded (opens in Excel)');
+}
+function downloadBlobFile(name, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 // Theme
@@ -3018,8 +3055,28 @@ const STREAM_IDLE_TIMEOUT_MS = 30000;
 const HEDGE_DELAY_MS = 2800;
 const MAX_RACE_ATTEMPTS = 3;
 
-async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
-  const targets = getCompletionTargets();
+async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [] }) {
+  let targets = getCompletionTargets();
+  // v59 vision: Gemini/OpenRouter free models can see images; try them
+  // first when a photo is attached, text-only providers keep OCR fallback.
+  const visionIds = ['google', 'openrouter'];
+  if (images.length) {
+    targets = [...targets].sort((a, b) => (visionIds.includes(b.id) ? 1 : 0) - (visionIds.includes(a.id) ? 1 : 0));
+  }
+  const messagesFor = (target) => {
+    if (!images.length || !visionIds.includes(target.id)) return messages;
+    const out = messages.map((m) => ({ ...m }));
+    for (let i = out.length - 1; i >= 0; i--) {
+      if (out[i].role === 'user' && typeof out[i].content === 'string') {
+        out[i] = { role: 'user', content: [
+          { type: 'text', text: out[i].content },
+          ...images.slice(0, 3).map((url) => ({ type: 'image_url', image_url: { url } }))
+        ] };
+        break;
+      }
+    }
+    return out;
+  };
   // Hedge only keyless Free Instant auto mode; Key Pool / FreeLLMAPI stay
   // sequential so the user's own key quota is never doubled.
   const race = settings.mode === 'instant' && (settings.selectedModel || 'auto') === 'auto' && targets.length > 1;
@@ -3137,7 +3194,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
           method: 'POST',
           headers: target.headers,
           signal: attemptController.signal,
-          body: JSON.stringify({ model: target.model, messages, stream: true })
+          body: JSON.stringify({ model: target.model, messages: messagesFor(target), stream: true })
         });
 
         if (!res.ok) {
@@ -3841,6 +3898,14 @@ function createMessageNode(msg) {
         downloadCsvTable(rendered.rawTables[idx]);
       });
     });
+    content.querySelectorAll('[data-download-xlsx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rows = rendered.rawTables[Number(btn.dataset.downloadXlsx)];
+        if (!rows?.length) return;
+        downloadBlobFile(`memo-ai-table-${new Date().toISOString().slice(0, 10)}.xlsx`, createXlsxBlob(rows));
+        showToast('Excel file downloaded');
+      });
+    });
   }
   wrapper.appendChild(content);
 
@@ -4057,6 +4122,18 @@ function createMessageNode(msg) {
         zipBtn.addEventListener('click', () => downloadProjectZip(msg));
         meta.appendChild(zipBtn);
       }
+      for (const [label, make, ext] of [['Word', () => createDocxBlob(msg.content), 'docx'], ['Slides', () => createPptxBlob(msg.content), 'pptx']]) {
+        const docBtn = document.createElement('button');
+        docBtn.type = 'button';
+        docBtn.className = 'msg-action-btn';
+        docBtn.textContent = label;
+        docBtn.title = `Download this reply as a ${label} file`;
+        docBtn.addEventListener('click', () => {
+          downloadBlobFile(`memo-ai-${new Date().toISOString().slice(0, 10)}.${ext}`, make());
+          showToast(`${label} file downloaded`);
+        });
+        meta.appendChild(docBtn);
+      }
       const saveMemoBtn = document.createElement('button');
       saveMemoBtn.type = 'button';
       saveMemoBtn.className = 'msg-action-btn';
@@ -4240,6 +4317,7 @@ async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi 
     onUi?.();
     await streamChatCompletion({
       messages,
+      images: (attached || []).map((f) => f.imageDataUrl).filter(Boolean),
       signal,
       onMeta: (label) => { assistantMsg.provider = label; },
       onToken: (tok) => { collected += tok; }
@@ -4674,6 +4752,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     } else {
       await streamChatCompletion({
         messages: apiMessages,
+        images: attached.map((f) => f.imageDataUrl).filter(Boolean),
         signal: controller.signal,
         onMeta: (providerLabel) => {
           assistantMsg.provider = providerLabel;

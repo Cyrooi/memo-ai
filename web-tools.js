@@ -392,24 +392,27 @@ const WEATHER_CODES = {
 };
 
 export async function fetchLiveWeatherIfRelevant(text, externalSignal = null) {
-  const m = String(text || '').match(/\b(?:weather|temperature|temp|forecast|rain|humidity)\s+(?:in|at|for|of)\s+([a-zA-Z\s,.-]{2,40}?)(?:\s+(?:today|tomorrow|now|this week|please|\?)|[?.!,]|$)/i);
+  const raw = String(text || '');
+  // v59: both "weather in Chennai" and "Chennai weather today".
+  const m = raw.match(/\b(?:weather|temperature|temp|forecast|rain|humidity)\s+(?:in|at|for|of)\s+([a-zA-Z\s,.-]{2,40}?)(?:\s+(?:today|tomorrow|now|this week|please|\?)|[?.!,]|$)/i)
+    || raw.match(/^\s*([a-zA-Z][a-zA-Z\s,.-]{1,38}?)\s+(?:weather|temperature|forecast)\b/i);
   if (!m) return null;
-  const place = m[1].trim().replace(/[?.!,]+$/, '');
+  const place = m[1].trim().replace(/[?.!,]+$/, '').replace(/^(?:what is|what's|how is|tell me)\s+/i, '');
   if (!place || place.length < 2) return null;
 
   const { signal, cleanup } = withTimeout(7000, externalSignal);
   try {
     const geoRes = await fetch(`${OPEN_METEO_GEO_URL}?name=${encodeURIComponent(place)}&count=1&format=json`, { signal });
-    if (!geoRes.ok) return null;
+    if (!geoRes.ok) throw new Error('geo');
     const geo = await geoRes.json();
     const loc = geo?.results?.[0];
-    if (!loc) return null;
+    if (!loc) throw new Error('geo');
     const wUrl = `${OPEN_METEO_WEATHER_URL}?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3`;
     const wRes = await fetch(wUrl, { signal });
-    if (!wRes.ok) return null;
+    if (!wRes.ok) throw new Error('wx');
     const w = await wRes.json();
     const c = w?.current;
-    if (!c) return null;
+    if (!c) throw new Error('wx');
     const cond = WEATHER_CODES[c.weather_code] || `Code ${c.weather_code}`;
     const daily = (w?.daily?.time || []).map((day, idx) =>
       `${day}: ${w.daily.temperature_2m_min?.[idx]}°C–${w.daily.temperature_2m_max?.[idx]}°C, rain chance ${w.daily.precipitation_probability_max?.[idx] ?? '?'}%`
@@ -423,10 +426,34 @@ export async function fetchLiveWeatherIfRelevant(text, externalSignal = null) {
       engine: 'Weather'
     };
   } catch {
-    return null;
+    // fall through to fallback below
   } finally {
     cleanup();
   }
+  // v59 fallback: Open-Meteo free quota is per-IP and exhausts on shared
+  // networks; wttr.in is free, keyless and CORS-enabled.
+  try {
+    const fb = withTimeout(8000, externalSignal);
+    try {
+      const res = await fetch(`https://wttr.in/${encodeURIComponent(place)}?format=j1`, { signal: fb.signal });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const c = data?.current_condition?.[0];
+      if (!c) return null;
+      const area = data?.nearest_area?.[0];
+      const name = area?.areaName?.[0]?.value || place;
+      const country = area?.country?.[0]?.value || '';
+      const days = (data?.weather || []).slice(0, 3).map((d) => `${d.date}: ${d.mintempC}°C–${d.maxtempC}°C`).join(' | ');
+      return {
+        title: `Live Weather: ${name}${country ? `, ${country}` : ''}`,
+        url: 'https://wttr.in/',
+        domain: 'wttr.in',
+        snippet: `Current: ${c.weatherDesc?.[0]?.value?.trim() || '—'}, ${c.temp_C}°C (feels like ${c.FeelsLikeC}°C), humidity ${c.humidity}%, wind ${c.windspeedKmph} km/h. 3-day outlook: ${days}`,
+        publishedAt: '',
+        engine: 'Weather'
+      };
+    } finally { fb.cleanup(); }
+  } catch { return null; }
 }
 
 const CURRENCY_ALIASES = {

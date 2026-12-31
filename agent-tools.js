@@ -583,8 +583,14 @@ export function isPreviewableHtml(lang = '', code = '') {
   const isDoc = /<!doctype\s+html/i.test(text) || /<html[\s>][\s\S]*<\/html>/i.test(text)
     || (/<body[\s>]/i.test(text) && /<(script|style|canvas|div|main|section)[\s>]/i.test(text));
   if (isDoc) return true;
+  // v59: an HTML fragment mislabelled ```js / ```javascript (very common
+  // from free models) is still a build, not a code dump. Require the text
+  // to actually start with markup so real JS comparisons stay code.
+  const isFragment = /^</.test(text)
+    && /<(div|canvas|section|main|style|script|button|svg|h[1-6]|p|ul|form|input|img|a)[\s>]/i.test(text)
+    && /<\/(div|canvas|section|main|style|script|button|svg|h[1-6]|p|ul|form|a)>/i.test(text);
+  if (isFragment) return true;
   if (['html', 'htm', 'xhtml', 'html5', 'web', 'webpage', 'page'].includes(key)) return /<[a-z][\s\S]*>/i.test(text);
-  if (!key) return /<(div|canvas|section|main|style|script|button|svg)[\s>]/i.test(text) && /<\/(div|canvas|section|main|style|script|button|svg)>/i.test(text);
   return false;
 }
 export function buildHtmlPreviewDoc(code = '') {
@@ -758,6 +764,7 @@ export const SLASH_COMMANDS = [
   { name: 'search', hint: 'Search the web with sources', usage: '/search latest Chennai weather', needsArg: true },
   { name: 'explain', hint: 'Explain simply, with an example', usage: '/explain how flights are priced', needsArg: true },
   { name: 'summarise', hint: 'Summarise text in short bullets', usage: '/summarise <paste text>', needsArg: true },
+  { name: 'translate', hint: 'Translate text (say the language first)', usage: '/translate Tamil: good morning', needsArg: true },
   { name: 'code', hint: 'Write code with a Run button', usage: '/code a stopwatch in JavaScript', needsArg: true },
   { name: 'prompts', hint: 'Your prompt library — built-in + saved', usage: '/prompts', needsArg: false },
   { name: 'goals', hint: 'Show your goals and progress', usage: '/goals', needsArg: false },
@@ -816,7 +823,7 @@ export function matchSlashCommands(input = '') {
 
 export function slashHelpText() {
   const lines = SLASH_COMMANDS.map((c) => `- \`${c.usage}\` — ${c.hint}`);
-  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses, people, countdowns, bills, journal, shopping, wishlist, ideas, decisions, inventory, travel, groups, calc, convert, split, emi, password, pick and find run on this device for free. Image, search, explain, summarise and code use the free AI.`;
+  return `Slash commands (type \`/\` in the message box to pick one):\n${lines.join('\n')}\n\nTasks, reminders, briefing, calendar, memory, goals, habits, artifacts, projects, saved messages, checklists, focus timer, reading list, expenses, people, countdowns, bills, journal, shopping, wishlist, ideas, decisions, inventory, travel, groups, calc, convert, split, emi, password, pick and find run on this device for free. Image, search, explain, summarise, translate and code use the free AI.`;
 }
 
 // Expand a sent "/command args" message.
@@ -891,6 +898,7 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'search': return { text: `Search the web for: ${arg}` };
     case 'explain': return { text: `Explain ${arg} simply, in plain words, with one real example.` };
     case 'summarise': return { text: `Summarise this in short bullets, keeping the key facts:\n\n${arg}` };
+    case 'translate': return { text: `Translate the following. If it starts with a language name and a colon, translate into that language; otherwise translate into simple English (or Tamil if it is already English). Give only the translation first, then one short line on any idiom.\n\n${arg}` };
     case 'code': return { text: `Write ${arg}. Give one complete runnable code block (JavaScript or Python where it fits, so the Run button works), then a one-line note on how to use it.` };
     default: return null;
   }
@@ -2454,7 +2462,13 @@ export function toggleLifeItem(existing = [], id = '', now = Date.now()) {
 
 // Safe calculator: own tokenizer + shunting-yard. Never eval.
 export function calculateExpression(raw = '') {
-  const src = String(raw || '').replace(/,/g, '').replace(/×/g, '*').replace(/÷/g, '/').trim();
+  // v59: percent as people write it — "200+10%", "50%" — postfix /100,
+  // while "10%3" stays modulo.
+  let src = String(raw || '').replace(/,/g, '').replace(/×/g, '*').replace(/÷/g, '/').trim();
+  // "200+10%" means 220 (add 10% of 200), "200-10%" means 180.
+  src = src.replace(/(\d+(?:\.\d+)?)\s*([+\-])\s*(\d+(?:\.\d+)?)%(?![\d(])/g,
+    (_, base, op, pct) => `(${base}${op}${base}*${pct}/100)`);
+  src = src.replace(/(\d+(?:\.\d+)?)%(?![\d(])/g, '($1/100)');
   if (!src || src.length > 200 || !/^[0-9+\-*/().%\s^]+$/.test(src)) return { ok: false, reason: 'Use numbers and + - * / ( ) % ^, like "calc 1250*18/100".' };
   const tokens = src.match(/\d+(?:\.\d+)?|[+\-*/()^%]/g) || [];
   const prec = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2, '^': 3, 'u-': 4 };
@@ -2490,7 +2504,11 @@ export function calculateExpression(raw = '') {
 const UNIT_FACTORS = {
   km: ['length', 1000], kilometer: ['length', 1000], kilometers: ['length', 1000], m: ['length', 1], meter: ['length', 1], meters: ['length', 1], metre: ['length', 1], metres: ['length', 1], cm: ['length', 0.01], mm: ['length', 0.001], mile: ['length', 1609.344], miles: ['length', 1609.344], mi: ['length', 1609.344], ft: ['length', 0.3048], feet: ['length', 0.3048], foot: ['length', 0.3048], inch: ['length', 0.0254], inches: ['length', 0.0254], in: ['length', 0.0254], yard: ['length', 0.9144], yards: ['length', 0.9144],
   kg: ['mass', 1000], g: ['mass', 1], gram: ['mass', 1], grams: ['mass', 1], lb: ['mass', 453.59237], lbs: ['mass', 453.59237], pound: ['mass', 453.59237], pounds: ['mass', 453.59237], oz: ['mass', 28.349523125],
-  l: ['volume', 1000], liter: ['volume', 1000], liters: ['volume', 1000], litre: ['volume', 1000], litres: ['volume', 1000], ml: ['volume', 1], gallon: ['volume', 3785.411784], gallons: ['volume', 3785.411784]
+  l: ['volume', 1000], liter: ['volume', 1000], liters: ['volume', 1000], litre: ['volume', 1000], litres: ['volume', 1000], ml: ['volume', 1], gallon: ['volume', 3785.411784], gallons: ['volume', 3785.411784],
+  sqm: ['area', 1], sqft: ['area', 0.09290304], sqyd: ['area', 0.83612736], acre: ['area', 4046.8564224], acres: ['area', 4046.8564224], hectare: ['area', 10000], hectares: ['area', 10000],
+  kb: ['data', 1], mb: ['data', 1024], gb: ['data', 1048576], tb: ['data', 1073741824],
+  sec: ['time', 1], secs: ['time', 1], second: ['time', 1], seconds: ['time', 1], min: ['time', 60], mins: ['time', 60], minute: ['time', 60], minutes: ['time', 60], hr: ['time', 3600], hrs: ['time', 3600], hour: ['time', 3600], hours: ['time', 3600], day: ['time', 86400], days: ['time', 86400],
+  kmh: ['speed', 1], mph: ['speed', 1.609344], knot: ['speed', 1.852], knots: ['speed', 1.852]
 };
 export function convertUnits(raw = '') {
   const m = String(raw || '').trim().toLowerCase().match(/^(-?[\d,]+(?:\.\d+)?)\s*([a-z°]+)\s+(?:to|in)\s+([a-z°]+)$/);
@@ -2505,7 +2523,7 @@ export function convertUnits(raw = '') {
     return { ok: true, value: r, text: `${value} ${from.toUpperCase()} = **${r} ${to.toUpperCase()}**` };
   }
   const a = UNIT_FACTORS[from]; const b = UNIT_FACTORS[to];
-  if (!a || !b || a[0] !== b[0]) return { ok: false, reason: 'I can convert length (km/m/cm/miles/ft/inch), weight (kg/g/lb/oz), volume (l/ml/gallon) and temperature (c/f/k).' };
+  if (!a || !b || a[0] !== b[0]) return { ok: false, reason: 'I can convert length, weight, volume, area (sqft/sqm/acre), data (kb/mb/gb/tb), time, speed (kmh/mph) and temperature (c/f/k).' };
   const result = value * a[1] / b[1];
   const r = Math.round(result * 1e6) / 1e6;
   return { ok: true, value: r, text: `${value} ${from} = **${r.toLocaleString('en-IN', { maximumFractionDigits: 6 })} ${to}**` };
@@ -2554,4 +2572,83 @@ export function wordCountText(raw = '') {
   if (!text) return { ok: false, reason: 'Paste text after "word count".' };
   const words = text.split(/\s+/).filter(Boolean).length;
   return { ok: true, text: `**${words} words** · ${text.length} characters · ${text.split(/[.!?]+/).filter((x) => x.trim()).length} sentences · about ${Math.max(1, Math.round(words / 200))} min read.` };
+}
+
+// ---------- Office files (v59): real .xlsx / .docx / .pptx, on-device ----------
+// Minimal OOXML packages built with the same store-only zip writer above.
+// No library, no server, no cost. Tables get an Excel button; any reply
+// can download as Word or Slides.
+function xmlEsc(v) {
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+function colName(n) { let s = ''; n += 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; }
+export function createXlsxBlob(rows = []) {
+  const data = (Array.isArray(rows) ? rows : []).slice(0, 2000).map((r) => (Array.isArray(r) ? r.slice(0, 50) : [r]));
+  const sheetRows = data.map((row, ri) => `<row r="${ri + 1}">${row.map((cell, ci) => {
+    const ref = `${colName(ci)}${ri + 1}`;
+    const num = typeof cell === 'number' ? cell : (/^-?\d+(?:\.\d+)?$/.test(String(cell ?? '').trim()) && String(cell).trim() !== '' ? Number(cell) : null);
+    return num !== null && Number.isFinite(num)
+      ? `<c r="${ref}"><v>${num}</v></c>`
+      : `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(cell)}</t></is></c>`;
+  }).join('')}</row>`).join('');
+  const files = [
+    { name: '[Content_Types].xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>` },
+    { name: '_rels/.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>` },
+    { name: 'xl/workbook.xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Memo Ai" sheetId="1" r:id="rId1"/></sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>` },
+    { name: 'xl/worksheets/sheet1.xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>` }
+  ];
+  return new Blob([createZipBlob(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+function mdPlain(line) {
+  return String(line || '').replace(/^#{1,6}\s+/, '').replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1').replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
+}
+export function createDocxBlob(text = '', title = 'Memo Ai document') {
+  const lines = String(text || '').replace(/```[\s\S]*?```/g, '').split('\n').slice(0, 2000);
+  const paras = [`<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t xml:space="preserve">${xmlEsc(title)}</w:t></w:r></w:p>`];
+  for (const raw of lines) {
+    const t = mdPlain(raw);
+    if (!t) continue;
+    const heading = /^#{1,3}\s+/.test(raw);
+    const bullet = /^\s*[-*]\s+/.test(raw);
+    const style = heading ? '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>' : bullet ? '<w:pPr><w:pStyle w:val="ListBullet"/></w:pPr>' : '';
+    paras.push(`<w:p>${style}<w:r><w:t xml:space="preserve">${xmlEsc(t.replace(/^[-*]\s+/, ''))}</w:t></w:r></w:p>`);
+  }
+  const files = [
+    { name: '[Content_Types].xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>` },
+    { name: '_rels/.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>` },
+    { name: 'word/_rels/document.xml.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
+    { name: 'word/styles.xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="44"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="ListBullet"><w:name w:val="List Bullet"/><w:pPr><w:ind w:left="360" w:hanging="180"/></w:pPr></w:style></w:styles>` },
+    { name: 'word/document.xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${paras.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr></w:body></w:document>` }
+  ];
+  return new Blob([createZipBlob(files)], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+}
+export function createPptxBlob(text = '', title = 'Memo Ai slides') {
+  const clean = String(text || '').replace(/```[\s\S]*?```/g, '');
+  const bullets = clean.split('\n').map(mdPlain).filter(Boolean).slice(0, 60);
+  const chunks = [];
+  for (let i = 0; i < Math.max(1, bullets.length); i += 6) chunks.push(bullets.slice(i, i + 6));
+  const slideXml = (head, lines) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr><p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="274638"/><a:ext cx="8229600" cy="1143000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-IN" sz="3200" b="1"/><a:t>${xmlEsc(head)}</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Body"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="1600200"/><a:ext cx="8229600" cy="4572000"/></a:xfrm></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/>${lines.map((l) => `<a:p><a:pPr lvl="0"/><a:r><a:rPr lang="en-IN" sz="2000"/><a:t>${xmlEsc(l)}</a:t></a:r></a:p>`).join('') || '<a:p/>'}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+  const files = [];
+  const slideOverrides = chunks.map((_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`).join('');
+  files.push({ name: '[Content_Types].xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>${slideOverrides}<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/></Types>` });
+  files.push({ name: '_rels/.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>` });
+  const sldIds = chunks.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 2}"/>`).join('');
+  files.push({ name: 'ppt/presentation.xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${sldIds}</p:sldIdLst><p:sldSz cx="9144000" cy="6858000" type="screen4x3"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>` });
+  const presRels = [`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>`,
+    ...chunks.map((_, i) => `<Relationship Id="rId${i + 2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide${i + 1}.xml"/>`)].join('');
+  files.push({ name: 'ppt/_rels/presentation.xml.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${presRels}</Relationships>` });
+  chunks.forEach((lines, i) => {
+    files.push({ name: `ppt/slides/slide${i + 1}.xml`, content: slideXml(i === 0 ? title : `${title} (${i + 1})`, lines) });
+    files.push({ name: `ppt/slides/_rels/slide${i + 1}.xml.rels`, content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/></Relationships>` });
+  });
+  files.push({ name: 'ppt/slideLayouts/slideLayout1.xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="titleAndContent" preserve="1"><p:cSld name="Title and Content"><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>` });
+  files.push({ name: 'ppt/slideLayouts/_rels/slideLayout1.xml.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/></Relationships>` });
+  files.push({ name: 'ppt/slideMasters/slideMaster1.xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld><p:clrMap><a:masterClrMapping/></p:clrMap><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle/><p:bodyStyle/><p:otherStyle/></p:txStyles></p:sldMaster>` });
+  files.push({ name: 'ppt/slideMasters/_rels/slideMaster1.xml.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/></Relationships>` });
+  files.push({ name: 'ppt/theme/theme1.xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Memo Ai"><a:themeElements><a:clrScheme name="Memo"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F2937"/></a:dk2><a:lt2><a:srgbClr val="F3F4F6"/></a:lt2><a:accent1><a:srgbClr val="2563EB"/></a:accent1><a:accent2><a:srgbClr val="DB2777"/></a:accent2><a:accent3><a:srgbClr val="059669"/></a:accent3><a:accent4><a:srgbClr val="D97706"/></a:accent4><a:accent5><a:srgbClr val="7C3AED"/></a:accent5><a:accent6><a:srgbClr val="0891B2"/></a:accent6><a:hlink><a:srgbClr val="2563EB"/></a:hlink><a:folHlink><a:srgbClr val="7C3AED"/></a:folHlink></a:clrScheme><a:fontScheme name="Memo"><a:majorFont><a:latin typeface="Calibri"/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/></a:minorFont></a:fontScheme><a:fmtScheme name="Memo"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>` });
+  return new Blob([createZipBlob(files)], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
 }
