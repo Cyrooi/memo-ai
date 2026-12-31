@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v65';
+const CACHE_VERSION = 'v66';
 const CACHE_NAME = `memo-ai-shell-${CACHE_VERSION}`;
 const CRITICAL_ASSETS = [
   './index.html',
@@ -13,6 +13,7 @@ const CRITICAL_ASSETS = [
   `./memo-plus.js?v=${CACHE_VERSION.slice(1)}`,
   `./memo-connect.js?v=${CACHE_VERSION.slice(1)}`,
   `./sherpa-voice.js?v=${CACHE_VERSION.slice(1)}`,
+  `./memo-bunny.js?v=${CACHE_VERSION.slice(1)}`,
   `./manifest.webmanifest?v=${CACHE_VERSION.slice(1)}`
 ];
 const OPTIONAL_ASSETS = [

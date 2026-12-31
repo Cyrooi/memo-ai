@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=65">
+  <link rel="manifest" href="./manifest.webmanifest?v=66">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=65">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=65">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=65">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=66">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=66">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=66">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=65">
+  <link rel="stylesheet" href="./styles.css?v=66">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -178,6 +178,7 @@
                   <button class="btn-secondary" id="bannerSetupBtn" type="button">Settings</button>
                 </div>
 
+                <div class="ideas-for-you" id="ideasForYou" aria-label="Ideas for you"></div>
                 <div class="starter-pills" id="starterGrid">
                   <button class="starter-chip" type="button" data-prompt="Help me organize my week into 3 clear priorities.">
                     <span>Plan my week</span>
@@ -543,6 +544,32 @@
               </section>
 
               <section class="settings-group">
+                <h2 class="settings-heading">🐰 Bunny &amp; colours</h2>
+                <p class="settings-desc">Memo changes colour by task — build, search, voice, map, game and more. The bunny reacts, listens and speaks with voice replies. Lock a colour if you prefer one look.</p>
+                <div class="settings-actions">
+                  <button class="btn-secondary" id="bunnyToggleBtn" type="button">Bunny: ON</button>
+                  <button class="btn-secondary" id="bunnyVoiceBtn" type="button">Bunny voice reply: OFF</button>
+                </div>
+                <div class="field">
+                  <label for="themeLockSelect">Colour theme</label>
+                  <select id="themeLockSelect">
+                    <option value="auto">Auto — change by task ✨</option>
+                    <option value="off">Off — plain</option>
+                    <option value="chat">Purple · Chat</option>
+                    <option value="build">Orange · Build</option>
+                    <option value="browse">Blue · Search</option>
+                    <option value="voice">Pink · Voice</option>
+                    <option value="map">Green · Map</option>
+                    <option value="game">Rose · Game</option>
+                    <option value="writing">Gold · Writing</option>
+                  </select>
+                </div>
+                <div class="settings-actions">
+                  <button class="btn-secondary" id="themeResetBtn" type="button">Reset colours to Auto</button>
+                </div>
+              </section>
+
+              <section class="settings-group">
                 <h2 class="settings-heading">AI connection</h2>
                 <p class="settings-desc">Choose how Memo Ai connects to free models. Optional keys stay saved strictly on this device.</p>
 
@@ -700,7 +727,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v65</span>
+                  <span class="version-pill" id="appVersionBadge">v66</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened. Drafts auto-save per chat on this device. Desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat.</p>
                   <p class="field-hint" id="storageUsage" role="status"></p>
@@ -793,11 +820,12 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./memo-brain.js?v=65"></script>
-  <script src="./memo-ops.js?v=65"></script>
-  <script src="./memo-plus.js?v=65"></script>
-  <script src="./memo-connect.js?v=65"></script>
-  <script src="./sherpa-voice.js?v=65"></script>
-  <script type="module" src="./app.js?v=65"></script>
+  <script src="./memo-brain.js?v=66"></script>
+  <script src="./memo-ops.js?v=66"></script>
+  <script src="./memo-plus.js?v=66"></script>
+  <script src="./memo-connect.js?v=66"></script>
+  <script src="./sherpa-voice.js?v=66"></script>
+  <script src="./memo-bunny.js?v=66"></script>
+  <script type="module" src="./app.js?v=66"></script>
 </body>
 </html>
