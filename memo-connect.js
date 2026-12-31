@@ -318,8 +318,9 @@
 
   function parseRepoItem(item) {
     if (typeof item === 'string') {
-      var parts = item.trim().split('/');
-      if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+      var s = item.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/[?#].*$/, '');
+      var parts = s.split('/').filter(Boolean);
+      if (parts.length < 2 || !parts[0] || !parts[1]) return null;
       return { owner: parts[0], repo: parts[1] };
     }
     if (item && item.owner && item.repo) {

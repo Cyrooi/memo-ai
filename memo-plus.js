@@ -225,7 +225,7 @@
 
   async function transcribeWithGemini(blob, options) {
     var fetchImpl = options.fetchImpl || global.fetch;
-    var model = options.geminiModel || 'gemini-2.0-flash';
+    var model = options.geminiModel || 'gemini-flash-lite-latest';
     var base64 = await blobToBase64(blob);
     var mimeType = (blob.type || 'audio/webm').split(';')[0];
     var response = await fetchImpl(

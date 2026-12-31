@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=60">
+  <link rel="manifest" href="./manifest.webmanifest?v=61">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=60">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=60">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=60">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=61">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=61">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=61">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=60">
+  <link rel="stylesheet" href="./styles.css?v=61">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -368,7 +368,7 @@
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Focus timer</h2>
-                <p class="settings-desc">Timed work sessions kept only on this device — study, coding, one job at a time. Start below, or in chat say "start focus 25 Galileo study" or type /focus 25 Galileo study; "pause focus", "resume focus", "stop focus", "my focus sessions". Finished sessions are logged with today's total. It rings while Memo Ai is open or installed and recently used — no background push yet.</p>
+                <p class="settings-desc">Timed work sessions kept only on this device — study, coding, one job at a time. Start below, or in chat say "start focus 25 Galileo study" or type /focus 25 Galileo study; "pause focus", "resume focus", "stop focus", "my focus sessions". Finished sessions are logged with today's total. It rings while Memo Ai is open or installed and recently used — push reminders are in Settings.</p>
                 <form id="focusForm">
                   <div class="task-form">
                     <input id="focusLabelInput" type="text" placeholder="Focus on… e.g. Galileo study" maxlength="80" aria-label="Focus label">
@@ -620,7 +620,7 @@
 
               <section class="settings-group">
                 <h2 class="settings-heading">Agent mode (v60)</h2>
-                <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. GitHub write, calendar .ics, daily briefing and optional Worker sync are below. History (left) searches inside chats, with Pin / Rename / Archive / Export .md under each chat's ··· menu. Your messages have Edit and replies have Regenerate — both ask first if later messages would be removed. Ask for a website, game, 3D scene or tool and Memo Ai builds it live in the chat as a preview artifact (sandboxed — cannot read your chats or keys), auto-saved to Artifacts, with Open / Download / Code buttons. No code dumping, no save-as-file steps. Branch on any message forks a new chat from that point (original kept); Duplicate in History copies a whole chat. Type / in the message box for slash commands (/briefing, /task, /remind, /image, /search, /explain, /code, /prompts, /habits, /find, /artifacts, /projects, /saved, /checklists, /focus, /reading, /readlater, /expenses, /expense, /people, /person, /countdowns, /countdown, /bills, /bill, /journal, /shopping, /wishlist, /ideas, /decisions, /inventory, /travel, /groups, /calc, /convert, /split, /emi, /password, /pick, /help). Projects (Tasks → Projects) are named instruction sets: switch one on and every reply follows its instructions until you say "project off" — in chat "add project Name | instructions", "my projects", "use project 1". Code blocks have a Save button — saved artifacts live in Tasks → Artifacts with Preview (HTML), Download, Copy code and Delete, or say "my artifacts" / type /artifacts. ☆ Save under any message bookmarks a copy in Tasks → Saved messages (★ Saved again to remove); say "my saved" or type /saved, "delete saved 1" removes one. Checklists (Tasks → Checklists) are tick-off lists: "add checklist Packing: passport, charger", "my checklists" or /checklists, "tick checklist 1 item 2" ticks or unticks. Focus timer (Tasks → Focus timer) runs timed work sessions: "start focus 25 Galileo study" or /focus 25 …, "pause/resume/stop focus", "my focus sessions" shows today's total; it rings while the app is open. Reading list (Tasks → Reading list) saves links for later: "read later https://…", "save link Title | https://…", "my reading list" or /reading, "done reading 1" marks one read, "unread reading 1" marks it unread — only http/https links, unread count in the daily briefing. Expenses (Tasks → Expenses) is a rupee spending log: "add expense 250 lunch #food", "spent ₹250 on lunch", "my expenses" or /expenses shows today and this-month totals, "delete expense 1" removes one; today's total shows in the daily briefing. People (Tasks → People) keeps a page of notes per person: "add person Twinkle | likes making cakes | birthday 2 Jan", "note about Twinkle: …", "my people" or /people, "who is Twinkle?", "delete person 1" — birthdays show in the daily briefing in the week before, and notes are used in replies when you mention that person. Countdowns (Tasks → Countdowns) tracks days until a date: "add countdown Japan trip | 2027-04-03", "my countdowns" or /countdowns, "how many days until Japan trip?", "delete countdown 1" — ones within 30 days show in the daily briefing. Bills &amp; subscriptions (Tasks → Bills) tracks next due dates: "add bill Netflix | 649 | monthly | 2027-01-05", "my bills" or /bills, "paid bill 1" moves a monthly/yearly bill one cycle forward (a one-off is removed), "delete bill 1" — overdue and due-soon bills show in the daily briefing, and Memo Ai never pays them. The bookmark button opens your prompt library — built-in templates plus prompts you save on this device; tapping one only fills the message box. It still cannot use Gmail, see image details beyond OCR, or push to iPhone in the background without your deployed backend/webhook.</p>
+                <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. GitHub write, calendar .ics, daily briefing and optional Worker sync are below. History (left) searches inside chats, with Pin / Rename / Archive / Export .md under each chat's ··· menu. Your messages have Edit and replies have Regenerate — both ask first if later messages would be removed. Ask for a website, game, 3D scene or tool and Memo Ai builds it live in the chat as a preview artifact (sandboxed — cannot read your chats or keys), auto-saved to Artifacts, with Open / Download / Code buttons. No code dumping, no save-as-file steps. Branch on any message forks a new chat from that point (original kept); Duplicate in History copies a whole chat. Type / in the message box for slash commands (/briefing, /task, /remind, /image, /search, /explain, /code, /prompts, /habits, /find, /artifacts, /projects, /saved, /checklists, /focus, /reading, /readlater, /expenses, /expense, /people, /person, /countdowns, /countdown, /bills, /bill, /journal, /shopping, /wishlist, /ideas, /decisions, /inventory, /travel, /groups, /calc, /convert, /split, /emi, /password, /pick, /help). Projects (Tasks → Projects) are named instruction sets: switch one on and every reply follows its instructions until you say "project off" — in chat "add project Name | instructions", "my projects", "use project 1". Code blocks have a Save button — saved artifacts live in Tasks → Artifacts with Preview (HTML), Download, Copy code and Delete, or say "my artifacts" / type /artifacts. ☆ Save under any message bookmarks a copy in Tasks → Saved messages (★ Saved again to remove); say "my saved" or type /saved, "delete saved 1" removes one. Checklists (Tasks → Checklists) are tick-off lists: "add checklist Packing: passport, charger", "my checklists" or /checklists, "tick checklist 1 item 2" ticks or unticks. Focus timer (Tasks → Focus timer) runs timed work sessions: "start focus 25 Galileo study" or /focus 25 …, "pause/resume/stop focus", "my focus sessions" shows today's total; it rings while the app is open. Reading list (Tasks → Reading list) saves links for later: "read later https://…", "save link Title | https://…", "my reading list" or /reading, "done reading 1" marks one read, "unread reading 1" marks it unread — only http/https links, unread count in the daily briefing. Expenses (Tasks → Expenses) is a rupee spending log: "add expense 250 lunch #food", "spent ₹250 on lunch", "my expenses" or /expenses shows today and this-month totals, "delete expense 1" removes one; today's total shows in the daily briefing. People (Tasks → People) keeps a page of notes per person: "add person Twinkle | likes making cakes | birthday 2 Jan", "note about Twinkle: …", "my people" or /people, "who is Twinkle?", "delete person 1" — birthdays show in the daily briefing in the week before, and notes are used in replies when you mention that person. Countdowns (Tasks → Countdowns) tracks days until a date: "add countdown Japan trip | 2027-04-03", "my countdowns" or /countdowns, "how many days until Japan trip?", "delete countdown 1" — ones within 30 days show in the daily briefing. Bills &amp; subscriptions (Tasks → Bills) tracks next due dates: "add bill Netflix | 649 | monthly | 2027-01-05", "my bills" or /bills, "paid bill 1" moves a monthly/yearly bill one cycle forward (a one-off is removed), "delete bill 1" — overdue and due-soon bills show in the daily briefing, and Memo Ai never pays them. The bookmark button opens your prompt library — built-in templates plus prompts you save on this device; tapping one only fills the message box. Gmail/Calendar need your one-time Google connect below; photo vision needs a Gemini/OpenRouter key; push needs the installed app + Enable push reminders.</p>
                 <div class="settings-actions">
                   <button class="btn-secondary" id="agentModeSettingBtn" type="button">Agent mode: OFF</button>
                   <button class="btn-secondary" id="voiceOutputSettingBtn" type="button">Speak replies: OFF</button>
@@ -649,7 +649,12 @@
                 <div class="field"><label for="googleClientIdInput">Google OAuth client ID (local only)</label><input id="googleClientIdInput" type="text" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></div>
                 <div class="settings-actions"><button class="btn-secondary" id="saveGoogleClientBtn" type="button">Save client ID</button><button class="btn-primary" id="connectGoogleBtn" type="button">Connect Google</button><span class="test-feedback" id="googleStatus" role="status"></span></div>
                 <div class="field"><label for="githubStarInput">Star / fork repos (owner/repo, one per line)</label><textarea id="githubStarInput" rows="3" placeholder="owner/repo"></textarea></div>
-                <div class="settings-actions"><button class="btn-secondary" id="githubStarBtn" type="button">Star these (asks first)</button><button class="btn-secondary" id="githubForkBtn" type="button">Fork these (asks first)</button><span class="test-feedback" id="githubStarStatus" role="status"></span></div>
+                <div class="settings-actions"><button class="btn-secondary" id="githubStarBtn" type="button">Star these (asks first)</button><button class="btn-secondary" id="githubForkBtn" type="button">Fork these (asks first)</button><button class="btn-secondary" id="githubActionsBtn" type="button">Check Actions (first repo)</button><span class="test-feedback" id="githubStarStatus" role="status"></span></div>
+              </section>
+              <section class="settings-group">
+                <h2 class="settings-heading">sherpa-onnx voice (on-device, free)</h2>
+                <p class="settings-desc">Optional offline English voice engine. Nothing downloads at startup. Tap enable once to download the sherpa-onnx WASM engine + ~44 MB model; after that speech-to-text can run on this phone. If it cannot load here, Memo automatically uses Groq/Gemini/browser voice instead.</p>
+                <div class="settings-actions"><button class="btn-secondary" id="enableSherpaBtn" type="button">Enable sherpa voice</button><span class="test-feedback" id="sherpaStatus" role="status"></span></div>
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Backend sync + NVIDIA proxy (your Worker)</h2>
@@ -659,7 +664,7 @@
                   <div class="password-wrap"><input id="workerKeyInput" type="password" placeholder="Your MEMO_API_KEY" autocomplete="off"><button class="text-btn toggle-secret" type="button" data-target="workerKeyInput">Show</button></div>
                 </div>
                 <div class="settings-actions"><button class="btn-secondary" id="saveWorkerBtn" type="button">Save on device</button><button class="btn-primary" id="syncWorkerBtn" type="button">Sync now</button><button class="btn-danger-ghost" id="forgetWorkerBtn" type="button">Forget</button><span class="test-feedback" id="workerStatus" role="status" aria-live="polite"></span></div>
-                <div class="settings-actions"><button class="btn-secondary" id="pairCreateBtn" type="button">Pair another device</button><button class="btn-secondary" id="enablePushBtn" type="button">Enable push reminders</button><span class="test-feedback" id="pairStatus" role="status"></span></div>
+                <div class="settings-actions"><button class="btn-secondary" id="pairCreateBtn" type="button">Pair another device</button><button class="btn-secondary" id="enablePushBtn" type="button">Enable push reminders</button><button class="btn-secondary" id="testPushBtn" type="button">Send test push</button><span class="test-feedback" id="pairStatus" role="status"></span></div>
                 <div class="field"><label for="pairCodeInput">Have a pairing code?</label><input id="pairCodeInput" type="text" placeholder="XXXX-XXXX" autocomplete="off"></div>
                 <div class="settings-actions"><button class="btn-secondary" id="pairRedeemBtn" type="button">Use pairing code</button></div>
               </section>
@@ -688,7 +693,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v60</span>
+                  <span class="version-pill" id="appVersionBadge">v61</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened. Drafts auto-save per chat on this device. Desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat.</p>
                   <p class="field-hint" id="storageUsage" role="status"></p>
@@ -781,8 +786,9 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./memo-plus.js?v=60"></script>
-  <script src="./memo-connect.js?v=60"></script>
-  <script type="module" src="./app.js?v=60"></script>
+  <script src="./memo-plus.js?v=61"></script>
+  <script src="./memo-connect.js?v=61"></script>
+  <script src="./sherpa-voice.js?v=61"></script>
+  <script type="module" src="./app.js?v=61"></script>
 </body>
 </html>

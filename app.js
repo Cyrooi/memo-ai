@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=60';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=61';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=60';
+} from './web-tools.js?v=61';
 import {
   runPython,
   extractPdfText,
@@ -134,9 +134,9 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=60';
+} from './agent-tools.js?v=61';
 
-const APP_VERSION = 'v60';
+const APP_VERSION = 'v61';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -818,6 +818,7 @@ function persistTasks() {
 function persistReminders() {
   saveJson(STORAGE_KEYS.reminders, reminders);
   renderTasks();
+  scheduleWorkerAutoSync();
 }
 function addTask(title) {
   const clean = String(title || '').replace(/\s+/g, ' ').trim().replace(/\.+$/, '');
@@ -1113,7 +1114,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=60' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=61' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1500,7 +1501,7 @@ function parseAgentCommand(raw) {
     || text.match(/^(?:please\s+)?focus\s+(\d{1,3}\b.*)$/i);
   if (m && !text.endsWith('?')) {
     const made = startFocus(m[1] || '25');
-    return { reply: made.ok ? `Focus started: **${made.label}** — ${made.minutes} minute${made.minutes === 1 ? '' : 's'} ⏳\n\nThe countdown is in Tasks → Focus timer. Say "pause focus", "resume focus" or "stop focus". It rings while Memo Ai is open or installed and recently used; there is no background push yet.` : made.reason, tool: 'Focus timer' };
+    return { reply: made.ok ? `Focus started: **${made.label}** — ${made.minutes} minute${made.minutes === 1 ? '' : 's'} ⏳\n\nThe countdown is in Tasks → Focus timer. Say "pause focus", "resume focus" or "stop focus". It rings while Memo Ai is open or installed and recently used; there is push reminders are in Settings.` : made.reason, tool: 'Focus timer' };
   }
   if (/^(pause focus|focus pause)$/.test(lower)) {
     const res = pauseFocus();
@@ -1770,7 +1771,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=60' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=61' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1894,6 +1895,13 @@ function renderWorkerStatus(msg = '') {
   if (workerKeyInput && w.key && !workerKeyInput.value) workerKeyInput.placeholder = 'Saved — paste to replace';
   if (workerStatus) workerStatus.textContent = msg || (w.url && w.key ? 'Saved on this device. NVIDIA will route through this Worker.' : 'Proxy URL is prefilled — paste your backend key once, then Save on device. Key stays only on this device.');
 }
+let workerAutoSyncTimer = null;
+function scheduleWorkerAutoSync() {
+  const w = getWorkerConfig();
+  if (!w.url || !w.key) return;
+  clearTimeout(workerAutoSyncTimer);
+  workerAutoSyncTimer = setTimeout(() => { syncWithWorker().catch(() => {}); }, 4000);
+}
 async function syncWithWorker() {
   const w = getWorkerConfig();
   if (!w.url || !w.key) throw new Error('Save your Worker URL + key first.');
@@ -1957,6 +1965,7 @@ async function toggleVoiceNote(btn) {
   if (!getProviderKeys('groq').length && !getProviderKeys('google').length) { toggleDictation(messageInput, btn); return; }
   try {
     activeVoiceNote = await MP.startVoiceRecording();
+    setTimeout(() => { if (activeVoiceNote) toggleVoiceNote(btn); }, 120000);
     btn.classList.add('recording');
     showToast('Recording voice note… tap mic again to stop + transcribe');
   } catch { toggleDictation(messageInput, btn); }
@@ -1998,7 +2007,8 @@ async function googleGmailSearchText(query) {
   const MC = window.MemoConnect || null; const auth = loadJson(STORAGE_KEYS.googleAuth, {});
   if (!MC) throw new Error('Connect module not loaded');
   if (!auth.accessToken || Date.now() > (auth.expiresAt || 0)) throw new Error('Google not connected or expired — Settings → Connect → Connect Google');
-  const items = await MC.gmailSearch(auth.accessToken, query, { maxResults: 5 });
+  const found = await MC.gmailSearch(auth.accessToken, query, { maxResults: 5 });
+  const items = Array.isArray(found) ? found : (found?.messages || []);
   if (!items.length) return 'No Gmail messages found for that search.';
   return items.map((m, i) => `${i + 1}. ${m.subject || '(no subject)'} — ${m.from || ''} ${m.date || ''}\n${m.snippet || ''}`).join('\n\n');
 }
@@ -2015,14 +2025,21 @@ function parseGitHubRepo(text) {
 }
 async function fetchGitHubRepoContext(owner, repo, signal) {
   const headers = { Accept: 'application/vnd.github+json' };
+  const ghToken = typeof getGithubToken === 'function' ? getGithubToken() : '';
+  if (ghToken) headers.Authorization = `Bearer ${ghToken}`;
   const metaRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { headers, signal });
   if (!metaRes.ok) throw new Error(metaRes.status === 404 ? `GitHub repo ${owner}/${repo} not found (private repos need a token — not supported yet).` : `GitHub read failed (${metaRes.status}). Free rate limit may be reached; try again later.`);
   const meta = await metaRes.json();
   let readme = '';
   try {
-    const rRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`, { headers: { Accept: 'application/vnd.github.raw+json' }, signal });
+    const rRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/readme`, { headers: { Accept: 'application/vnd.github.raw+json', ...(ghToken ? { Authorization: `Bearer ${ghToken}` } : {}) }, signal });
     if (rRes.ok) readme = (await rRes.text()).slice(0, 8000);
   } catch { /* README optional */ }
+  let treeText = '';
+  try {
+    const tRes = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(meta.default_branch || 'main')}?recursive=1`, { headers, signal });
+    if (tRes.ok) { const tj = await tRes.json(); treeText = (tj.tree || []).filter((x) => x.type === 'blob').slice(0, 120).map((x) => x.path).join('\n'); }
+  } catch { /* tree optional */ }
   const lines = [
     `GitHub public repo: ${meta.full_name}`,
     meta.description ? `Description: ${meta.description}` : '',
@@ -2032,6 +2049,7 @@ async function fetchGitHubRepoContext(owner, repo, signal) {
     meta.updated_at ? `Last updated: ${meta.updated_at}` : '',
     meta.homepage ? `Homepage: ${meta.homepage}` : '',
     `URL: ${meta.html_url}`,
+    treeText ? `\nFiles (first 120):\n${treeText}` : '',
     readme ? `\nREADME (truncated):\n${readme}` : '\n(No README found.)'
   ].filter(Boolean);
   return { context: lines.join('\n'), source: { title: meta.full_name, url: meta.html_url, domain: 'github.com' } };
@@ -6377,7 +6395,9 @@ function bindEvents() {
     if (!clientId) { showToast('Paste your free Google OAuth client ID first'); return; }
     localStorage.setItem(STORAGE_KEYS.googleClientId, clientId);
     if (!window.confirm('Connect Google read-only (Gmail + Calendar) for about 1 hour?')) return;
-    location.href = MC.buildGoogleAuthUrl({ clientId, state: Math.random().toString(36).slice(2) });
+    const oauthState = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    sessionStorage.setItem('memo-google-oauth-state', oauthState);
+    location.href = MC.buildGoogleAuthUrl({ clientId, state: oauthState });
   });
   const runGithubStarFork = async (action) => {
     const MC = window.MemoConnect; const status = $id('githubStarStatus');
@@ -6386,13 +6406,31 @@ function bindEvents() {
     if (!getGithubToken()) { showToast('Save GitHub token first (GitHub write section)'); return; }
     if (!window.confirm(`${action === 'star' ? 'Star' : 'Fork'} ${list.length} repo(s) slowly?\n${list.join('\n')}`)) return;
     try {
-      const r = await MC.pacedStarFork(getGithubToken(), list, { approved: true, action, delayMs: 3000, onProgress: (p) => { if (status) status.textContent = `${p.done}/${p.total} ${p.repo}`; } });
-      if (status) status.textContent = `Done ${r.succeeded?.length ?? r.done ?? list.length}, stopped: ${r.stoppedReason || 'no'}`;
+      const r = await MC.pacedStarFork(getGithubToken(), list, { approved: true, action, delayMs: 3000, onProgress: (p) => { if (status) status.textContent = `${p.done}/${p.total} ${p.entry?.owner || ''}/${p.entry?.repo || ''}${p.entry?.ok ? ' ✓' : ' ✗'}`; } });
+      if (status) status.textContent = `Done ${r.succeeded}/${r.total} (${r.failed} failed${r.remaining ? `, ${r.remaining} not tried` : ''}), stopped: ${r.stoppedReason || 'no'}`;
       showToast('GitHub ' + action + ' finished');
     } catch (err) { if (status) status.textContent = err.message; showToast(err.message || 'GitHub failed'); }
   };
   $id('githubStarBtn')?.addEventListener('click', () => runGithubStarFork('star'));
   $id('githubForkBtn')?.addEventListener('click', () => runGithubStarFork('fork'));
+  $id('githubActionsBtn')?.addEventListener('click', async () => {
+    const MC = window.MemoConnect; const status = $id('githubStarStatus');
+    const first = ($id('githubStarInput')?.value || '').split(/\n+/).map((s) => s.trim()).filter(Boolean)[0] || '';
+    const parsed = parseGitHubRepo(first.includes('github.com') ? first : `github.com/${first}`);
+    if (!MC?.ghActionsStatus || !parsed) { showToast('Type owner/repo first'); return; }
+    try {
+      const r = await MC.ghActionsStatus(getGithubToken(), parsed.owner, parsed.repo, { perPage: 5 });
+      const text = r.runs.length ? r.runs.map((run) => `${run.name}: ${run.status}${run.conclusion ? '/' + run.conclusion : ''} (${run.branch})`).join(' · ') : 'No Actions runs found';
+      if (status) status.textContent = text; showToast('Actions checked');
+    } catch (err) { if (status) status.textContent = err.message; showToast(err.message || 'Actions check failed'); }
+  });
+  $id('enableSherpaBtn')?.addEventListener('click', async () => {
+    const status = $id('sherpaStatus');
+    if (!window.MemoSherpaVoice) { showToast('sherpa voice module not loaded'); return; }
+    if (!window.confirm('Download sherpa-onnx voice engine + ~44 MB English model for on-device speech? Use Wi-Fi if possible.')) return;
+    try { await window.MemoSherpaVoice.enable((m) => { if (status) status.textContent = m; }); showToast('sherpa voice ready'); }
+    catch { showToast('sherpa could not load — fallback voice still works'); }
+  });
   $id('pairCreateBtn')?.addEventListener('click', async () => {
     try { const d = await workerPairCreate(); const s = $id('pairStatus'); if (s) s.textContent = `Code ${d.code} — valid 10 min, use once on other device. Treat like a password.`; }
     catch (err) { showToast(err.message || 'Pair failed'); }
@@ -6400,6 +6438,14 @@ function bindEvents() {
   $id('pairRedeemBtn')?.addEventListener('click', async () => {
     try { await workerPairRedeem($id('pairCodeInput')?.value.trim() || ''); showToast('Paired — backend ready'); }
     catch (err) { showToast(err.message || 'Pairing failed'); }
+  });
+  $id('testPushBtn')?.addEventListener('click', async () => {
+    try {
+      const w = getWorkerConfig(); if (!w.key) throw new Error('Save backend key first');
+      const res = await fetch(`${w.url}/push/test`, { method: 'POST', headers: { Authorization: `Bearer ${w.key}` } });
+      if (!res.ok) throw new Error(`Test push failed (${res.status}) — enable push first`);
+      showToast('Test push sent');
+    } catch (err) { showToast(err.message || 'Test push failed'); }
   });
   $id('enablePushBtn')?.addEventListener('click', async () => {
     try { await enablePushNotifications(); showToast('Push reminders enabled'); }
