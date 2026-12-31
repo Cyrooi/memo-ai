@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=48';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=49';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=48';
+} from './web-tools.js?v=49';
 import {
   runPython,
   extractPdfText,
@@ -131,9 +131,9 @@ import {
   generatePassword,
   pickRandomText,
   wordCountText
-} from './agent-tools.js?v=48';
+} from './agent-tools.js?v=49';
 
-const APP_VERSION = 'v48';
+const APP_VERSION = 'v49';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1100,7 +1100,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=48' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=49' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1757,7 +1757,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=48' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=49' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2942,6 +2942,7 @@ function getCompletionTargets() {
 // started in parallel and the first to stream wins (losers are aborted).
 // Direct-key / FreeLLMAPI modes stay sequential so user quota is never doubled.
 const STREAM_TTFB_TIMEOUT_MS = 10000;
+const STREAM_FIRST_TOKEN_TIMEOUT_MS = 12000; // v49: slow first token -> auto-switch provider
 const STREAM_IDLE_TIMEOUT_MS = 30000;
 const HEDGE_DELAY_MS = 2800;
 const MAX_RACE_ATTEMPTS = 3;
@@ -3029,6 +3030,11 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
       const clearAttemptTimeout = () => {
         if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = 0; }
       };
+      // v49 auto-switch: until first token, deadline is total elapsed, not per-read.
+      const armFirstTokenTimeout = () => {
+        const left = STREAM_FIRST_TOKEN_TIMEOUT_MS - (performance.now() - startedAt);
+        armTimeout(Math.max(1, left), `${target.label}: slow first token (>${STREAM_FIRST_TOKEN_TIMEOUT_MS / 1000}s), auto-switching`);
+      };
       let reader = null;
       let streamDone = false;
 
@@ -3095,7 +3101,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
         emitMeta(routedVia || `${target.label} · ${target.model}`);
 
         if (!contentType.includes('text/event-stream') || !res.body) {
-          armTimeout(STREAM_IDLE_TIMEOUT_MS, `Response timed out after ${STREAM_IDLE_TIMEOUT_MS / 1000}s`);
+          armFirstTokenTimeout();
           const data = await res.json();
           clearAttemptTimeout();
           const content = data?.choices?.[0]?.message?.content || '';
@@ -3126,7 +3132,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
         };
 
         while (true) {
-          armTimeout(STREAM_IDLE_TIMEOUT_MS, `Stream stalled for ${STREAM_IDLE_TIMEOUT_MS / 1000}s`);
+          if (att.emitted) armTimeout(STREAM_IDLE_TIMEOUT_MS, `Stream stalled for ${STREAM_IDLE_TIMEOUT_MS / 1000}s`); else armFirstTokenTimeout();
           const { done, value } = await reader.read();
           if (done) { streamDone = true; break; }
           buffer += decoder.decode(value, { stream: true });
@@ -3144,8 +3150,12 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal }) {
         if (!att.emitted && !att.abortedByRace && !signal?.aborted) {
           recordProviderLatency(target.id, performance.now() - startedAt, false);
           if (target.isPool && coolKey && !failureRecorded) {
-            setSlotCooldown(coolKey, 45000, 'Timeout/network');
-            recordPoolUsage(target.id, false, 'Timeout/network');
+            const slow = /slow first token|timed out|stalled/i.test(err?.message || '');
+            const reason = slow ? 'Slow — auto-switched' : 'Timeout/network';
+            setSlotCooldown(coolKey, slow ? 60000 : 45000, reason);
+            recordPoolUsage(target.id, false, reason);
+          } else if (coolKey && /slow first token/i.test(err?.message || '')) {
+            setSlotCooldown(coolKey, 60000, '');
           }
         }
         throw err;
