@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=61">
+  <link rel="manifest" href="./manifest.webmanifest?v=62">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=61">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=61">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=61">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=62">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=62">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=62">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=61">
+  <link rel="stylesheet" href="./styles.css?v=62">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -653,8 +653,8 @@
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">sherpa-onnx voice (on-device, free)</h2>
-                <p class="settings-desc">Optional offline English voice engine. Nothing downloads at startup. Tap enable once to download the sherpa-onnx WASM engine + ~44 MB model; after that speech-to-text can run on this phone. If it cannot load here, Memo automatically uses Groq/Gemini/browser voice instead.</p>
-                <div class="settings-actions"><button class="btn-secondary" id="enableSherpaBtn" type="button">Enable sherpa voice</button><span class="test-feedback" id="sherpaStatus" role="status"></span></div>
+                <p class="settings-desc">Works on mobile data — no Wi-Fi needed. Voice is instant now via Groq/Gemini/browser fallback. Tap enable once and the sherpa-onnx engine + smallest English model (~44 MB once) downloads resumably in the background on mobile data; if connection drops it resumes where it stopped. After that, speech-to-text runs on this phone offline with no data.</p>
+                <div class="settings-actions"><button class="btn-secondary" id="enableSherpaBtn" type="button">Enable sherpa voice (mobile data OK)</button><span class="test-feedback" id="sherpaStatus" role="status"></span></div>
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Backend sync + NVIDIA proxy (your Worker)</h2>
@@ -693,7 +693,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v61</span>
+                  <span class="version-pill" id="appVersionBadge">v62</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened. Drafts auto-save per chat on this device. Desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat.</p>
                   <p class="field-hint" id="storageUsage" role="status"></p>
@@ -786,9 +786,9 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="./memo-plus.js?v=61"></script>
-  <script src="./memo-connect.js?v=61"></script>
-  <script src="./sherpa-voice.js?v=61"></script>
-  <script type="module" src="./app.js?v=61"></script>
+  <script src="./memo-plus.js?v=62"></script>
+  <script src="./memo-connect.js?v=62"></script>
+  <script src="./sherpa-voice.js?v=62"></script>
+  <script type="module" src="./app.js?v=62"></script>
 </body>
 </html>

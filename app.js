@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=61';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=62';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=61';
+} from './web-tools.js?v=62';
 import {
   runPython,
   extractPdfText,
@@ -134,9 +134,9 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=61';
+} from './agent-tools.js?v=62';
 
-const APP_VERSION = 'v61';
+const APP_VERSION = 'v62';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -1114,7 +1114,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=61' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=62' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1771,7 +1771,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=61' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=62' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1957,12 +1957,21 @@ async function toggleVoiceNote(btn) {
     try {
       showToast('Transcribing voice note…');
       const blob = await rec.stop();
-      const text = await MP.transcribeVoice(blob, { groqKey: getProviderKeys('groq')[0] || '', geminiKey: getProviderKeys('google')[0] || '' });
+      let text = '';
+      const sherpa = window.MemoSherpaVoice;
+      if (sherpa?.status?.().status === 'ready') {
+        try { text = sherpa.transcribeSamples(await sherpa.blobToSamples(blob)); } catch { text = ''; }
+      }
+      if (!text) {
+        // Instant fallback on mobile data while sherpa downloads in background.
+        try { if (localStorage.getItem('memo-sherpa-voice') === 'on') sherpa?.enable?.().catch(() => {}); } catch {}
+        text = await MP.transcribeVoice(blob, { groqKey: getProviderKeys('groq')[0] || '', geminiKey: getProviderKeys('google')[0] || '' });
+      }
       if (text) { const sep = messageInput.value.trim() ? ' ' : ''; messageInput.value += sep + text; messageInput.dispatchEvent(new Event('input')); showToast('Voice note added'); }
     } catch (err) { showToast(err.message || 'Transcription failed — try keyboard mic'); }
     return;
   }
-  if (!getProviderKeys('groq').length && !getProviderKeys('google').length) { toggleDictation(messageInput, btn); return; }
+  if (!getProviderKeys('groq').length && !getProviderKeys('google').length && window.MemoSherpaVoice?.status?.().status !== 'ready') { toggleDictation(messageInput, btn); return; }
   try {
     activeVoiceNote = await MP.startVoiceRecording();
     setTimeout(() => { if (activeVoiceNote) toggleVoiceNote(btn); }, 120000);
@@ -6427,9 +6436,11 @@ function bindEvents() {
   $id('enableSherpaBtn')?.addEventListener('click', async () => {
     const status = $id('sherpaStatus');
     if (!window.MemoSherpaVoice) { showToast('sherpa voice module not loaded'); return; }
-    if (!window.confirm('Download sherpa-onnx voice engine + ~44 MB English model for on-device speech? Use Wi-Fi if possible.')) return;
-    try { await window.MemoSherpaVoice.enable((m) => { if (status) status.textContent = m; }); showToast('sherpa voice ready'); }
-    catch { showToast('sherpa could not load — fallback voice still works'); }
+    if (!window.confirm('Voice works instantly now on mobile data. Also download sherpa-onnx (~44 MB once, resumable in background) so voice later works offline?')) return;
+    showToast('Voice ready now — sherpa downloading in background');
+    window.MemoSherpaVoice.enable((m) => { if (status) status.textContent = m; })
+      .then(() => showToast('sherpa voice ready — works offline'))
+      .catch(() => showToast('sherpa paused — voice still works, tap Enable to resume'));
   });
   $id('pairCreateBtn')?.addEventListener('click', async () => {
     try { const d = await workerPairCreate(); const s = $id('pairStatus'); if (s) s.textContent = `Code ${d.code} — valid 10 min, use once on other device. Treat like a password.`; }
