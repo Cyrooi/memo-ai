@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v59';
+const CACHE_VERSION = 'v60';
 const CACHE_NAME = `memo-ai-shell-${CACHE_VERSION}`;
 const CRITICAL_ASSETS = [
   './index.html',
@@ -7,6 +7,8 @@ const CRITICAL_ASSETS = [
   `./skills-data.js?v=${CACHE_VERSION.slice(1)}`,
   `./web-tools.js?v=${CACHE_VERSION.slice(1)}`,
   `./agent-tools.js?v=${CACHE_VERSION.slice(1)}`,
+  `./memo-plus.js?v=${CACHE_VERSION.slice(1)}`,
+  `./memo-connect.js?v=${CACHE_VERSION.slice(1)}`,
   `./manifest.webmanifest?v=${CACHE_VERSION.slice(1)}`
 ];
 const OPTIONAL_ASSETS = [
@@ -98,6 +100,8 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/skills-data.js') ||
     url.pathname.endsWith('/web-tools.js') ||
     url.pathname.endsWith('/agent-tools.js') ||
+    url.pathname.endsWith('/memo-plus.js') ||
+    url.pathname.endsWith('/memo-connect.js') ||
     url.pathname.endsWith('/styles.css') ||
     url.pathname.endsWith('/manifest.webmanifest') ||
     url.pathname.endsWith('/index.html');
@@ -144,4 +148,23 @@ self.addEventListener('fetch', (event) => {
         .catch(() => new Response('Offline', { status: 503, statusText: 'Offline' }));
     })
   );
+});
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data ? event.data.text() : '' }; }
+  const title = data.title || 'Memo Ai';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: data.body || 'Reminder',
+    tag: data.tag || 'memo-ai',
+    data: { url: data.url || './' }
+  }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || './';
+  event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); } }
+    return clients.openWindow(url);
+  }));
 });

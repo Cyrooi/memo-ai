@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=59';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=60';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=59';
+} from './web-tools.js?v=60';
 import {
   runPython,
   extractPdfText,
@@ -134,9 +134,9 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=59';
+} from './agent-tools.js?v=60';
 
-const APP_VERSION = 'v59';
+const APP_VERSION = 'v60';
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -173,7 +173,9 @@ const STORAGE_KEYS = {
   bills: 'memo-ai:v1:bills',
   lifeItems: 'memo-ai:v1:lifeItems',
   focusTimer: 'memo-ai:v1:focusTimer',
-  composerDrafts: 'memo-ai:v1:composerDrafts'
+  composerDrafts: 'memo-ai:v1:composerDrafts',
+  googleClientId: 'memo-ai:v1:googleClientId',
+  googleAuth: 'memo-ai:v1:googleAuth'
 };
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
@@ -1111,7 +1113,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=59' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=60' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1768,7 +1770,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=59' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=60' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1907,6 +1909,98 @@ async function syncWithWorker() {
   const putRes = await fetch(`${w.url}/state`, { method: 'PUT', headers, body: JSON.stringify({ tasks, reminders, calendarEvents }) });
   if (!putRes.ok) throw new Error(`Worker write failed (${putRes.status}).`);
   return { tasks: tasks.length, reminders: reminders.length, events: calendarEvents.length };
+}
+
+
+// v60: publish build to a public share link via own Worker (approval first).
+async function publishBuildHtml(code, btn) {
+  const MP = window.MemoPlus || null;
+  if (btn?.dataset.publishedUrl) {
+    try { await navigator.clipboard.writeText(btn.dataset.publishedUrl); showToast('Share link copied'); } catch { window.open(btn.dataset.publishedUrl, '_blank', 'noopener'); }
+    return;
+  }
+  const w = getWorkerConfig();
+  if (!w.url || !w.key) { showToast('Set up Backend sync key first (Settings), then Publish works'); return; }
+  const check = MP?.checkPreviewDoc ? MP.checkPreviewDoc(code) : { ok: true, issues: [] };
+  const warn = check.ok ? '' : `\n\nSelf-check found: ${check.issues.map((i) => i.message).join('; ')}`;
+  if (!window.confirm(`Publish this build as a PUBLIC link anyone can open? It expires in 30 days.${warn}`)) return;
+  const old = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Publishing…'; }
+  try {
+    const res = await fetch(`${w.url}/publish`, { method: 'POST', headers: { Authorization: `Bearer ${w.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: artifactCardTitle(code), html: buildHtmlPreviewDoc(code) }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.url) throw new Error(data.error || `Publish failed (${res.status})`);
+    if (btn) { btn.dataset.publishedUrl = data.url; btn.textContent = 'Copy link'; }
+    try { await navigator.clipboard.writeText(data.url); showToast('Published — share link copied'); }
+    catch { showToast(`Published: ${data.url}`); }
+  } catch (err) {
+    if (btn) btn.textContent = old || 'Publish';
+    showToast(MP?.redactSecrets ? MP.redactSecrets(err.message || 'Publish failed') : (err.message || 'Publish failed'));
+  } finally { if (btn) btn.disabled = false; }
+}
+// v60: voice note record + free transcription (Groq Whisper, Gemini fallback).
+let activeVoiceNote = null;
+async function toggleVoiceNote(btn) {
+  const MP = window.MemoPlus || null;
+  if (!MP?.startVoiceRecording) { toggleDictation(messageInput, btn); return; }
+  if (activeVoiceNote) {
+    const rec = activeVoiceNote; activeVoiceNote = null;
+    btn.classList.remove('recording');
+    try {
+      showToast('Transcribing voice note…');
+      const blob = await rec.stop();
+      const text = await MP.transcribeVoice(blob, { groqKey: getProviderKeys('groq')[0] || '', geminiKey: getProviderKeys('google')[0] || '' });
+      if (text) { const sep = messageInput.value.trim() ? ' ' : ''; messageInput.value += sep + text; messageInput.dispatchEvent(new Event('input')); showToast('Voice note added'); }
+    } catch (err) { showToast(err.message || 'Transcription failed — try keyboard mic'); }
+    return;
+  }
+  if (!getProviderKeys('groq').length && !getProviderKeys('google').length) { toggleDictation(messageInput, btn); return; }
+  try {
+    activeVoiceNote = await MP.startVoiceRecording();
+    btn.classList.add('recording');
+    showToast('Recording voice note… tap mic again to stop + transcribe');
+  } catch { toggleDictation(messageInput, btn); }
+}
+// v60: pairing code + push subscription + Google connect (all approval/local).
+async function workerPairCreate() {
+  const w = getWorkerConfig(); if (!w.key) throw new Error('Save backend key first');
+  const res = await fetch(`${w.url}/pair/create`, { method: 'POST', headers: { Authorization: `Bearer ${w.key}` } });
+  const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || `Pair failed (${res.status})`); return d;
+}
+async function workerPairRedeem(code) {
+  const w = getWorkerConfig();
+  const res = await fetch(`${w.url}/pair/redeem`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+  const d = await res.json().catch(() => ({})); if (!res.ok || !d.backendKey) throw new Error(d.error || 'Code wrong or expired');
+  saveJson(STORAGE_KEYS.worker, { url: d.workerUrl || w.url, key: d.backendKey }); renderWorkerStatus('Paired — backend key saved on this device.'); return d;
+}
+function urlBase64ToUint8Array(s) { const pad = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); }
+async function enablePushNotifications() {
+  const w = getWorkerConfig(); if (!w.key) throw new Error('Save backend key first');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Push needs the installed app (Add to Home Screen) on iPhone');
+  const perm = await Notification.requestPermission(); if (perm !== 'granted') throw new Error('Notification permission not granted');
+  const health = await (await fetch(`${w.url}/health`)).json();
+  if (!health.pushPublicKey) throw new Error('Push not configured on Worker');
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(health.pushPublicKey) });
+  const res = await fetch(`${w.url}/push/subscribe`, { method: 'POST', headers: { Authorization: `Bearer ${w.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(sub.toJSON()) });
+  if (!res.ok) throw new Error(`Push subscribe failed (${res.status})`);
+  return true;
+}
+function handleGoogleRedirect() {
+  const MC = window.MemoConnect || null; if (!MC || !location.hash.includes('access_token')) return;
+  try {
+    const auth = MC.parseOAuthRedirect(location.hash);
+    if (auth?.accessToken) { saveJson(STORAGE_KEYS.googleAuth, { accessToken: auth.accessToken, expiresAt: auth.expiresAt }); showToast('Google connected (about 1 hour) — ask Memo to search Gmail'); }
+  } catch (err) { showToast(err.message || 'Google connect cancelled'); }
+  history.replaceState(null, '', location.pathname + location.search);
+}
+async function googleGmailSearchText(query) {
+  const MC = window.MemoConnect || null; const auth = loadJson(STORAGE_KEYS.googleAuth, {});
+  if (!MC) throw new Error('Connect module not loaded');
+  if (!auth.accessToken || Date.now() > (auth.expiresAt || 0)) throw new Error('Google not connected or expired — Settings → Connect → Connect Google');
+  const items = await MC.gmailSearch(auth.accessToken, query, { maxResults: 5 });
+  if (!items.length) return 'No Gmail messages found for that search.';
+  return items.map((m, i) => `${i + 1}. ${m.subject || '(no subject)'} — ${m.from || ''} ${m.date || ''}\n${m.snippet || ''}`).join('\n\n');
 }
 
 // GitHub public repo read (no token): metadata + README via api.github.com (CORS-enabled, free)
@@ -2232,7 +2326,7 @@ function renderMarkdown(raw, { builtSaved = false, streaming = false } = {}) {
     const previewable = isPreviewableHtml(langKey, cleanCode);
     if (previewable) {
       codeBlocks.push(
-        `<div class="code-block artifact-card"><div class="code-block-header artifact-card-header"><span class="artifact-card-title">✨ ${escapeHtml(artifactCardTitle(cleanCode))}${builtSaved ? ' · saved' : ''}</span><span class="code-block-actions"><button class="code-copy-btn code-run-btn" type="button" data-open-html="${idx}">Open</button><button class="code-copy-btn" type="button" data-download-html="${idx}">Download</button><button class="code-copy-btn" type="button" data-save-artifact="${idx}" title="Save to your Artifacts library">Save</button><button class="code-copy-btn" type="button" data-toggle-code="${idx}" aria-expanded="false">Code</button><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><div class="html-preview artifact-live" data-preview-box="${idx}" data-auto-preview="${idx}"><div class="artifact-building">Building your preview…</div></div><pre data-code-box="${idx}" hidden><code>${safeCode}</code></pre></div>`
+        `<div class="code-block artifact-card"><div class="code-block-header artifact-card-header"><span class="artifact-card-title">✨ ${escapeHtml(artifactCardTitle(cleanCode))}${builtSaved ? ' · saved' : ''}</span><span class="code-block-actions"><button class="code-copy-btn code-run-btn" type="button" data-open-html="${idx}">Open</button><button class="code-copy-btn" type="button" data-publish-html="${idx}" title="Publish a public share link (asks first)">Publish</button><button class="code-copy-btn" type="button" data-download-html="${idx}">Download</button><button class="code-copy-btn" type="button" data-save-artifact="${idx}" title="Save to your Artifacts library">Save</button><button class="code-copy-btn" type="button" data-toggle-code="${idx}" aria-expanded="false">Code</button><button class="code-copy-btn" type="button" data-copy-code="${idx}">Copy</button></span></div><div class="html-preview artifact-live" data-preview-box="${idx}" data-auto-preview="${idx}"><div class="artifact-building">Building your preview…</div></div><pre data-code-box="${idx}" hidden><code>${safeCode}</code></pre></div>`
       );
     } else {
       codeBlocks.push(
@@ -3892,6 +3986,9 @@ function createMessageNode(msg) {
         observeHtmlPreview(box, rendered.rawCodes[Number(box.dataset.autoPreview)] || '');
       });
     }
+    content.querySelectorAll('[data-publish-html]').forEach((btn) => {
+      btn.addEventListener('click', () => publishBuildHtml(rendered.rawCodes[Number(btn.dataset.publishHtml)] || '', btn));
+    });
     content.querySelectorAll('[data-download-csv]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.dataset.downloadCsv);
@@ -4513,6 +4610,15 @@ async function sendMessage(text, { allowStop = false } = {}) {
       return;
     }
 
+    // v60 Gmail search (only if he connected Google; read-only)
+    const gmailMatch = clean.match(/^(?:search\s+)?(?:my\s+)?(?:gmail|email|inbox)(?:\s+for)?[:\s]+(.+)$/i) || clean.match(/^check\s+(?:my\s+)?(?:gmail|email|inbox)\??$/i);
+    if (gmailMatch) {
+      assistantMsg.provider = 'Gmail · read-only';
+      try { assistantMsg.content = await googleGmailSearchText(gmailMatch[1] || 'newer_than:7d'); }
+      catch (err) { assistantMsg.content = err.message || 'Gmail search failed'; }
+      assistantMsg.pending = false;
+      return;
+    }
     // Memory commands are answered instantly on-device — no AI call, no waiting
     const memCmd = parseMemoryCommand(clean);
     if (memCmd?.reply) {
@@ -5558,7 +5664,7 @@ function bindEvents() {
     sendMessage(messageInput.value, { allowStop: true });
   });
 
-  voiceInputBtn.addEventListener('click', () => toggleDictation(messageInput, voiceInputBtn));
+  voiceInputBtn.addEventListener('click', () => toggleVoiceNote(voiceInputBtn));
   const composerToolsBtn = el('composerToolsBtn');
   const composerTools = el('composerTools');
   composerToolsBtn?.addEventListener('click', () => {
@@ -6255,6 +6361,64 @@ function bindEvents() {
     showToast('Instructions saved');
   });
 
+
+  // v60 connect/pair/push/encrypted wiring
+  const $id = (id) => document.getElementById(id);
+  const googleClientIdInput = $id('googleClientIdInput');
+  if (googleClientIdInput) googleClientIdInput.value = localStorage.getItem(STORAGE_KEYS.googleClientId) || '';
+  $id('saveGoogleClientBtn')?.addEventListener('click', () => {
+    const v = googleClientIdInput?.value.trim() || '';
+    if (v) localStorage.setItem(STORAGE_KEYS.googleClientId, v); else localStorage.removeItem(STORAGE_KEYS.googleClientId);
+    showToast(v ? 'Google client ID saved on this device' : 'Google client ID cleared');
+  });
+  $id('connectGoogleBtn')?.addEventListener('click', () => {
+    const MC = window.MemoConnect; const clientId = googleClientIdInput?.value.trim() || localStorage.getItem(STORAGE_KEYS.googleClientId) || '';
+    if (!MC) { showToast('Connect module not loaded'); return; }
+    if (!clientId) { showToast('Paste your free Google OAuth client ID first'); return; }
+    localStorage.setItem(STORAGE_KEYS.googleClientId, clientId);
+    if (!window.confirm('Connect Google read-only (Gmail + Calendar) for about 1 hour?')) return;
+    location.href = MC.buildGoogleAuthUrl({ clientId, state: Math.random().toString(36).slice(2) });
+  });
+  const runGithubStarFork = async (action) => {
+    const MC = window.MemoConnect; const status = $id('githubStarStatus');
+    const list = ($id('githubStarInput')?.value || '').split(/\n+/).map((s) => s.trim()).filter(Boolean);
+    if (!MC || !list.length) { showToast('Type owner/repo lines first'); return; }
+    if (!getGithubToken()) { showToast('Save GitHub token first (GitHub write section)'); return; }
+    if (!window.confirm(`${action === 'star' ? 'Star' : 'Fork'} ${list.length} repo(s) slowly?\n${list.join('\n')}`)) return;
+    try {
+      const r = await MC.pacedStarFork(getGithubToken(), list, { approved: true, action, delayMs: 3000, onProgress: (p) => { if (status) status.textContent = `${p.done}/${p.total} ${p.repo}`; } });
+      if (status) status.textContent = `Done ${r.succeeded?.length ?? r.done ?? list.length}, stopped: ${r.stoppedReason || 'no'}`;
+      showToast('GitHub ' + action + ' finished');
+    } catch (err) { if (status) status.textContent = err.message; showToast(err.message || 'GitHub failed'); }
+  };
+  $id('githubStarBtn')?.addEventListener('click', () => runGithubStarFork('star'));
+  $id('githubForkBtn')?.addEventListener('click', () => runGithubStarFork('fork'));
+  $id('pairCreateBtn')?.addEventListener('click', async () => {
+    try { const d = await workerPairCreate(); const s = $id('pairStatus'); if (s) s.textContent = `Code ${d.code} — valid 10 min, use once on other device. Treat like a password.`; }
+    catch (err) { showToast(err.message || 'Pair failed'); }
+  });
+  $id('pairRedeemBtn')?.addEventListener('click', async () => {
+    try { await workerPairRedeem($id('pairCodeInput')?.value.trim() || ''); showToast('Paired — backend ready'); }
+    catch (err) { showToast(err.message || 'Pairing failed'); }
+  });
+  $id('enablePushBtn')?.addEventListener('click', async () => {
+    try { await enablePushNotifications(); showToast('Push reminders enabled'); }
+    catch (err) { showToast(err.message || 'Push failed'); }
+  });
+  $id('exportEncryptedBtn')?.addEventListener('click', async () => {
+    const MP = window.MemoPlus; if (!MP?.encryptBackup) { showToast('Encryption module not loaded'); return; }
+    const password = window.prompt('Password for encrypted backup (forget it = cannot open):');
+    if (!password) return;
+    const payload = { app: 'Memo Ai', exportedAt: new Date().toISOString(), chats, memos, memories, tasks, reminders, calendarEvents, savedPrompts, goals, habits, artifacts, projects, activeProjectId, savedMessages, checklists, focusSessions, readingList, expenses, people, countdowns, bills, lifeItems };
+    try {
+      const envelope = await MP.encryptBackup(JSON.stringify(payload), password);
+      const url = URL.createObjectURL(new Blob([envelope], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = `memo-ai-backup-encrypted-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast('Encrypted backup exported');
+    } catch (err) { showToast(err.message || 'Encryption failed'); }
+  });
+
   exportDataBtn.addEventListener('click', () => {
     const payload = {
       app: 'Memo Ai',
@@ -6298,7 +6462,13 @@ function bindEvents() {
     const file = importDataInput.files?.[0];
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text());
+      let rawText = await file.text();
+      if (rawText.includes('memo-ai-encrypted-backup')) {
+        const pw = window.prompt('Encrypted backup password:');
+        if (!pw) throw new Error('Password needed');
+        rawText = await window.MemoPlus.decryptBackup(rawText, pw);
+      }
+      const data = JSON.parse(rawText);
       if (!data || typeof data !== 'object') throw new Error('Invalid backup');
       const validChats = Array.isArray(data.chats)
         ? data.chats.filter(
@@ -6746,6 +6916,7 @@ function init() {
   persistCalendar();
   renderGithubTokenStatus();
   renderWorkerStatus();
+  handleGoogleRedirect();
   try {
     const todayKey = new Date().toISOString().slice(0, 10);
     if (new Date().getHours() >= 6 && localStorage.getItem(STORAGE_KEYS.lastBriefingDate) !== todayKey) {

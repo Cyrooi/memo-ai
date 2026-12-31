@@ -741,6 +741,19 @@ export async function fetchWebPages(urls, { signal = null } = {}) {
     if (signal?.aborted) throw err;
   }
 
+  // v60: own Worker page-reader fallback (CORS/bot-block proof, free)
+  try {
+    const w = JSON.parse(localStorage.getItem('memo-ai:v1:worker') || '{}');
+    if (w.url && w.key) {
+      const pages = [];
+      for (const url of cleanUrls) {
+        const res = await fetch(`${String(w.url).replace(/\/+$/, '')}/read`, { method: 'POST', headers: { Authorization: `Bearer ${w.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ url }), signal });
+        if (res.ok) { const d = await res.json(); if (d.text) pages.push({ title: d.title || url, url: d.url || url, snippet: d.text.slice(0, 4000) }); }
+      }
+      if (pages.length) return pages;
+    }
+  } catch (err) { if (signal?.aborted) throw err; }
+
   const pages = [];
   for (const url of cleanUrls) {
     if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
