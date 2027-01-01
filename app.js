@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=131';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=127';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=131';
+} from './web-tools.js?v=127';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=131';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=131';
+} from './agent-tools.js?v=127';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=127';
 
-const APP_VERSION = 'v131';
+const APP_VERSION = 'v127';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -441,24 +441,6 @@ const DIRECT_PROVIDERS = [
 // Keyless public OpenAI-compatible gateways verified with CORS * ($0, no API key or signup)
 const INSTANT_PROVIDERS = [
   {
-    id: 'kilo-particle',
-    name: 'Kilo Particle Free',
-    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
-    defaultModel: 'particle-ai/particle-1:free'
-  },
-  {
-    id: 'kilo-solar',
-    name: 'Kilo Solar Mini Free',
-    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
-    defaultModel: 'upstage/solar-mini-4-5-free'
-  },
-  {
-    id: 'kilo-flint',
-    name: 'Kilo Flint Free',
-    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
-    defaultModel: 'recursive/flint-v1.1:free'
-  },
-  {
     id: 'kilo-auto',
     name: 'Kilo Auto Free',
     baseUrl: 'https://api.kilo.ai/api/gateway/v1',
@@ -477,10 +459,10 @@ const INSTANT_PROVIDERS = [
     defaultModel: 'nvidia/nemotron-3.5-lightning:free'
   },
   {
-    id: 'ovh-llama',
-    name: 'OVH Llama 3.3 70B',
-    baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
-    defaultModel: 'Meta-Llama-3_3-70B-Instruct'
+    id: 'pollinations',
+    name: 'Pollinations Free',
+    baseUrl: 'https://text.pollinations.ai/openai',
+    defaultModel: 'openai'
   },
   {
     id: 'ovh-qwen',
@@ -489,17 +471,15 @@ const INSTANT_PROVIDERS = [
     defaultModel: 'Qwen3.8-27B'
   },
   {
-    id: 'pollinations',
-    name: 'Pollinations Free',
-    baseUrl: 'https://text.pollinations.ai/openai',
-    defaultModel: 'openai'
+    id: 'ovh-llama',
+    name: 'OVH Llama 3.3 70B',
+    baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
+    defaultModel: 'Meta-Llama-3_3-70B-Instruct'
   }
 ];
 
 const IS_LOCAL_PROXY_HOST =
   location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-
-const SMOOTH_SYSTEM_PROMPT = 'Work carefully: give the direct answer first, verify facts from live sources when provided, never claim you lack internet or tools when results are attached, give complete practical replies without unnecessary filler, and keep steps short and plain for mobile.';
 
 const DEFAULT_SETTINGS = {
   mode: 'instant', // 'instant' | 'direct' | 'freellmapi'
@@ -507,8 +487,7 @@ const DEFAULT_SETTINGS = {
   gatewayUrl: IS_LOCAL_PROXY_HOST ? '/llm/v1' : '',
   gatewayKey: '',
   selectedModel: 'auto',
-  systemPrompt: SMOOTH_SYSTEM_PROMPT,
-  antigravityPlan: 'free', // 'free' | 'pro'
+  systemPrompt: 'You are Memo Ai, a calm, sharp personal assistant. Give complete, clear, practical answers. Never shorten, summarise or cut an answer unless the user asks for short/brief/summary.',
   directKeys: {},
   directOrder: ['openrouter','nvidia','groq','google',...DIRECT_PROVIDERS.map((p) => p.id).filter((id) => !['openrouter','nvidia','groq','google'].includes(id))], // Xchange order
   directModels: {},
@@ -626,11 +605,6 @@ let keyVault = normalizeVault(loadJson(STORAGE_KEYS.keyVault, null));
 }
 if (!settings.directModels || typeof settings.directModels !== 'object') settings.directModels = {};
 if (typeof settings.fallbackToInstant !== 'boolean') settings.fallbackToInstant = true;
-if (!settings.systemPrompt?.trim() || /^You are Memo Ai, a calm, sharp(, and concise)? personal assistant\./.test(settings.systemPrompt.trim())) {
-  settings.systemPrompt = SMOOTH_SYSTEM_PROMPT;
-  saveJson(STORAGE_KEYS.settings, settings);
-}
-if (settings.antigravityPlan !== 'pro') settings.antigravityPlan = 'free';
 // Normalize provider priority order to include any newly added providers
 {
   const validIds = new Set(DIRECT_PROVIDERS.map((p) => p.id));
@@ -1547,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=131' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=127' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2218,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=131' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=127' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3732,17 +3706,7 @@ function buildInstantTargets(chosen = 'auto', isBackup = false, task = null) {
     if (task && task.tier !== 'trivial') {
       // v72: quality first for EVERY non-trivial task. Llama-70B/Qwen-27B
       // keyless before unknown routers; pollinations (weak/unknown) excluded.
-      const qRank = {
-        'kilo-particle': 0,
-        'kilo-solar': 1,
-        'kilo-flint': 2,
-        'ovh-llama': 3,
-        'ovh-qwen': 4,
-        'kilo-auto': 5,
-        'kilo-nemotron': 6,
-        'kilo-router': 7,
-        'pollinations': 8
-      };
+      const qRank = { 'ovh-llama': 0, 'ovh-qwen': 1, 'pollinations': 2, 'kilo-auto': 3, 'kilo-router': 4, 'kilo-nemotron': 5 };
       ordered = [...ordered].sort((a, b) => (qRank[a.id] ?? 9) - (qRank[b.id] ?? 9));
     }
   }
@@ -3882,22 +3846,13 @@ const STREAM_IDLE_TIMEOUT_MS = 20000;
 const HEDGE_DELAY_MS = 700; // v85 speed: race sooner, first token wins
 const MAX_RACE_ATTEMPTS = 3;
 
-async function streamOnce({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null, allowFallbackTargets = false }) {
+async function streamOnce({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
   let targets = getCompletionTargets(task);
   const capability = capabilityForTask(task);
-  // v75: capable models run first; on retry rounds (or if none match), keep
-  // remaining free targets as a last-resort fallback so Memo never dead-ends.
+  // v75: only capability-matched models may run; weak/incapable never final.
   const capable = capableTargets(targets, task);
-  if (capable.length) {
-    if (allowFallbackTargets) {
-      const capKeys = new Set(capable.map((t) => `${t.id}::${t.model}`));
-      targets = [...capable, ...targets.filter((t) => !capKeys.has(`${t.id}::${t.model}`))];
-    } else {
-      targets = capable;
-    }
-  } else if (!allowFallbackTargets && task && task.tier !== 'trivial') {
-    throw new Error(`No capable free ${capabilityLabel(capability)} model available with your keys right now. Add a free key in Settings or retry.`);
-  }
+  if (capable.length) targets = capable;
+  else if (task && task.tier !== 'trivial') throw new Error(`No capable free ${capabilityLabel(capability)} model available with your keys right now. Add a free key in Settings or retry.`);
   targets.forEach(t => { t.capability = capability; });
   if (excludeModels?.size) {
     const filtered = targets.filter((t) => !excludeModels.has(`${t.id}::${t.model}`));
@@ -4079,7 +4034,7 @@ async function streamOnce({ messages, onToken, onMeta, signal, images = [], task
             messages: messagesFor(target),
             stream: true,
             temperature: task?.tier === 'build' ? 0.35 : task?.tier === 'complex' ? (task.kind === 'writing' ? 0.6 : 0.35) : task?.tier === 'trivial' ? 0.3 : 0.4,
-            max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : target.id === 'pollinations' ? 4000 : 12000) : task?.tier === 'complex' ? (target.id === 'pollinations' ? 4000 : 6000) : 3000,
+            max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : 12000) : task?.tier === 'complex' ? 6000 : 3000,
             ...(target.id === 'groq' && /gpt-oss/.test(target.model)
               ? { reasoning_effort: task?.tier === 'trivial' ? 'low' : 'medium' } : {}),
             ...(target.id === 'openrouter'
@@ -4181,10 +4136,6 @@ async function streamOnce({ messages, onToken, onMeta, signal, images = [], task
             setSlotCooldown(coolKey, 60000, '');
           }
         }
-        const rawMsg = err?.message || String(err);
-        if (!rawMsg.startsWith(`${target.label}:`) && /load failed|failed to fetch|networkerror|connection|reset|stalled/i.test(rawMsg)) {
-          throw new Error(`${target.label}: ${rawMsg}`);
-        }
         throw err;
       } finally {
         clearAttemptTimeout();
@@ -4221,27 +4172,18 @@ async function streamChatCompletion(opts) {
   if (!INF) return streamOnce(opts);
   let emitted = false;
   const families = [];
-  const canReset = typeof opts.onReset === 'function';
+  const wrapped = { ...opts,
+    onToken: (t) => { emitted = true; opts.onToken(t); },
+    onSwitch: (label) => { if (opts.onSwitch) opts.onSwitch(label); } };
   let lastErr = null;
   for (let round = 1; round <= INF.MAX_ROUNDS; round++) {
-    emitted = false;
-    const wrapped = {
-      ...opts,
-      allowFallbackTargets: round >= 2 || Boolean(opts.allowFallbackTargets),
-      onToken: (t) => { emitted = true; opts.onToken(t); },
-      onSwitch: (label) => { if (opts.onSwitch) opts.onSwitch(label); }
-    };
     try { return await streamOnce(wrapped); }
     catch (err) {
       lastErr = err;
-      const msg = err?.message || '';
-      const nonRetry = /\b(401|403|400|no api key|invalid api key)\b/i.test(msg);
-      const netDrop = /load failed|failed to fetch|network|stream ended|stalled|slow first token|timed out|timeout|reset|connection/i.test(msg);
-      const retryableAfterEmit = canReset && netDrop;
-      if (opts.signal?.aborted || nonRetry || (emitted && !retryableAfterEmit)) throw err;
-      if (!INF.shouldRetry(round, false, emitted && !retryableAfterEmit)) break;
-      if (emitted && canReset) { try { opts.onReset(); } catch { /* ignore */ } }
-      const fam = INF.familyOf('', msg);
+      const nonRetry=/\b(401|403|400|no api key|no capable model|invalid api key)\b/i.test(err?.message||'');
+      if (opts.signal?.aborted || emitted || nonRetry) throw err;
+      if (!INF.shouldRetry(round, false, emitted)) break;
+      const fam = INF.familyOf('', err?.message || '');
       if (fam && !families.includes(fam)) families.push(fam);
       if (opts.onSwitch) opts.onSwitch(INF.progress(round + 1, families));
       await new Promise((res, rej) => {
@@ -5496,7 +5438,6 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
       messages, task, signal, images, excludeModels,
       onSwitch: (label) => setStatus(label),
       onMeta: (label) => { meta = label; },
-      onReset: () => { text = ''; meta = ''; if (task.tier === 'standard') { assistantMsg.content = ''; onUi?.(); } },
       onToken: (tok) => { text += tok; if (task.tier === 'standard') { assistantMsg.content = text; onUi?.(); } }
     });
     return { text, meta, winner };
@@ -6223,13 +6164,10 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       hour: '2-digit',
       minute: '2-digit'
     });
-    const prevAssistant = [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.id !== assistantMsg.id && m.content && !m.stopped && !m.error);
-    const rebuildFollowUp = /^(again\s+)?(re)?(build|make|create|redo)\s+(it|that|this)(\s+now|\s+again)?[.!?]*$/i.test(clean);
-    const prevBuildUser = rebuildFollowUp ? [...prevUserTexts].reverse().find((t) => classifyTask(t).tier === 'build' && !/^(again\s+)?(re)?(build|make|create|redo)\s+(it|that|this)/i.test(String(t || '').trim())) : '';
-    const effectiveClean = prevBuildUser || clean;
-    const previousWasBuild = Boolean((prevAssistant && extractHtmlBlock(prevAssistant.content)) || prevBuildUser);
-    const taskInfo = classifyTask(effectiveClean, {
-      hasSources: !prevBuildUser && (collectedSources.length > 0 || wantSearch),
+    const prevAssistant = [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.id !== assistantMsg.id && m.content);
+    const previousWasBuild = Boolean(prevAssistant && extractHtmlBlock(prevAssistant.content));
+    const taskInfo = classifyTask(clean, {
+      hasSources: collectedSources.length > 0 || wantSearch,
       hasImages: attached.some((f) => f.imageDataUrl),
       previousWasBuild,
       previousBuildKind: prevAssistant?.taskKind || '',
@@ -6241,7 +6179,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     if (settings.systemPrompt?.trim() && !/calm, sharp(, and concise)? personal assistant/.test(settings.systemPrompt)) {
       sysParts.push(`User instruction: ${settings.systemPrompt.trim()}`);
     }
-    if (taskInfo.tier === 'build') sysParts.push(buildScaffold(taskInfo, effectiveClean));
+    if (taskInfo.tier === 'build') sysParts.push(buildScaffold(taskInfo, clean));
     sysParts.push(
       `Current local date & time: ${nowLabel} (${userTz}). Memo Ai has built-in live internet search, news, weather, currency rates, URL reading (mode: ${webMode}), and free image generation directly from the user's connection. Never say you lack internet access or cannot generate images (users can ask "Generate an image of ..." to create one). Answer directly and accurately like a real-time search engine. When a user asks for Excel or spreadsheet files, output a clean Markdown table — Memo Ai automatically adds a one-tap CSV/Excel download button to every table.`
     );
@@ -6313,11 +6251,6 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
         role: 'user',
         content: `(User is asking to check again about: "${searchQuery}".)\n\n${clean}`
       });
-    } else if (prevBuildUser) {
-      apiMessages.push({
-        role: 'user',
-        content: `(User wants to rebuild their earlier request now: "${prevBuildUser}".)\n\n${clean}`
-      });
     } else {
       apiMessages.push({ role: 'user', content: clean });
     }
@@ -6340,7 +6273,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
         } else {
           await runQualityPipeline({
             apiMessages: [...apiMessages, { role: 'assistant', content: assistantMsg.content }, { role: 'user', content: 'Rewrite your last answer properly to top quality: direct, concrete, no filler.' }],
-            assistantMsg, clean: effectiveClean, task: taskInfo, signal: controller.signal,
+            assistantMsg, clean, task: taskInfo, signal: controller.signal,
             images: [], onUi: () => { if (activeChatId === targetChatId) updateStreamingNode(assistantMsg); }
           });
         }
@@ -6349,7 +6282,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       await runQualityPipeline({
         apiMessages,
         assistantMsg,
-        clean: effectiveClean,
+        clean,
         task: taskInfo,
         signal: controller.signal,
         images: attached.map((f) => f.imageDataUrl).filter(Boolean),
@@ -6665,17 +6598,6 @@ function renderSettingsForm() {
   gatewayUrlInput.value = settings.gatewayUrl || '';
   gatewayKeyInput.value = settings.gatewayKey || '';
   systemPromptInput.value = settings.systemPrompt || '';
-  const agPlan = settings.antigravityPlan === 'pro' ? 'pro' : 'free';
-  const agFreeBtn = document.getElementById('agPlanFreeBtn');
-  const agProBtn = document.getElementById('agPlanProBtn');
-  const agHint = document.getElementById('agPlanHint');
-  if (agFreeBtn) { agFreeBtn.classList.toggle('active', agPlan === 'free'); agFreeBtn.setAttribute('aria-checked', String(agPlan === 'free')); }
-  if (agProBtn) { agProBtn.classList.toggle('active', agPlan === 'pro'); agProBtn.setAttribute('aria-checked', String(agPlan === 'pro')); }
-  if (agHint) {
-    agHint.textContent = agPlan === 'pro'
-      ? 'Refreshes every 5 hours · Gemini Neon, Carbon, Helium & Hydrogen (+ Orchestrator)'
-      : 'Weekly rate limit · Gemini Helium & Hydrogen';
-  }
 
   const orderedProviders = getOrderedDirectProviders();
   const totalKeys = getTotalPooledKeys();
@@ -8047,99 +7969,6 @@ function bindEvents() {
     showToast('Instructions saved');
   });
 
-  // v131 Antigravity setup card wiring (safe copy/open handoff, zero scraping)
-  const agCopyPromptWithFallback = async (text, okLabel) => {
-    const fb = document.getElementById('agCopyFallback');
-    let ok = false;
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        ok = true;
-      }
-    } catch { /* fall through */ }
-    if (!ok) {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.top = '-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        ok = document.execCommand('copy');
-        ta.remove();
-      } catch { ok = false; }
-    }
-    if (ok) {
-      if (fb) fb.hidden = true;
-      showToast(okLabel);
-    } else if (fb) {
-      fb.value = text;
-      fb.hidden = false;
-      fb.focus();
-      fb.select();
-      showToast('Select and copy the prompt shown below');
-    } else {
-      showToast('Copy failed — select text manually');
-    }
-  };
-
-  document.getElementById('agPlanFreeBtn')?.addEventListener('click', () => {
-    settings.antigravityPlan = 'free';
-    saveJson(STORAGE_KEYS.settings, settings);
-    renderSettingsForm();
-    showToast('Antigravity plan: Free (weekly)');
-  });
-  document.getElementById('agPlanProBtn')?.addEventListener('click', () => {
-    settings.antigravityPlan = 'pro';
-    saveJson(STORAGE_KEYS.settings, settings);
-    renderSettingsForm();
-    showToast('Antigravity plan: Google AI Pro (5h)');
-  });
-  document.getElementById('enableSmoothPromptBtn')?.addEventListener('click', () => {
-    settings.systemPrompt = SMOOTH_SYSTEM_PROMPT;
-    systemPromptInput.value = SMOOTH_SYSTEM_PROMPT;
-    saveJson(STORAGE_KEYS.settings, settings);
-    showToast('Smooth prompt enabled');
-  });
-  document.getElementById('copyAntigravityPromptBtn')?.addEventListener('click', () => {
-    const prompt = window.MemoAntigravity?.KICKOFF_PROMPT || '';
-    if (!prompt) { showToast('Antigravity plugin not loaded yet'); return; }
-    agCopyPromptWithFallback(prompt, 'Antigravity kickoff prompt copied');
-  });
-  document.getElementById('copyAntigravitySwapBtn')?.addEventListener('click', () => {
-    const AG = window.MemoAntigravity;
-    if (!AG?.handoffPrompt) { showToast('Antigravity plugin not loaded yet'); return; }
-    const chat = getActiveChat();
-    const msgs = Array.isArray(chat?.messages) ? chat.messages : [];
-    const lastUser = [...msgs].reverse().find((m) => m.role === 'user' && String(m.content || '').trim());
-    const lastAsst = [...msgs].reverse().find((m) => m.role === 'assistant' && !m.stopped && !m.error && String(m.content || '').trim());
-    const task = lastUser?.content || 'Continue my current Memo Ai task.';
-    const ctx = lastAsst?.content ? String(lastAsst.content).slice(0, 1500) : '';
-    agCopyPromptWithFallback(AG.handoffPrompt(task, ctx), 'Scrubbed last-chat swap prompt copied');
-  });
-  document.getElementById('agJumpKeyPoolBtn')?.addEventListener('click', () => {
-    settings.mode = 'direct';
-    saveJson(STORAGE_KEYS.settings, settings);
-    renderSettingsForm();
-    panelDirect?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    showToast('Switched to Key Pool — paste your Google Gemini key');
-  });
-  document.querySelectorAll('[data-ag-cmd]').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      const cmd = chip.getAttribute('data-ag-cmd') || '';
-      const shouldSend = chip.getAttribute('data-ag-send') === 'true';
-      switchView('chat');
-      messageInput.value = cmd;
-      messageInput.dispatchEvent(new Event('input', { bubbles: true }));
-      if (shouldSend) {
-        sendBtn.click();
-      } else {
-        messageInput.focus();
-      }
-    });
-  });
-
 
   // v60 connect/pair/push/encrypted wiring
   const $id = (id) => document.getElementById(id);
@@ -8590,7 +8419,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=131','./memo-world.js?v=131','./memo-plugins.js?v=131','./memo-next.js?v=131','./memo-max.js?v=131','./memo-brain.js?v=131','./memo-ops.js?v=131','./memo-plus.js?v=131','./memo-connect.js?v=131','./sherpa-voice.js?v=131'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=127','./memo-world.js?v=127','./memo-plugins.js?v=127','./memo-next.js?v=127','./memo-max.js?v=127','./memo-brain.js?v=127','./memo-ops.js?v=127','./memo-plus.js?v=127','./memo-connect.js?v=127','./sherpa-voice.js?v=127'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
