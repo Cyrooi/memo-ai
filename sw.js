@@ -6,7 +6,7 @@
 // On activate it deletes every old app cache (sherpa voice engine kept).
 // It exists only for push notifications. Chats/keys in localStorage and
 // IndexedDB are never touched.
-const CACHE_VERSION = 'v126';
+const CACHE_VERSION = 'v129';
 const SHERPA_CACHE = 'memo-sherpa-engine'; // ~44MB voice engine: keep across updates
 
 self.addEventListener('install', () => {
@@ -18,7 +18,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       const keys = await caches.keys();
       await Promise.all(
-        keys.filter((key) => key.startsWith('memo-shell-') && key !== 'memo-shell-v126').map((key) => caches.delete(key))
+        keys.filter((key) => key !== SHERPA_CACHE && key !== 'memo-shell-v129').map((key) => caches.delete(key))
       );
       await self.clients.claim();
     })()
@@ -69,9 +69,9 @@ self.addEventListener('notificationclick', (event) => {
 });
 // v89 offline shell: versioned precache, network-first navigation with
 // cache fallback (never stale online), cache-first versioned assets.
-const SHELL_CACHE = 'memo-shell-v126';
-const SHELL = ['./','./index.html','./styles.css?v=126','./app.js?v=126','./quality.js?v=126','./agent-tools.js?v=126','./web-tools.js?v=126','./skills-data.js?v=126','./memo-theme.js?v=126','./memo-knowledge.js?v=126','./memo-world.js?v=126','./memo-plugins.js?v=126','./memo-next.js?v=126','./memo-max.js?v=126','./memo-heal.js?v=126','./memo-repair.js?v=126','./memo-antigravity.js?v=126','./memo-infinity.js?v=126','./memo-worst.js?v=126','./memo-batch.js?v=126','./memo-mobile.js?v=126','./memo-fresh.js?v=126','./memo-mega.js?v=126','./memo-best.js?v=126','./memo-power.js?v=126','./memo-loop.js?v=126','./memo-brain.js?v=126','./memo-ops.js?v=126','./memo-plus.js?v=126','./memo-connect.js?v=126','./sherpa-voice.js?v=126','./manifest.webmanifest?v=126'];
-self.addEventListener('install', (e)=>{ e.waitUntil(caches.open(SHELL_CACHE).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'}))))); });
+const SHELL_CACHE = 'memo-shell-v129';
+const SHELL = ['./','./index.html','./styles.css?v=129','./app.js?v=129','./quality.js?v=129','./agent-tools.js?v=129','./web-tools.js?v=129','./skills-data.js?v=129','./memo-theme.js?v=129','./memo-knowledge.js?v=129','./memo-world.js?v=129','./memo-plugins.js?v=129','./memo-next.js?v=129','./memo-max.js?v=129','./memo-heal.js?v=129','./memo-repair.js?v=129','./memo-antigravity.js?v=129','./memo-infinity.js?v=129','./memo-worst.js?v=129','./memo-batch.js?v=129','./memo-mobile.js?v=129','./memo-fresh.js?v=129','./memo-mega.js?v=129','./memo-best.js?v=129','./memo-power.js?v=129','./memo-loop.js?v=129','./memo-brain.js?v=129','./memo-ops.js?v=129','./memo-plus.js?v=129','./memo-connect.js?v=129','./sherpa-voice.js?v=129','./manifest.webmanifest?v=129'];
+self.addEventListener('install', (e)=>{ e.waitUntil(caches.open(SHELL_CACHE).then(c=>Promise.allSettled(SHELL.map(u=>c.add(u))))); });
 self.addEventListener('activate', (e)=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('memo-shell-')&&k!==SHELL_CACHE).map(k=>caches.delete(k))))); });
 self.addEventListener('fetch', (e)=>{
   const u=new URL(e.request.url);

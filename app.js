@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=126';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=129';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=126';
+} from './web-tools.js?v=129';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=126';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=126';
+} from './agent-tools.js?v=129';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=129';
 
-const APP_VERSION = 'v126';
+const APP_VERSION = 'v129';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -441,6 +441,24 @@ const DIRECT_PROVIDERS = [
 // Keyless public OpenAI-compatible gateways verified with CORS * ($0, no API key or signup)
 const INSTANT_PROVIDERS = [
   {
+    id: 'kilo-particle',
+    name: 'Kilo Particle Free',
+    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
+    defaultModel: 'particle-ai/particle-1:free'
+  },
+  {
+    id: 'kilo-solar',
+    name: 'Kilo Solar Mini Free',
+    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
+    defaultModel: 'upstage/solar-mini-4-5-free'
+  },
+  {
+    id: 'kilo-flint',
+    name: 'Kilo Flint Free',
+    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
+    defaultModel: 'recursive/flint-v1.1:free'
+  },
+  {
     id: 'kilo-auto',
     name: 'Kilo Auto Free',
     baseUrl: 'https://api.kilo.ai/api/gateway/v1',
@@ -459,10 +477,10 @@ const INSTANT_PROVIDERS = [
     defaultModel: 'nvidia/nemotron-3.5-lightning:free'
   },
   {
-    id: 'pollinations',
-    name: 'Pollinations Free',
-    baseUrl: 'https://text.pollinations.ai/openai',
-    defaultModel: 'openai'
+    id: 'ovh-llama',
+    name: 'OVH Llama 3.3 70B',
+    baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
+    defaultModel: 'Meta-Llama-3_3-70B-Instruct'
   },
   {
     id: 'ovh-qwen',
@@ -471,10 +489,10 @@ const INSTANT_PROVIDERS = [
     defaultModel: 'Qwen3.8-27B'
   },
   {
-    id: 'ovh-llama',
-    name: 'OVH Llama 3.3 70B',
-    baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
-    defaultModel: 'Meta-Llama-3_3-70B-Instruct'
+    id: 'pollinations',
+    name: 'Pollinations Free',
+    baseUrl: 'https://text.pollinations.ai/openai',
+    defaultModel: 'openai'
   }
 ];
 
@@ -1521,7 +1539,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=126' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=129' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2210,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=126' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=129' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3705,7 +3723,17 @@ function buildInstantTargets(chosen = 'auto', isBackup = false, task = null) {
     if (task && task.tier !== 'trivial') {
       // v72: quality first for EVERY non-trivial task. Llama-70B/Qwen-27B
       // keyless before unknown routers; pollinations (weak/unknown) excluded.
-      const qRank = { 'ovh-llama': 0, 'ovh-qwen': 1, 'pollinations': 2, 'kilo-auto': 3, 'kilo-router': 4, 'kilo-nemotron': 5 };
+      const qRank = {
+        'kilo-particle': 0,
+        'kilo-solar': 1,
+        'kilo-flint': 2,
+        'ovh-llama': 3,
+        'ovh-qwen': 4,
+        'kilo-auto': 5,
+        'kilo-nemotron': 6,
+        'kilo-router': 7,
+        'pollinations': 8
+      };
       ordered = [...ordered].sort((a, b) => (qRank[a.id] ?? 9) - (qRank[b.id] ?? 9));
     }
   }
@@ -3845,13 +3873,22 @@ const STREAM_IDLE_TIMEOUT_MS = 20000;
 const HEDGE_DELAY_MS = 700; // v85 speed: race sooner, first token wins
 const MAX_RACE_ATTEMPTS = 3;
 
-async function streamOnce({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
+async function streamOnce({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null, allowFallbackTargets = false }) {
   let targets = getCompletionTargets(task);
   const capability = capabilityForTask(task);
-  // v75: only capability-matched models may run; weak/incapable never final.
+  // v75: capable models run first; on retry rounds (or if none match), keep
+  // remaining free targets as a last-resort fallback so Memo never dead-ends.
   const capable = capableTargets(targets, task);
-  if (capable.length) targets = capable;
-  else if (task && task.tier !== 'trivial') throw new Error(`No capable free ${capabilityLabel(capability)} model available with your keys right now. Add a free key in Settings or retry.`);
+  if (capable.length) {
+    if (allowFallbackTargets) {
+      const capKeys = new Set(capable.map((t) => `${t.id}::${t.model}`));
+      targets = [...capable, ...targets.filter((t) => !capKeys.has(`${t.id}::${t.model}`))];
+    } else {
+      targets = capable;
+    }
+  } else if (!allowFallbackTargets && task && task.tier !== 'trivial') {
+    throw new Error(`No capable free ${capabilityLabel(capability)} model available with your keys right now. Add a free key in Settings or retry.`);
+  }
   targets.forEach(t => { t.capability = capability; });
   if (excludeModels?.size) {
     const filtered = targets.filter((t) => !excludeModels.has(`${t.id}::${t.model}`));
@@ -4033,7 +4070,7 @@ async function streamOnce({ messages, onToken, onMeta, signal, images = [], task
             messages: messagesFor(target),
             stream: true,
             temperature: task?.tier === 'build' ? 0.35 : task?.tier === 'complex' ? (task.kind === 'writing' ? 0.6 : 0.35) : task?.tier === 'trivial' ? 0.3 : 0.4,
-            max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : 12000) : task?.tier === 'complex' ? 6000 : 3000,
+            max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : target.id === 'pollinations' ? 4000 : 12000) : task?.tier === 'complex' ? (target.id === 'pollinations' ? 4000 : 6000) : 3000,
             ...(target.id === 'groq' && /gpt-oss/.test(target.model)
               ? { reasoning_effort: task?.tier === 'trivial' ? 'low' : 'medium' } : {}),
             ...(target.id === 'openrouter'
@@ -4135,6 +4172,10 @@ async function streamOnce({ messages, onToken, onMeta, signal, images = [], task
             setSlotCooldown(coolKey, 60000, '');
           }
         }
+        const rawMsg = err?.message || String(err);
+        if (!rawMsg.startsWith(`${target.label}:`) && /load failed|failed to fetch|networkerror|connection|reset|stalled/i.test(rawMsg)) {
+          throw new Error(`${target.label}: ${rawMsg}`);
+        }
         throw err;
       } finally {
         clearAttemptTimeout();
@@ -4156,18 +4197,27 @@ async function streamChatCompletion(opts) {
   if (!INF) return streamOnce(opts);
   let emitted = false;
   const families = [];
-  const wrapped = { ...opts,
-    onToken: (t) => { emitted = true; opts.onToken(t); },
-    onSwitch: (label) => { if (opts.onSwitch) opts.onSwitch(label); } };
+  const canReset = typeof opts.onReset === 'function';
   let lastErr = null;
   for (let round = 1; round <= INF.MAX_ROUNDS; round++) {
+    emitted = false;
+    const wrapped = {
+      ...opts,
+      allowFallbackTargets: round >= 2 || Boolean(opts.allowFallbackTargets),
+      onToken: (t) => { emitted = true; opts.onToken(t); },
+      onSwitch: (label) => { if (opts.onSwitch) opts.onSwitch(label); }
+    };
     try { return await streamOnce(wrapped); }
     catch (err) {
       lastErr = err;
-      const nonRetry=/\b(401|403|400|no api key|no capable model|invalid api key)\b/i.test(err?.message||'');
-      if (opts.signal?.aborted || emitted || nonRetry) throw err;
-      if (!INF.shouldRetry(round, false, emitted)) break;
-      const fam = INF.familyOf('', err?.message || '');
+      const msg = err?.message || '';
+      const nonRetry = /\b(401|403|400|no api key|invalid api key)\b/i.test(msg);
+      const netDrop = /load failed|failed to fetch|network|stream ended|stalled|slow first token|timed out|timeout|reset|connection/i.test(msg);
+      const retryableAfterEmit = canReset && netDrop;
+      if (opts.signal?.aborted || nonRetry || (emitted && !retryableAfterEmit)) throw err;
+      if (!INF.shouldRetry(round, false, emitted && !retryableAfterEmit)) break;
+      if (emitted && canReset) { try { opts.onReset(); } catch { /* ignore */ } }
+      const fam = INF.familyOf('', msg);
       if (fam && !families.includes(fam)) families.push(fam);
       if (opts.onSwitch) opts.onSwitch(INF.progress(round + 1, families));
       await new Promise((res, rej) => {
@@ -5419,6 +5469,7 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
       messages, task, signal, images, excludeModels,
       onSwitch: (label) => setStatus(label),
       onMeta: (label) => { meta = label; },
+      onReset: () => { text = ''; meta = ''; if (task.tier === 'standard') { assistantMsg.content = ''; onUi?.(); } },
       onToken: (tok) => { text += tok; if (task.tier === 'standard') { assistantMsg.content = text; onUi?.(); } }
     });
     return { text, meta, winner };
@@ -6145,10 +6196,13 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       hour: '2-digit',
       minute: '2-digit'
     });
-    const prevAssistant = [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.id !== assistantMsg.id && m.content);
-    const previousWasBuild = Boolean(prevAssistant && extractHtmlBlock(prevAssistant.content));
-    const taskInfo = classifyTask(clean, {
-      hasSources: collectedSources.length > 0 || wantSearch,
+    const prevAssistant = [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.id !== assistantMsg.id && m.content && !m.stopped && !m.error);
+    const rebuildFollowUp = /^(again\s+)?(re)?(build|make|create|redo)\s+(it|that|this)(\s+now|\s+again)?[.!?]*$/i.test(clean);
+    const prevBuildUser = rebuildFollowUp ? [...prevUserTexts].reverse().find((t) => classifyTask(t).tier === 'build' && !/^(again\s+)?(re)?(build|make|create|redo)\s+(it|that|this)/i.test(String(t || '').trim())) : '';
+    const effectiveClean = prevBuildUser || clean;
+    const previousWasBuild = Boolean((prevAssistant && extractHtmlBlock(prevAssistant.content)) || prevBuildUser);
+    const taskInfo = classifyTask(effectiveClean, {
+      hasSources: !prevBuildUser && (collectedSources.length > 0 || wantSearch),
       hasImages: attached.some((f) => f.imageDataUrl),
       previousWasBuild,
       previousBuildKind: prevAssistant?.taskKind || '',
@@ -6160,7 +6214,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     if (settings.systemPrompt?.trim() && !/calm, sharp(, and concise)? personal assistant/.test(settings.systemPrompt)) {
       sysParts.push(`User instruction: ${settings.systemPrompt.trim()}`);
     }
-    if (taskInfo.tier === 'build') sysParts.push(buildScaffold(taskInfo, clean));
+    if (taskInfo.tier === 'build') sysParts.push(buildScaffold(taskInfo, effectiveClean));
     sysParts.push(
       `Current local date & time: ${nowLabel} (${userTz}). Memo Ai has built-in live internet search, news, weather, currency rates, URL reading (mode: ${webMode}), and free image generation directly from the user's connection. Never say you lack internet access or cannot generate images (users can ask "Generate an image of ..." to create one). Answer directly and accurately like a real-time search engine. When a user asks for Excel or spreadsheet files, output a clean Markdown table — Memo Ai automatically adds a one-tap CSV/Excel download button to every table.`
     );
@@ -6232,6 +6286,11 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
         role: 'user',
         content: `(User is asking to check again about: "${searchQuery}".)\n\n${clean}`
       });
+    } else if (prevBuildUser) {
+      apiMessages.push({
+        role: 'user',
+        content: `(User wants to rebuild their earlier request now: "${prevBuildUser}".)\n\n${clean}`
+      });
     } else {
       apiMessages.push({ role: 'user', content: clean });
     }
@@ -6254,7 +6313,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
         } else {
           await runQualityPipeline({
             apiMessages: [...apiMessages, { role: 'assistant', content: assistantMsg.content }, { role: 'user', content: 'Rewrite your last answer properly to top quality: direct, concrete, no filler.' }],
-            assistantMsg, clean, task: taskInfo, signal: controller.signal,
+            assistantMsg, clean: effectiveClean, task: taskInfo, signal: controller.signal,
             images: [], onUi: () => { if (activeChatId === targetChatId) updateStreamingNode(assistantMsg); }
           });
         }
@@ -6263,7 +6322,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       await runQualityPipeline({
         apiMessages,
         assistantMsg,
-        clean,
+        clean: effectiveClean,
         task: taskInfo,
         signal: controller.signal,
         images: attached.map((f) => f.imageDataUrl).filter(Boolean),
@@ -8400,7 +8459,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=126','./memo-world.js?v=126','./memo-plugins.js?v=126','./memo-next.js?v=126','./memo-max.js?v=126','./memo-brain.js?v=126','./memo-ops.js?v=126','./memo-plus.js?v=126','./memo-connect.js?v=126','./sherpa-voice.js?v=126'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=129','./memo-world.js?v=129','./memo-plugins.js?v=129','./memo-next.js?v=129','./memo-max.js?v=129','./memo-brain.js?v=129','./memo-ops.js?v=129','./memo-plus.js?v=129','./memo-connect.js?v=129','./sherpa-voice.js?v=129'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

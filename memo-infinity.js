@@ -66,7 +66,7 @@
   }
   function deadEndAnswer(task, errorText, cachedText) {
     if (cachedText) return '♾️ All live models are busy right now — here is your cached answer:\n\n' + cachedText;
-    return '♾️ **Infinity fallback tried ' + MAX_ROUNDS + ' rounds across different model families** and every free provider is rate-limited/down right now' +
+    return '♾️ **Infinity fallback tried ' + MAX_ROUNDS + ' rounds across different model families** and every free model is busy or unreachable right now' +
       (errorText ? ' (' + String(errorText).slice(0, 140) + ')' : '') + '.\n' +
       'Free quota is finite, so Memo pauses instead of burning it forever. Next steps, pick one:\n' +
       '- Say **retry** in a few minutes (cooldowns clear automatically)\n' +
