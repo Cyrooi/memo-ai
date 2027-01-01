@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=123';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=124';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=123';
+} from './web-tools.js?v=124';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=123';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=123';
+} from './agent-tools.js?v=124';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=124';
 
-const APP_VERSION = 'v123';
+const APP_VERSION = 'v124';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1521,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=123' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=124' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=123' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=124' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5424,7 +5424,7 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
     return { text, meta, winner };
   };
   if (task.tier === 'build') {
-    // v123 exact-local: Tetris/racing/any-3D (plus flappy/cricket/physics)
+    // v124 exact-local: Tetris/racing/any-3D (plus flappy/cricket/physics)
     // never go to a free model — no rate limit can hit an exact build.
     {
       const exact = exactLocalBuild(clean);
@@ -5655,7 +5655,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
-    // v123 exact-local FIRST: Tetris/racing/any-3D builds return the
+    // v124 exact-local FIRST: Tetris/racing/any-3D builds return the
     // checked on-device result immediately — before worst protocol,
     // panels, slash expansion, connectors, web search or ANY model
     // call, so a provider rate limit can never block an exact build.
@@ -8397,7 +8397,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=123','./memo-world.js?v=123','./memo-plugins.js?v=123','./memo-next.js?v=123','./memo-max.js?v=123','./memo-brain.js?v=123','./memo-ops.js?v=123','./memo-plus.js?v=123','./memo-connect.js?v=123','./sherpa-voice.js?v=123'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=124','./memo-world.js?v=124','./memo-plugins.js?v=124','./memo-next.js?v=124','./memo-max.js?v=124','./memo-brain.js?v=124','./memo-ops.js?v=124','./memo-plus.js?v=124','./memo-connect.js?v=124','./sherpa-voice.js?v=124'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

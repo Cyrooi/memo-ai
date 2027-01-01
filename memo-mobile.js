@@ -1,4 +1,4 @@
-// Memo Ai v123: code NEVER appears in chat — streaming, final, or old
+// Memo Ai v124: code NEVER appears in chat — streaming, final, or old
 // messages, even if asked. Chat shows only results/questions; code is
 // backend-only (download via More).
 (function (global) {

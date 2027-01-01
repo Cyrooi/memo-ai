@@ -628,38 +628,101 @@ export function cubeWebsiteHtml() {
 <script>${cubeCanvasScript('website')}</script></body></html>`;
 }
 
-// v123 exact-local router: Tetris / racing / ANY 3D build is answered
-// on-device from checked built-ins. No model call, so no rate limit,
-// no busy-provider dead end, instant exact result. Explanation asks
-// ("how does Tetris work", "explain 3D printing") are NOT builds.
+// v124 exact-local router: EVERY phrasing of a known build (Tetris game,
+// Tetris website, bare "tetris game website", racing/snake/flappy/cricket/
+// physics/cube, ANY 3D, dashboard/calculator/timer/chart/quiz, India map,
+// travel website) is answered on-device from checked built-ins BEFORE any
+// model call — no rate limit, no busy-provider dead end, instant exact
+// result. Explanation asks ("how does Tetris work") are NOT builds.
+function wrapAsWebsite(fb, title) {
+  if (!fb) return null;
+  let html = String(fb.html || '');
+  html = html.replace(/<title>[^<]*<\/title>/i, `<title>${title}</title>`);
+  const nav = `<nav style="position:sticky;top:0;z-index:9;background:rgba(255,255,255,.95);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;font-family:system-ui;font-weight:800;color:#111827"><span>${title}</span><span><a href="#play" style="color:#2563eb;text-decoration:none;margin-right:12px">Play</a><a href="#about" style="color:#2563eb;text-decoration:none">About</a></span></nav><section class="hero" style="text-align:center;padding:22px 16px 6px;font-family:system-ui;color:#111827"><h1 style="margin:0;font-size:30px">${title}</h1><p style="color:#475569">Playable right here — phone-friendly, touch controls, no install.</p></section><main id="play">`;
+  html = html.replace(/<body([^>]*)>/i, `<body$1>${nav}`);
+  html = html.replace(/<\/body>/i, `</main><section id="about" style="max-width:640px;margin:18px auto;padding:0 16px;font-family:system-ui;color:#334155"><h2>About</h2><p>${title} built by Memo Ai. Ask Memo to change colours, speed, levels or sections and it rebuilds this website.</p></section><footer style="text-align:center;padding:22px;font-family:system-ui;color:#64748b">Built by Memo Ai · ${title}</footer></body>`);
+  return { title, html };
+}
 export function exactLocalBuild(prompt = '') {
   let p = String(prompt || '').trim();
-  for (let i = 0; i < 4; i++) {
-    const next = p.replace(/^(worst|superpowers|gsd|antigravity failed|swap to antigravity)\s*[:\-]\s*/i, '').trim();
+  for (let i = 0; i < 5; i++) {
+    const next = p.replace(/^(worst|superpowers|gsd|antigravity failed|swap to antigravity|please|pls|plz|hey memo|memo)\s*[:\-,]?\s+/i, '').trim();
     if (next === p) break; p = next;
   }
-  const low = p.toLowerCase();
+  const low = p.toLowerCase().replace(/[’]/g, "'");
   if (!low) return null;
-  const explainy = /\b(how does|how do|why does|why do|explain|what is|what are|tell me about|history of|rules of|difference between)\b/.test(low);
-  const buildVerb = /\b(build|make|create|design|develop|generate|draw|code|program|give me|show me|i want|i need|play)\b/.test(low);
-  const bare = low.replace(/^(please\s+|can you\s+|could you\s+)/, '');
-  const bareExact = /^(tetris|racing( game)?|race game|car racing|3d\b.{0,40}|cube (game|website))\s*[.!?]*$/.test(bare) && bare.length <= 60;
-  if (explainy && !/\b(build|make|create|design|develop|generate)\b/.test(low)) return null;
-  if (!buildVerb && !bareExact) return null;
-  const isTetris = /\btetris\b/.test(low);
-  const isRacing = /\b(racing|race|driving)\b/.test(low) && /\b(game|build|make|create|play)\b/.test(low + ' ' + (bareExact ? 'game' : ''));
-  const is3d = /\b3d\b|three[- ]dimensional/.test(low) || /\bcube\b[^.]{0,20}\b(game|website)\b/.test(low);
-  const isExactExisting = /\b(flappy|cricket|physics)\b/.test(low);
-  if (!isTetris && !isRacing && !is3d && !isExactExisting) return null;
-  let task = classifyTask(p);
-  // 3D globe/map words classify as map3d (India map) — a plain 3D globe
-  // ask must get the globe, not a substitute map. India/map asks keep map.
-  if (is3d && !isTetris && !isRacing && task.kind === 'map3d' && !/\b(india|map|airports?|route)\b/.test(low)) task = { tier: 'build', kind: 'object3d', reason: 'exact local 3D' };
-  if (is3d && !isTetris && !isRacing && task.tier !== 'build') task = { tier: 'build', kind: 'object3d', reason: 'exact local 3D' };
-  if ((isTetris || isRacing) && task.kind !== 'game') task = { tier: 'build', kind: 'game', reason: 'exact local game' };
-  const fb = fallbackBuild(task, p);
+  if (/\b(don't|do not|never|no need to|stop)\b[^.]{0,24}\b(build|make|create)\b/.test(low)) return null;
+  const buildVerb = /\b(build|make|create|design|develop|generate|draw|code|program|give me|show me|i want|i need|i'd like|can you|could you|would you|can u|play|open|launch|start|how to (build|make|create))\b/.test(low);
+  const explainy = /\b(how does|how do|why does|why do|why is|explain|what is|what are|tell me about|history of|rules of|difference between|who (made|invented|created))\b/.test(low);
+  if (explainy && !/\b(build|make|create|design|develop|generate|how to (build|make|create))\b/.test(low)) return null;
+  // Subject detection, in mention order (for combos).
+  const defs = [
+    ['tetris', /\btetris\b/], ['racing', /\b(racing|race game|car race|driving game)\b/],
+    ['snake', /\bsnake\b/], ['flappy', /\bflappy\b/], ['cricket', /\bcricket\b/],
+    ['physics', /\bphysics\b/], ['cube', /\bcube\b/],
+    ['dashboard', /\bdashboard\b/], ['calculator', /\bcalculator\b/],
+    ['timer', /\b(timer|countdown|stopwatch)\b/], ['chart', /\b(chart|graph)\b/],
+    ['quiz', /\bquiz\b/], ['indiamap', /\bindia\b[^.]{0,24}\b(map|airports?)\b|\b(map|airports?)\b[^.]{0,24}\bindia\b/],
+    ['travel', /\b(makemytrip|make my trip|skytrip)\b|\btravel\b[^.]{0,24}\b(website|site|web ?app|app|demo)\b|\b(website|site|demo)\b[^.]{0,24}\b(travel|flights? (and|&) hotels?)\b/],
+    ['object3d', /\b3d\b|three[- ]dimensional/]
+  ];
+  const found = defs.map(([name, re]) => { const m = low.match(re); return m ? { name, at: m.index } : null; })
+    .filter(Boolean).sort((a, b) => a.at - b.at);
+  if (!found.length) return null;
+  const words = low.replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
+  // Bare subject phrase ("tetris game website", "racing website please",
+  // "a playable 3d aeroplane") is a build ask even without a verb.
+  const barePhrase = words.length <= 10 && !/\?/.test(low);
+  if (!buildVerb && !barePhrase) return null;
+  const isWebsite = /\b(website|web ?site|web ?page|webpage|landing page|site|web ?app)\b/.test(low);
+  const names = [...new Set(found.map((f) => f.name))];
+  // 3D is a modifier when a named game/subject is also present
+  // ("3d tetris game" = Tetris; "3d cube website" = cube website).
+  const core = names.filter((n) => n !== 'object3d');
+  let subjects = core.length ? core : ['object3d'];
+  // Combo with a named 3D object ("tetris racing 3d aeroplane website")
+  // keeps the 3D section too; plain "3d tetris" stays Tetris only.
+  if (core.length && names.includes('object3d') && /\b3d\b[^.]{0,24}\b(aeroplane|airplane|car|rocket|house|globe|helicopter|train|elephant)\b/.test(low)) subjects = [...core, 'object3d'];
+  const baseFor = (name) => {
+    if (name === 'travel') { const t = { tier: 'build', kind: 'website', reason: 'exact local travel' }; return { fb: fallbackBuild(t, p), task: t }; }
+    if (name === 'indiamap') { const t = { tier: 'build', kind: 'map3d', reason: 'exact local map' }; return { fb: fallbackBuild(t, p), task: t }; }
+    if (name === 'object3d') { const t = { tier: 'build', kind: 'object3d', reason: 'exact local 3D' }; const noun = (low.match(/\b3d\b[^.]{0,24}\b(aeroplane|airplane|car|rocket|house|globe|helicopter|train|elephant|cube)\b/) || [])[1]; return { fb: fallbackBuild(t, core.length && noun ? `build 3d ${noun}` : p), task: t }; }
+    if (name === 'dashboard') { const t = { tier: 'build', kind: 'dashboard', reason: 'exact local dashboard' }; return { fb: fallbackBuild(t, p), task: t }; }
+    if (name === 'calculator' || name === 'timer') { const t = { tier: 'build', kind: 'tool', reason: 'exact local tool' }; return { fb: fallbackBuild(t, p), task: t }; }
+    if (name === 'chart') { const t = { tier: 'build', kind: 'chart', reason: 'exact local chart' }; return { fb: fallbackBuild(t, p), task: t }; }
+    if (name === 'quiz') { const t = { tier: 'build', kind: 'quiz', reason: 'exact local quiz' }; return { fb: fallbackBuild(t, p), task: t }; }
+    if (name === 'cube' && isWebsite) { const t = { tier: 'build', kind: 'website', reason: 'exact local cube website' }; return { fb: fallbackBuild(t, p), task: t }; }
+    if (name === 'cube' && !/\bgame\b/.test(low)) { const t = { tier: 'build', kind: 'object3d', reason: 'exact local cube' }; return { fb: fallbackBuild(t, 'build 3d cube'), task: t }; }
+    const t = { tier: 'build', kind: 'game', reason: 'exact local game' };
+    return { fb: fallbackBuild(t, `build ${name} game`), task: t };
+  };
+  // Combo ask ("tetris racing 3d aeroplane game website"): every named
+  // subject gets its own checked section — never one substitute.
+  if (subjects.length >= 2) {
+    const parts = subjects.map((n) => ({ name: n, ...baseFor(n) })).filter((x) => x.fb);
+    if (parts.length >= 2) {
+      const gates = parts.map((x) => assessBuildQuality(x.fb.html, x.task, x.name === 'object3d' ? `build 3d ${(low.match(/\b3d\b[^.]{0,24}\b(aeroplane|airplane|car|rocket|house|globe|helicopter|train|elephant|cube)\b/) || [])[1] || 'scene'}` : `build ${x.name} game`));
+      if (gates.every((g) => g.ok)) {
+        const esc = (h) => String(h).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+        const title = parts.map((x) => x.fb.title).join(' + ') + (isWebsite ? ' Website' : '');
+        const sections = parts.map((x) => `<section style="max-width:760px;margin:16px auto;padding:0 12px"><h2 style="font-family:system-ui">${x.fb.title}</h2><iframe title="${x.fb.title}" srcdoc="${esc(x.fb.html)}" style="width:100%;height:72dvh;border:0;border-radius:18px;background:#fff"></iframe></section>`).join('');
+        const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${title}</title><style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:linear-gradient(#eff6ff,#fff);color:#111827}nav{position:sticky;top:0;background:rgba(255,255,255,.95);padding:12px 16px;font-weight:800}footer{text-align:center;padding:22px;color:#64748b}button{min-height:48px}</style></head><body><nav>${title}</nav><section class="hero" style="text-align:center;padding:20px 16px 4px"><h1>${title}</h1><p>Every part playable right here on your phone.</p></section><main>${sections}</main><footer>Built by Memo Ai · ${title}</footer></body></html>`;
+        return { title, html, task: { tier: 'build', kind: 'website', reason: 'exact local combo' },
+          gate: { ok: true, score: Math.min(...gates.map((g) => g.score)), issues: [], hard: [] }, local: true, noModelCall: true };
+      }
+    }
+  }
+  const name = subjects[0];
+  let { fb, task } = baseFor(name);
   if (!fb) return null;
-  const gate = assessBuildQuality(fb.html, task, p);
+  if (isWebsite && name !== 'travel' && !(name === 'cube')) {
+    const baseTitle = fb.title.replace(/\s+Game$/i, '');
+    fb = wrapAsWebsite(fb, `${baseTitle} Website`);
+    task = { tier: 'build', kind: 'website', reason: 'exact local website' };
+  } else if (isWebsite && name === 'cube') {
+    task = { tier: 'build', kind: 'website', reason: 'exact local cube website' };
+  }
+  const gate = assessBuildQuality(fb.html, task, core.length ? p.replace(/\b3d\b/gi, '') : p);
   if (!gate.ok) return null;
   return { ...fb, task, gate, local: true, noModelCall: true };
 }
@@ -826,7 +889,7 @@ render();
       : /rocket|spaceship/.test(low3) ? 'rocket'
       : /house|home|building/.test(low3) ? 'house'
       : /globe|earth|planet|world/.test(low3) ? 'globe' : /cube|box/.test(low3) ? 'cube' : 'generic';
-    // v123: unknown 3D subject still gets a local labelled 3D result —
+    // v124: unknown 3D subject still gets a local labelled 3D result —
     // never a model call / rate-limit dead end for an exact 3D ask.
     const rawSubj = (low3.match(/\b3d\b\s+(?:interactive\s+|rotating\s+|animated\s+)?([a-z][a-z -]{0,28})/)?.[1] || 'scene')
       .replace(/\b(game|website|web page|app|scene|model|object|please|with|and|for|me)\b.*$/, '').trim();
