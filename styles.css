@@ -3325,3 +3325,9 @@ html.memo-hidden .orb-ring,html.memo-hidden .orb-particles,html.memo-hidden .orb
 html.memo-hidden .memo-orb *{animation-play-state:paused!important}
 @media (prefers-reduced-motion:reduce){.memo-orb *{animation:none!important}}
 @media(max-height:700px){.memo-orb-home{width:132px;height:132px;margin-bottom:12px}}
+
+/* v173 minimal Blob orb (sample #5) — visual only, no voice */
+.memo-orb-home{width:172px;height:172px}
+.memo-orb-mini{width:38px;height:38px}
+.orb-blob{display:block;width:100%;height:100%;pointer-events:none}
+@media(max-height:700px){.memo-orb-home{width:132px;height:132px}}

@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=172';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=173';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=172';
+} from './web-tools.js?v=173';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=172';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=172';
+} from './agent-tools.js?v=173';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=173';
 
-const APP_VERSION = 'v172';
+const APP_VERSION = 'v173';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1560,7 +1560,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=172' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=173' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2231,7 +2231,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=172' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=173' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -8859,7 +8859,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=172','./memo-world.js?v=172','./memo-plugins.js?v=172','./memo-next.js?v=172','./memo-max.js?v=172','./memo-brain.js?v=172','./memo-ops.js?v=172','./memo-plus.js?v=172','./memo-connect.js?v=172','./sherpa-voice.js?v=172'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=173','./memo-world.js?v=173','./memo-plugins.js?v=173','./memo-next.js?v=173','./memo-max.js?v=173','./memo-brain.js?v=173','./memo-ops.js?v=173','./memo-plus.js?v=173','./memo-connect.js?v=173','./sherpa-voice.js?v=173'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -9016,22 +9016,100 @@ init();
 /* v172: home chips + visible attach (Ultron voice removed) */
 (function(){el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();
 
-/* v172 signature orb (visual only — Ultron voice stays removed) */
+/* v173 minimal Blob orb (sample #5) — visual only, no voice.
+   Spring physics + integrated phase from the sample: state changes ease
+   with a tiny alive overshoot, motion never snaps or restarts. */
 (function(){
   var orbs=[el('homeOrb'),el('headerOrb')].filter(Boolean); if(!orbs.length) return;
-  var state='idle', doneTimer=0;
-  function set(s){ if(s===state) return; state=s; orbs.forEach(function(o){o.dataset.state=s;}); }
+  var reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function Spring(v,k,c){this.x=v;this.v=0;this.target=v;this.k=k;this.c=c;}
+  Spring.prototype.step=function(dt){var n=Math.max(1,Math.ceil(dt/0.008)),h=dt/n;
+    for(var i=0;i<n;i++){var a=this.k*(this.target-this.x)-this.c*this.v;this.v+=a*h;this.x+=this.v*h;}};
+  var STATES={idle:{speed:1.15,amp:0.55,energy:0.35},
+              thinking:{speed:1.55,amp:0.70,energy:1.00},
+              working:{speed:2.10,amp:1.00,energy:0.90},
+              done:{speed:1.30,amp:0.85,energy:0.60}};
+  var speed=new Spring(STATES.idle.speed,14,6.5),
+      amp=new Spring(STATES.idle.amp,18,7.0),
+      energy=new Spring(STATES.idle.energy,16,6.8),
+      squash=new Spring(0,90,9),leanX=new Spring(0,42,10),leanY=new Spring(0,42,10);
+  var phase=0,state='idle',doneTimer=0,pointer={x:0,y:0,active:false};
+  var surfaces=orbs.map(function(o){return{btn:o,canvas:o.querySelector('.orb-blob'),ctx:null,size:0};});
+  function fit(sf){
+    var r=sf.btn.getBoundingClientRect(),size=Math.max(1,Math.round(r.width));
+    if(size!==sf.size){var dpr=Math.min(2,window.devicePixelRatio||1);
+      sf.canvas.width=size*dpr;sf.canvas.height=size*dpr;sf.size=size;sf.dpr=dpr;
+      sf.ctx=sf.canvas.getContext('2d');}
+  }
+  function blob(ctx,R,t){
+    /* sample #5 painter: morphing outline from layered sine noise */
+    ctx.fillStyle=state==='done'?'#9fd8c0':'#9db4c8';ctx.beginPath();
+    var N=72;
+    for(var i=0;i<=N;i++){
+      var a=i/N*Math.PI*2;
+      var r=R*0.76*(1+amp.x*0.10*(
+        Math.sin(a*3+t*0.9)*0.55+
+        Math.sin(a*2-t*0.63+1.3)*0.30+
+        Math.sin(a*5+t*1.31)*0.15));
+      var x=Math.cos(a)*r,y=Math.sin(a)*r;
+      if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.closePath();ctx.fill();
+  }
+  function paint(sf,isHome){
+    fit(sf);if(!sf.ctx)return;
+    var ctx=sf.ctx,size=sf.size;
+    ctx.setTransform(sf.dpr,0,0,sf.dpr,0,0);
+    ctx.clearRect(0,0,size,size);
+    ctx.translate(size/2,size/2);
+    if(isHome){
+      ctx.translate(leanX.x*10,leanY.x*8);
+      var sq=1+squash.x*0.045;
+      ctx.scale(sq,1/Math.sqrt(sq)); /* volume-preserving squash */
+    }
+    blob(ctx,size*0.40,phase);
+  }
+  var last=performance.now(),raf=0;
+  function frame(now){
+    raf=0;if(document.hidden)return;
+    var dt=reduced?0:Math.max(0,Math.min(0.05,(now-last)/1000));last=now;
+    speed.step(dt);amp.step(dt);energy.step(dt);squash.step(dt);
+    leanX.target=pointer.active?pointer.x:0;leanY.target=pointer.active?pointer.y:0;
+    leanX.step(dt);leanY.step(dt);
+    phase+=speed.x*dt;
+    surfaces.forEach(function(sf,i){paint(sf,sf.btn.id==='homeOrb');});
+    if(!reduced)raf=requestAnimationFrame(frame);
+  }
+  function kick(){last=performance.now();if(!raf)raf=requestAnimationFrame(frame);}
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)kick();});
+  window.addEventListener('resize',kick);
+  function set(s){if(s===state)return;state=s;
+    orbs.forEach(function(o){o.dataset.state=s;});
+    var t=STATES[s]||STATES.idle;
+    speed.target=t.speed;amp.target=t.amp;energy.target=t.energy;kick();}
   window.MemoOrb={set:set,get:function(){return state;}};
-  el('homeOrb')?.addEventListener('click',function(){ el('messageInput')?.focus(); });
-  el('headerOrb')?.addEventListener('click',function(){ el('headerActionBtn')?.click(); });
+  var home=el('homeOrb');
+  if(home){
+    home.addEventListener('pointermove',function(e){
+      var r=home.getBoundingClientRect();
+      pointer.x=Math.max(-1,Math.min(1,((e.clientX-r.left)/r.width)*2-1));
+      pointer.y=Math.max(-1,Math.min(1,((e.clientY-r.top)/r.height)*2-1));
+      pointer.active=true;});
+    home.addEventListener('pointerdown',function(){squash.v+=3.4;});
+    home.addEventListener('pointerleave',function(){pointer.active=false;});
+    home.addEventListener('pointerup',function(){pointer.active=false;});
+    home.addEventListener('click',function(){el('messageInput')?.focus();});
+  }
+  el('headerOrb')?.addEventListener('click',function(){squash.v+=2.6;el('headerActionBtn')?.click();});
   setInterval(function(){
-    if(document.hidden) return;
+    if(document.hidden)return;
     var busy=el('sendBtn')?.classList.contains('streaming');
-    if(busy){ clearTimeout(doneTimer);
+    if(busy){clearTimeout(doneTimer);
       var t=(document.querySelector('.messages .msg:last-child')?.textContent||'');
       set(/antigravity|queued|working/i.test(t)?'working':'thinking');
-    } else if(state==='thinking'||state==='working'){
-      set('done'); clearTimeout(doneTimer); doneTimer=setTimeout(function(){set('idle');},1800);
+    }else if(state==='thinking'||state==='working'){
+      set('done');clearTimeout(doneTimer);doneTimer=setTimeout(function(){set('idle');},1800);
     }
   },700);
+  kick();
 })();
