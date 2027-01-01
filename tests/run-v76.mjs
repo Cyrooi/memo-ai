@@ -44,7 +44,7 @@ new Function('document', 'window', script)({ getElementById: id => els[id], addE
 ok((els.tabH._l.click||[]).length===1 && (els.search._l.click||[]).length===1, 'handlers bound');
 // Hotels tab click
 clickEl('tabH');
-ok(els.hotelBox.hidden === false && els.flightBox.hidden === true, 'Hotels tab shows hotel box, hides flights');
+ok(!/\.hidden\s*=/.test(fb.html), 'CSS radio owns tab visibility, JS never sets hidden (v82)');
 ok(els.tabH.classList.contains('on') && !els.tabF.classList.contains('on'), 'Hotels tab highlighted');
 ok(/Hotels in Dubai/.test(els.hotelResults.innerHTML) && /Palm View Resort/.test(els.hotelResults.innerHTML), 'hotel results render on tab click');
 ok(/3 hotels found/.test(els.status.textContent), 'hotel status visible change');
@@ -53,7 +53,7 @@ els.city.value = 'Goa'; clickEl('searchH');
 ok(/Hotels in Goa/.test(els.hotelResults.innerHTML), 'Search hotels re-renders for new city');
 // Flights tab + search click
 clickEl('tabF');
-ok(els.flightBox.hidden === false && els.hotelBox.hidden === true, 'Flights tab back');
+ok(/3 flights found|Flights/.test(els.status.textContent), 'Flights tab back (CSS radio)');
 els.date.value = ''; clickEl('search'); // empty date must self-heal
 ok(els.date.value === today7, 'empty date self-heals to default');
 ok(/Chennai \(MAA\) → Dubai \(DXB\)/.test(els.results.innerHTML) && /Emirates/.test(els.results.innerHTML), 'flight results render on search click');
@@ -63,6 +63,6 @@ clickEl('swap');
 ok(els.from.value === 'Dubai (DXB)' && /Dubai \(DXB\) → Chennai/.test(els.results.innerHTML), 'swap + re-search works');
 
 // version / preserved
-ok(app.includes("APP_VERSION = 'v81'") && sw.includes("CACHE_VERSION = 'v81'") && idx.includes('app.js?v=81'), 'v77 version consistent');
+ok(app.includes("APP_VERSION = 'v82'") && sw.includes("CACHE_VERSION = 'v82'") && idx.includes('app.js?v=82'), 'v77 version consistent');
 ok(!/bunny/i.test(app + idx), 'no bunny');
 console.log(`v77 ${n}/${n} pass`);

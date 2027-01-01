@@ -17,18 +17,18 @@ ok(!/<script/i.test(noJs), 'scripts fully stripped for no-JS test');
 // Radio tabs: inputs precede .wrap (sibling selector reach), labels point at them
 ok(/<input[^>]*type="radio"[^>]*id="tab-flights"[^>]*checked/.test(noJs), 'flights radio checked by default');
 ok(/<input[^>]*type="radio"[^>]*id="tab-hotels"/.test(noJs), 'hotels radio present');
-ok(noJs.indexOf('id="tab-hotels"') < noJs.indexOf('class="wrap"'), 'tab radios precede .wrap (CSS ~ can reach)');
+ok(noJs.indexOf('class="wrap"') < noJs.indexOf('id="tab-hotels"') && noJs.indexOf('id="tab-hotels"') < noJs.indexOf('id="hotelBox"'), 'tab radios inside .wrap before boxes (v82)');
 ok(/<label for="tab-flights" id="tabF">/.test(noJs) && /<label for="tab-hotels" id="tabH">/.test(noJs), 'tab labels tap the radios');
-ok(/#tab-hotels:checked~\.wrap #hotelBox\{display:block\}/.test(noJs), 'CSS: hotels radio shows hotel box');
-ok(/#tab-hotels:checked~\.wrap #flightBox\{display:none\}/.test(noJs), 'CSS: hotels radio hides flight box');
-ok(/#hotelBox\{display:none\}/.test(noJs), 'hotel box hidden until tab tapped');
+ok(/#tab-hotels:checked~#hotelBox\{display:block\}/.test(noJs), 'CSS: hotels radio shows hotel box');
+ok(/#tab-hotels:checked~#flightBox\{display:none\}/.test(noJs), 'CSS: hotels radio hides flight box');
+ok(/#hotelBox\{display:none;min-height:320px\}/.test(noJs), 'hotel box hidden until tab, cannot collapse');
 ok(/label\[for="tab-hotels"\]\{background:#f97316/.test(noJs), 'active tab highlighted by CSS');
 // Checkbox swap with pre-rendered second state
 ok(/<input[^>]*type="checkbox" id="swap-state">/.test(noJs), 'swap checkbox present');
 ok(/<label class="swapbtn" for="swap-state" id="swap"/.test(noJs) && /for="swap-state" id="swap2"/.test(noJs), 'both swap labels toggle checkbox');
 ok(/route-swapped/.test(noJs) && /value="Dubai \(DXB\)"/.test(noJs) && /value="Chennai \(MAA\)"/.test(noJs), 'swapped route pre-rendered DXB->MAA');
-ok(/#swap-state:checked~\.wrap \.route-swapped\{display:grid\}/.test(noJs), 'CSS: swap shows swapped route');
-ok(/#swap-state:checked~\.wrap #results-swapped/.test(noJs) && /Dubai \(DXB\) → Chennai \(MAA\)/.test(noJs), 'swapped results pre-rendered');
+ok(/#swap-state:checked~#flightBox \.route-swapped\{display:grid\}/.test(noJs), 'CSS: swap shows swapped route');
+ok(/#swap-state:checked~#flightBox #results-swapped/.test(noJs) && /Dubai \(DXB\) → Chennai \(MAA\)/.test(noJs), 'swapped results pre-rendered');
 ok(/status-swapped/.test(noJs), 'swapped status line pre-rendered');
 // Anchor search to pre-rendered results + :target highlight
 ok(/<a class="searchbtn search-normal" id="search" href="#results">Search flights<\/a>/.test(noJs), 'search flights is anchor to results');
@@ -56,7 +56,7 @@ ok(/NO-JS FIRST CONTROLS/.test(buildScaffold(task, prompt)), 'scaffold teaches n
 const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-ok(app.includes("APP_VERSION = 'v81'") && sw.includes("CACHE_VERSION = 'v81'") && idx.includes('app.js?v=81'), 'v81 version consistent');
-ok(idx.includes('memo-world.js?v=81') && fs.existsSync(new URL('../memo-world.js', import.meta.url)), 'v80 world hub included');
+ok(app.includes("APP_VERSION = 'v82'") && sw.includes("CACHE_VERSION = 'v82'") && idx.includes('app.js?v=82'), 'v81 version consistent');
+ok(idx.includes('memo-world.js?v=82') && fs.existsSync(new URL('../memo-world.js', import.meta.url)), 'v80 world hub included');
 ok(/62dvh/.test(fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8')), 'v79 mobile dvh preview included');
 console.log(`\nv81 no-JS: ${n}/${n} pass`);

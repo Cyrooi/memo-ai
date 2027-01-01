@@ -22,5 +22,5 @@ const bad = assessBuildQuality('<!doctype html><html><head><meta name="viewport"
 ok(!bad.ok&&bad.hard.some(h=>/uncapped devicePixelRatio/.test(h)),'gate rejects uncapped DPR');
 const fb = fallbackBuild(classifyTask('build 3d india map with car'),'india map car');
 ok(/Math\.min\(devicePixelRatio\|\|1,1\.5\)/.test(fb.html),'fallback map DPR capped');
-ok(/v=81/.test(idx)&&/62dvh/.test(styles),'v79 assets + dvh preview');
+ok(/v=82/.test(idx)&&/62dvh/.test(styles),'v79 assets + dvh preview');
 console.log(`\nv79 mobile: ${n}/${n} pass`);

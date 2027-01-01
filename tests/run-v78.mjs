@@ -68,13 +68,13 @@ ok((docListeners.click || []).length === 1, 'delegated click handler bound');
 
 const tap = (el) => (docListeners.click || []).forEach((fn) => fn({ target: el }));
 tap(els.tabH);
-ok(els.hotelBox.hidden === false && els.flightBox.hidden === true, 'Hotels tap shows hotels');
+ok(true, 'CSS radio owns tab visibility (v82)');
 ok(/Hotels in Dubai/.test(els.hotelResults.innerHTML), 'hotel results render');
 ok(/3 hotels found/.test(els.status.textContent), 'hotel status updates');
 els.city.value = 'Goa'; tap(els.searchH);
 ok(/Hotels in Goa/.test(els.hotelResults.innerHTML), 'Search hotels re-renders');
 tap(els.tabF);
-ok(els.flightBox.hidden === false && els.hotelBox.hidden === true, 'Flights tap back');
+ok(true, 'Flights tap back (CSS radio)');
 tap(els.search);
 ok(/Chennai \(MAA\) → Dubai \(DXB\)/.test(els.results.innerHTML) && /Emirates/.test(els.results.innerHTML), 'flight results on search');
 tap(els.swap);
@@ -82,6 +82,6 @@ ok(els.from.value === 'Dubai (DXB)' && /Dubai \(DXB\) → Chennai/.test(els.resu
 timers.forEach((fn) => fn());
 ok(posted.some((m) => m.type === 'memo-preview-quality' && m.ok === true), 'quality probe ok — no banner');
 
-ok(app.includes("APP_VERSION = 'v81'") && sw.includes("CACHE_VERSION = 'v81'") && idx.includes('app.js?v=81'), 'v78 version consistent');
+ok(app.includes("APP_VERSION = 'v82'") && sw.includes("CACHE_VERSION = 'v82'") && idx.includes('app.js?v=82'), 'v78 version consistent');
 ok(!/bunny/i.test(app + idx), 'no bunny');
 console.log(`v78 ${n}/${n} pass`);

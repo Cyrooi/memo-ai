@@ -7,5 +7,5 @@ ok(!all.some(x=>/deepseek|405b|cerebras|cohere/i.test(x)),'no dead/fake DeepSeek
 ok(TASK_LADDERS.complex[0][1].includes('glm'),'complex best-first GLM');
 for(const [p,m] of Object.values(TASK_LADDERS).flat())ok(isKnownFreeModel(p,m),'known free '+p+' '+m);
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
-ok(/APP_VERSION = 'v81'/.test(app),'v73 version');
+ok(/APP_VERSION = 'v82'/.test(app),'v73 version');
 console.log(`v73 ${n}/${n} pass`);

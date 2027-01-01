@@ -27,7 +27,7 @@ r=await W.answer('latest news India',{fetchFn:mock});ok(/India headline/.test(r.
 r=await W.answer('MAA airport code');ok(/Chennai/.test(r.content),'airport reverse MAA');
 r=await W.answer('weather in Nowhere',{fetchFn:async()=>({ok:false,status:500,json:async()=>({})})});ok(r===null,'live fail falls back null');
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');const idx=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');const wf=fs.readFileSync(new URL('../.github/workflows/pages.yml',import.meta.url),'utf8');
-ok(app.includes("APP_VERSION = 'v81'")&&idx.includes('memo-world.js?v=81'),'v80 wired mobile app');
+ok(app.includes("APP_VERSION = 'v82'")&&idx.includes('memo-world.js?v=82'),'v80 wired mobile app');
 ok(wf.includes('memo-world.js'),'workflow stages memo-world');
 ok(app.includes('Memo World · live data')&&app.includes('assistantMsg.sources = worldHit.sources'),'app direct answer + source cards');
 console.log(`\nv80 world: ${n}/${n} pass`);
