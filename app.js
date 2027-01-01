@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=87';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=88';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=87';
+} from './web-tools.js?v=88';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,27 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=87';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=87';
+} from './agent-tools.js?v=88';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=88';
 
-const APP_VERSION = 'v87';
+const APP_VERSION = 'v88';
+// v88: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
+// must never replay after an update; purge every older cache on version change.
+const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
+const CACHE_VERSION_KEY = 'memo-ai:cacheVersion';
+function invalidateStaleCaches(storage) {
+  try {
+    const s = storage || localStorage;
+    if (s.getItem(CACHE_VERSION_KEY) === APP_VERSION) return false;
+    const stale = [];
+    for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k && /answerCache|buildCache/.test(k) && k !== ANSWER_CACHE_KEY) stale.push(k); }
+    stale.forEach((k) => s.removeItem(k));
+    s.removeItem('memo-ai:v72:answerCache');
+    s.setItem(CACHE_VERSION_KEY, APP_VERSION);
+    return true;
+  } catch { return false; }
+}
+const isBuildPrompt = (s) => /\b(build|create|make|design|develop|code)\b[^.?!]{0,80}\b(website|web ?site|app|page|game|dashboard|demo|preview|html|travel|hotel|flight)/i.test(String(s||'')) || /makemytrip|make my trip|skytrip/i.test(String(s||''));
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -1485,7 +1502,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=87' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=88' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2117,7 +2134,7 @@ function parseAgentCommand(raw) {
   m = text.match(/^word count[:\s]+([\s\S]+)$/i);
   if (m) { const r = wordCountText(m[1]); return { reply: r.ok ? r.text : r.reason, tool: 'Word count' }; }
   m = text.match(/^(?:please\s+)?(?:find|search my (?:stuff|device|notes|chats|memos)|look up in my (?:stuff|notes))[:\s]+(.+)$/i);
-  if (m && !text.endsWith('?')) {
+  if (m && !text.endsWith('?') && !/\b(hotels?|flights?|tickets?|fares?|travel|trip|tour|holiday|booking|restaurant|weather|news|price)\b/i.test(m[1])) { // external intent, not device search
     return { reply: findEverythingText({ chats, memos, memories, tasks, reminders, calendarEvents, goals, habits, savedPrompts, artifacts, projects, savedMessages, checklists, focusSessions, readingList, expenses, people, countdowns, bills, lifeItems }, m[1].trim()), tool: 'Find everything' };
   }
   if (/^(my reminders|show( my)? reminders|list reminders)\??$/.test(lower)) {
@@ -2142,7 +2159,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=87' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=88' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5148,14 +5165,15 @@ async function regenerateReply(msg) {
 
 // v75 local airport codes (IATA) — instant, offline, no provider needed.
 const AIRPORT_CODES = {chennai:'MAA',delhi:'DEL','new delhi':'DEL',mumbai:'BOM',bengaluru:'BLR',bangalore:'BLR',hyderabad:'HYD',kolkata:'CCU',kochi:'COK',goa:'GOI',pune:'PNQ',ahmedabad:'AMD',jaipur:'JAI',lucknow:'LKO',coimbatore:'CJB',madurai:'IXM',trichy:'TRZ',tiruchirappalli:'TRZ',thiruvananthapuram:'TRV',trivandrum:'TRV',calicut:'CCJ',kozhikode:'CCJ',mangalore:'IXE',mysore:'MYQ',mysuru:'MYQ',vizag:'VTZ',visakhapatnam:'VTZ',vijayawada:'VGA',tirupati:'TIR',indore:'IDR',bhopal:'BHO',nagpur:'NAG',surat:'STV',vadodara:'BDQ',rajkot:'RAJ',udaipur:'UDR',jodhpur:'JDH',amritsar:'ATQ',chandigarh:'IXC',dehradun:'DED',varanasi:'VNS',patna:'PAT',guwahati:'GAU',bhubaneswar:'BBI',ranchi:'IXR',raipur:'RPR',dubai:'DXB','abu dhabi':'AUH',sharjah:'SHJ',doha:'DOH',singapore:'SIN','kuala lumpur':'KUL',bangkok:'BKK',colombo:'CMB',male:'MLE',kathmandu:'KTM',london:'LHR',paris:'CDG','new york':'JFK',toronto:'YYZ',sydney:'SYD',melbourne:'MEL',tokyo:'HND','hong kong':'HKG',jakarta:'CGK',manila:'MNL',riyadh:'RUH',jeddah:'JED',kuwait:'KWI',muscat:'MCT',bahrain:'BAH'};
+const AIRPORT_NAMES = {chennai:'Chennai International Airport',delhi:'Indira Gandhi International Airport','new delhi':'Indira Gandhi International Airport',mumbai:'Chhatrapati Shivaji Maharaj International Airport',bengaluru:'Kempegowda International Airport',bangalore:'Kempegowda International Airport',hyderabad:'Rajiv Gandhi International Airport',kolkata:'Netaji Subhas Chandra Bose International Airport',kochi:'Cochin International Airport',goa:'Goa International Airport (Dabolim)',pune:'Pune International Airport',ahmedabad:'Sardar Vallabhbhai Patel International Airport',jaipur:'Jaipur International Airport',dubai:'Dubai International Airport','abu dhabi':'Zayed International Airport',sharjah:'Sharjah International Airport',doha:'Hamad International Airport',singapore:'Singapore Changi Airport','kuala lumpur':'Kuala Lumpur International Airport',bangkok:'Suvarnabhumi Airport',colombo:'Bandaranaike International Airport',london:'London Heathrow Airport',paris:'Paris Charles de Gaulle Airport','new york':'John F. Kennedy International Airport',tokyo:'Tokyo Haneda Airport','hong kong':'Hong Kong International Airport',sydney:'Sydney Kingsford Smith Airport',toronto:'Toronto Pearson International Airport'};
 function lookupAirportCode(text) {
   const t = String(text || '').toLowerCase();
   if (!/airport code|iata code|code for .* airport/.test(t)) return null;
   const cities = Object.keys(AIRPORT_CODES).sort((a,b)=>b.length-a.length);
   for (const city of cities) {
     if (t.includes(city)) {
-      const name = city.replace(/\b\w/g, (c) => c.toUpperCase());
-      return `${name} airport code is **${AIRPORT_CODES[city]}**.`;
+      const name = AIRPORT_NAMES[city] || `${city.replace(/\b\w/g, (c) => c.toUpperCase())} International Airport`;
+      return `**${name}** — airport code **${AIRPORT_CODES[city]}**.`;
     }
   }
   return null;
@@ -5531,10 +5549,10 @@ async function sendMessage(text, { allowStop = false } = {}) {
           assistantMsg.pending = false;
           return;
         }
-        const cache = loadJson('memo-ai:v72:answerCache', {});
+        const cache = isBuildPrompt(clean) ? {} : loadJson(ANSWER_CACHE_KEY, {});
         const key = clean.toLowerCase().replace(/\s+/g, ' ').trim();
         const cached = cache[key];
-        if (cached && Date.now() - cached.at < 7 * 864e5) {
+        if (cached && cached.v === APP_VERSION && !isBuildPrompt(clean) && Date.now() - cached.at < 7 * 864e5) {
           assistantMsg.provider = 'Memo cache · instant';
           assistantMsg.content = cached.text;
           assistantMsg.pending = false;
@@ -5829,12 +5847,12 @@ async function sendMessage(text, { allowStop = false } = {}) {
       });
     }
     try {
-      if (assistantMsg.qualityState === 'passed' && assistantMsg.content && !assistantMsg.sources?.length && clean.length <= 220) {
-        const cache = loadJson('memo-ai:v72:answerCache', {});
-        cache[clean.toLowerCase().replace(/\s+/g, ' ').trim()] = { text: assistantMsg.content, at: Date.now() };
+      if (assistantMsg.qualityState === 'passed' && assistantMsg.content && !assistantMsg.sources?.length && clean.length <= 220 && !isBuildPrompt(clean)) {
+        const cache = loadJson(ANSWER_CACHE_KEY, {});
+        cache[clean.toLowerCase().replace(/\s+/g, ' ').trim()] = { text: assistantMsg.content, at: Date.now(), v: APP_VERSION };
         const keys = Object.keys(cache);
         if (keys.length > 100) keys.slice(0, keys.length - 100).forEach((k) => delete cache[k]);
-        saveJson('memo-ai:v72:answerCache', cache);
+        saveJson(ANSWER_CACHE_KEY, cache);
       }
     } catch {}
     if (assistantMsg.notice) assistantMsg.provider = `${assistantMsg.provider || 'Memo Ai'} · ⚠️ ${assistantMsg.notice}`;
@@ -7925,7 +7943,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=87','./memo-ops.js?v=87','./memo-plus.js?v=87','./memo-connect.js?v=87','./sherpa-voice.js?v=87'];
+const LAZY_MODULES = ['./memo-brain.js?v=88','./memo-ops.js?v=88','./memo-plus.js?v=88','./memo-connect.js?v=88','./sherpa-voice.js?v=88'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -7948,6 +7966,7 @@ function loadLazyModules() {
 
 // Init
 function init() {
+  invalidateStaleCaches();
   // v70 instant chat: bind + render messages first, mark ready, defer the rest.
   try {
     const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);

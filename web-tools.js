@@ -333,7 +333,7 @@ export function buildSearchQuery(text, previousUserMessages = '') {
 
 const OPEN_METEO_GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const OPEN_METEO_WEATHER_URL = 'https://api.open-meteo.com/v1/forecast';
-const EXCHANGE_RATE_URL = 'https://open.er-api.com/v6/latest';
+const EXCHANGE_RATE_URL = 'https://open.er-api.com/v6/latest'; // v88 single currency source — same as memo-world.js, rates never disagree
 
 function getRegionInfo() {
   const lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
