@@ -36,6 +36,8 @@
     if (/^\/?(?:methods|lessons|my\s+methods|what\s+have\s+you\s+learned)\??$/i.test(t)) return { kind: "learn-list", query: "" };
     m = t.match(/^(?:forget|delete)\s+(?:method|lesson)\s+(\d+)$/i);
     if (m) return { kind: "learn-forget", query: m[1] };
+    m = t.match(/^\/?(?:youtube|yt)(?:\s+(?:ai|tech|saved|batch|list))?(?:[:\s]+(.+))?$/i) || t.match(/^(?:search\s+)?(?:my\s+)?youtube\s+(?:ai|tech|saved)(?:\s+for)?[:\s]*(.*)$/i);
+    if (m) return { kind: "youtube-batch", query: clean(m[1] || "") };
     if (/^\/?plugins?\??$/i.test(t)) return { kind: "plugins-help", query: "" };
     return null;
   }
@@ -166,8 +168,23 @@
     };
   }
 
+
+  // ---- YouTube AI/tech saved batch (82, saved 2027-01-01, searchable, no removal) ----
+  const YT_BATCH = [
+    {list:"Watch Later",count:2,items:["Antigravity 3D Shorts","Broken Phone Mini PC"],topics:["antigravity","3d","phone","mini pc","hardware"]},
+    {list:"Saved Shorts",count:8,items:["Free AI","Claude apps/skills","AI agents","every AI model free"],topics:["free ai","claude","skills","agents","models","shorts"]},
+    {list:"Liked",count:72,items:["Claude","AI agents","GitHub repos","free APIs","coding","Windows/laptop tech"],topics:["claude","agents","github","api","coding","windows","laptop","tech"]},
+  ];
+  function youtubeBatch(q){
+    const query=clean(q).toLowerCase();
+    const exact=YT_BATCH.filter(b=>query&&b.list.toLowerCase().includes(query)); const hits=exact.length?exact:YT_BATCH.filter(b=>!query||query==="all"||b.list.toLowerCase().includes(query)||b.items.join(" ").toLowerCase().includes(query)||b.topics.some(t=>t.includes(query)||query.includes(t)));
+    const show=hits.length?hits:YT_BATCH;
+    const total=YT_BATCH.reduce((a,b)=>a+b.count,0);
+    return {content:`**▶️ YouTube AI/Tech batch — ${total} saved** (2027-01-01, nothing removed)\n\n`+show.map(b=>`**${b.list} · ${b.count}**\n`+b.items.map(i=>`- ${i}`).join("\n")).join("\n\n")+`\n\nSearch: \`youtube claude\` · \`youtube agents\` · \`youtube github\` · \`youtube shorts\` · \`youtube all\``,provider:"Memo Plugins · YouTube batch",sources:[]};
+  }
+
   const HELP = {
-    content: "**Memo plugins** (free, mobile, no login)\n\n- 🔴 **Live social** — paste an X post link, or `social: AI news`\n- 🌐 **Reach research** — `reach: best free LLM APIs` (GitHub + HN + Wikipedia + news)\n- 🧠 **Active learning** — `learn: always …`, then `my methods`\n- 🕵️ **Skill Scout** — `scout: video editing` (vetted, never auto-installs)",
+    content: "**Memo plugins** (free, mobile, no login)\n\n- 🔴 **Live social** — paste an X post link, or `social: AI news`\n- 🌐 **Reach research** — `reach: best free LLM APIs` (GitHub + HN + Wikipedia + news)\n- 🧠 **Active learning** — `learn: always …`, then `my methods`\n- 🕵️ **Skill Scout** — `scout: video editing` (vetted, never auto-installs)\n- ▶️ **YouTube AI/Tech batch** — `youtube` / `youtube claude` (82 saved, searchable)\n- ⚡ **Power Plugins v114** — say `power` (Superpowers, GSD, security, design, briefing, free tools, token saver, meeting, video director, GitHub map)",
     provider: "Memo Plugins · on this device", sources: [],
   };
 
@@ -182,12 +199,13 @@
       if (d.kind === "learn-save") return learnSave(d.query, opts);
       if (d.kind === "learn-list") return learnList(opts);
       if (d.kind === "learn-forget") return learnForget(d.query, opts);
+      if (d.kind === "youtube-batch") return youtubeBatch(d.query);
       if (d.kind === "plugins-help") return HELP;
     } catch (e) { if (signal?.aborted) throw e; return null; }
     return null;
   }
 
-  const api = { detect, answer, recall, methods, vetRepo, version: "82" };
+  const api = { detect, answer, recall, methods, vetRepo, youtubeBatch, YT_BATCH, version: "114" };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.MemoPlugins = api;
 })(typeof window !== "undefined" ? window : globalThis);

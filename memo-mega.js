@@ -1,4 +1,4 @@
-// Memo Ai v111 Mega: guard, speed, offline queue, result-only, health.
+// Memo Ai v112 Mega: guard, speed, offline queue, result-only, health.
 (function(){
 'use strict';
 const Q='memo-ai:megaQueue',H='memo-ai:megaHealth',P='memo-ai:providerScore';
@@ -9,7 +9,7 @@ function wantsCode(s){return /\b(show|give|write|send).{0,20}\b(code|python|java
 function cleanResult(text,ask){let t=scrub(text||'');if(!wantsCode(ask)){/* keep build code in data; render layer hides it */t=t.replace(/^\s*at\s+.+:\d+:\d+.*$/gm,'');t=t.replace(/\{"(?:error|message|code)"[\s\S]{0,500}?\}/g,'')}return t.replace(/\n{3,}/g,'\n\n').trim()}
 function intent(s){s=String(s||'').toLowerCase();if(/^(mega|power|deep health|full health|status deep)\b/.test(s))return'mega';if(/\b(book|buy|pay|send email|delete|publish)\b/.test(s))return'approval';if(/\b(build|make|create).*(app|website|game|tool)\b/.test(s))return'build';if(/\b(weather|flight|hotel|price|news|today|latest)\b/.test(s))return'live';if(/\b(remember|my name|i live|i work)\b/.test(s))return'memory';return'chat'}
 function command(s){return /^\s*(mega|power mode|deep health|full health|mega status)\s*$/i.test(s||'')}
-function panel(env){env=env||{};const q=ls.get(Q,[]);return ['**Memo Mega v111 — strongest free mode**','- Results only in chat; code hidden backend unless you ask','- Error → different model family → infinity rounds → Antigravity handoff','- Self-heal + self-repair + worst-task verify + build check','- Offline queue: '+q.length+' waiting','- Online: '+(env.online===false?'no':'yes')+' · Installed: '+(env.standalone?'yes':'browser'),'','Say **worst: <hard task>**, **fix yourself**, **antigravity**, or just ask normally.'].join('\n')}
+function panel(env){env=env||{};const q=ls.get(Q,[]);return ['**Memo Mega v112 — strongest free mode**','- Results only in chat; code hidden backend unless you ask','- Error → different model family → infinity rounds → Antigravity handoff','- Self-heal + self-repair + worst-task verify + build check','- Offline queue: '+q.length+' waiting','- Online: '+(env.online===false?'no':'yes')+' · Installed: '+(env.standalone?'yes':'browser'),'','Say **worst: <hard task>**, **fix yourself**, **antigravity**, or just ask normally.'].join('\n')}
 function queue(text){const q=ls.get(Q,[]);q.push({text:scrub(text).slice(0,4000),at:Date.now()});ls.set(Q,q.slice(-20));return q.length}
 function dequeue(){const q=ls.get(Q,[]);const x=q.shift();ls.set(Q,q);return x||null}
 function score(provider,ok,ms){if(!provider)return;const s=ls.get(P,{});const k=String(provider).slice(0,60);const r=s[k]||{ok:0,fail:0,ms:0,n:0};ok?r.ok++:r.fail++;if(ms){r.ms+=ms;r.n++}s[k]=r;ls.set(P,s);return r}

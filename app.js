@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=111';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=116';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=111';
+} from './web-tools.js?v=116';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=111';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=111';
+} from './agent-tools.js?v=116';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=116';
 
-const APP_VERSION = 'v111';
+const APP_VERSION = 'v116';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1521,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=111' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=116' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=111' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=116' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2557,6 +2557,32 @@ function renderAgentSteps(msg) {
   ).join('');
   return wrap;
 }
+// v116 Muse Loop: visible short progress. Pending = steps expanded;
+// done = one collapsed ✓ line (tap to expand). Result stays clean.
+function renderLoopSteps(msg) {
+  if (!Array.isArray(msg.loopSteps) || !msg.loopSteps.length) return null;
+  const icon = { done: '✓', running: '…', waiting: '○', failed: '✕', skipped: '–' };
+  const rows = msg.loopSteps.map((st) =>
+    `<div class="loop-step loop-step-${escapeHtml(st.status || 'waiting')}"><span class="loop-step-icon" aria-hidden="true">${icon[st.status] || '•'}</span><span><b>${escapeHtml(st.label)}</b>${st.note ? ` <span class="loop-step-note">${escapeHtml(st.note)}</span>` : ''}</span></div>`
+  ).join('');
+  if (msg.pending) {
+    const wrap = document.createElement('div');
+    wrap.className = 'loop-steps';
+    wrap.setAttribute('aria-label', 'Memo progress: understand, plan, tools, build, test, verify, repair, result');
+    wrap.setAttribute('aria-live', 'polite');
+    wrap.innerHTML = rows;
+    return wrap;
+  }
+  const det = document.createElement('details');
+  det.className = 'loop-steps loop-steps-done';
+  const sum = document.createElement('summary');
+  sum.textContent = window.MemoLoop?.summary(msg.loopSteps) || '✓ Result';
+  det.appendChild(sum);
+  const body = document.createElement('div');
+  body.innerHTML = rows;
+  det.appendChild(body);
+  return det;
+}
 let pendingFilesRestored = false;
 function persistPendingFiles() {
   try {
@@ -2870,13 +2896,13 @@ function renderMarkdown(raw, { builtSaved = false, streaming = false, showCode =
       codeBlocks.push(`<div class="code-block artifact-card result-card result-building"><div class="result-card-head"><span class="artifact-card-title">✨ ${title}</span></div><div class="artifact-building">Building your result…</div></div>`);
     } else if (previewable) {
       codeBlocks.push(
-        `<div class="code-block artifact-card result-card"><div class="result-card-head"><span class="artifact-card-title">✨ ${title}${builtSaved ? ' · saved' : ''}</span><button class="code-copy-btn code-run-btn result-primary" type="button" data-open-html="${idx}">Open</button></div><div class="html-preview artifact-live" data-preview-box="${idx}" data-auto-preview="${idx}"><div class="artifact-building">Building your preview…</div></div>${hint ? `<p class="result-hint">${hint}</p>` : ''}<div class="result-actions"><button class="code-copy-btn result-secondary" type="button" data-save-artifact="${idx}">Save</button><button class="code-copy-btn result-secondary" type="button" data-download-html="${idx}">Download</button><button class="code-copy-btn result-secondary" type="button" data-publish-html="${idx}" title="Publish a public share link (asks first)">Publish</button>${showCodeBtn}</div>${codeBox}</div>`
+        `<div class="code-block artifact-card result-card"><div class="result-card-head"><span class="artifact-card-title">✨ ${title}</span><button class="code-copy-btn code-run-btn result-primary" type="button" data-open-html="${idx}">Open</button></div><div class="html-preview artifact-live" data-preview-box="${idx}" data-auto-preview="${idx}"><div class="artifact-building">Building your preview…</div></div>${showCode ? codeBox : ''}</div>`
       );
     } else if (kind === 'readable' && !showCode) {
       codeBlocks.push(`<div class="code-block result-card result-readable"><div class="result-card-head"><span class="artifact-card-title">${title}</span></div><div class="result-readable-body">${escapeHtml(cleanCode).replace(/\n/g, '<br>')}</div></div>`);
     } else {
       codeBlocks.push(
-        `<div class="code-block result-card"><div class="result-card-head"><span class="artifact-card-title">${runnable ? '▶️' : '✨'} ${title}</span>${runnable ? `<button class="code-copy-btn code-run-btn result-primary" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}</div>${runnable ? `<pre class="code-run-output result-output" data-run-output="${idx}" hidden></pre>` : ''}${hint ? `<p class="result-hint">${hint}</p>` : ''}<div class="result-actions"><button class="code-copy-btn result-secondary" type="button" data-save-artifact="${idx}">Save</button><button class="code-copy-btn result-secondary" type="button" data-copy-code="${idx}">Copy</button>${showCodeBtn}</div>${codeBox}</div>`
+        `<div class="code-block result-card"><div class="result-card-head"><span class="artifact-card-title">${runnable ? '▶️' : '✨'} ${title}</span>${runnable ? `<button class="code-copy-btn code-run-btn result-primary" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}</div>${runnable ? `<pre class="code-run-output result-output" data-run-output="${idx}" hidden></pre>` : ''}${showCode ? codeBox : ''}</div>`
       );
     }
     return token;
@@ -4495,7 +4521,7 @@ function mountHtmlPreview(box, code) {
   const frame = document.createElement('iframe');
   frame.className = 'html-preview-frame';
   frame.title = 'Built preview (sandboxed)';
-  frame.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('scrolling', 'yes');
+  frame.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
   setPreviewFrameSrc(frame, code || box._memoCode || '', false);
   box.innerHTML = '';
   box.appendChild(frame);
@@ -4562,21 +4588,15 @@ function unmountHtmlPreview(box) {
   delete box.dataset.mounted; mountedPreviewCount = Math.max(0, mountedPreviewCount - 1);
   const oldFrame = box.querySelector('iframe');
   if (oldFrame?._memoBlobUrl) { try { URL.revokeObjectURL(oldFrame._memoBlobUrl); } catch (_) {} }
-  box.innerHTML = '<div class="artifact-building">Preview paused — scroll back to run it</div>';
+  box.innerHTML = '<div class="artifact-building">Loading result…</div>';
 }
 let htmlPreviewObserver = null;
 let mountedPreviewCount = 0;
-function showTapToLoadPreview(box, code) {
-  if (box.dataset.mounted || box.querySelector('.preview-tap-btn')) return;
-  box.innerHTML = '';
-  const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = 'preview-tap-btn show-earlier-btn';
-  btn.textContent = '▶ Tap to load preview (keeps Memo fast)';
-  btn.addEventListener('click', () => mountHtmlPreview(box, code));
-  box.appendChild(btn);
-}
+function showTapToLoadPreview(box, code) { mountHtmlPreview(box, code); }
 function maybeMountPreview(box, code) {
-  if (SAFE_MODE || String(code || '').length > 60000 || mountedPreviewCount >= 1) { showTapToLoadPreview(box, code); return; }
+  // v116: exact result auto-loads in chat. Never tap-to-load, never paused
+  // placeholder. Older heavy previews unmount off-screen (observer), the
+  // newest/visible result always mounts immediately.
   mountHtmlPreview(box, code);
 }
 function observeHtmlPreview(box, code) {
@@ -4591,6 +4611,7 @@ function observeHtmlPreview(box, code) {
     }, { rootMargin: '320px' });
   }
   htmlPreviewObserver.observe(box);
+  mountHtmlPreview(box, code); // v116 immediate auto-load, IO only for off-screen heavy pause
   // v56: boxes are observed while detached (before append/replaceWith) and
   // inside content-visibility subtrees; iOS Safari may then never fire IO.
   // Fallback: after insertion, mount directly if already near the screen.
@@ -4684,6 +4705,8 @@ function createMessageNode(msg) {
     head.appendChild(prov);
   }
   wrapper.appendChild(head);
+  const loopEl = renderLoopSteps(msg);
+  if (loopEl) wrapper.appendChild(loopEl);
   const stepsEl = renderAgentSteps(msg);
   if (stepsEl) wrapper.appendChild(stepsEl);
   if (msg.qualityState === 'failed' || msg.qualityState === 'unverified') {
@@ -4755,7 +4778,7 @@ function createMessageNode(msg) {
         const frame = document.createElement('iframe');
         frame.className = 'html-preview-frame';
         frame.title = 'HTML preview (sandboxed)';
-        frame.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('scrolling', 'yes');
+        frame.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
         frame.setAttribute('loading', 'lazy');
         setPreviewFrameSrc(frame, rendered.rawCodes[idx] || '', false);
         box.innerHTML = '';
@@ -5060,6 +5083,11 @@ function createMessageNode(msg) {
       meta.appendChild(saveMemoBtn);
     }
 
+    // v116 no clutter: Copy + More only; rest hidden until More tapped.
+    const moreBtn=document.createElement('button');moreBtn.type='button';moreBtn.className='msg-action-btn';moreBtn.textContent='More';moreBtn.setAttribute('aria-expanded','false');
+    [...meta.children].slice(1).forEach(el=>{el.hidden=true;el.dataset.moreAction='1';});
+    moreBtn.addEventListener('click',()=>{const open=moreBtn.getAttribute('aria-expanded')==='true';moreBtn.setAttribute('aria-expanded',String(!open));moreBtn.textContent=open?'More':'Less';meta.querySelectorAll('[data-more-action]').forEach(el=>el.hidden=open);});
+    meta.appendChild(moreBtn);
     wrapper.appendChild(meta);
 
     // Follow-up chips (v28): only under the latest reply, so tapping one
@@ -5067,7 +5095,7 @@ function createMessageNode(msg) {
     const activeChat = getActiveChat();
     const isLastMsg = !!activeChat && activeChat.messages[activeChat.messages.length - 1]?.id === msg.id;
     const hasImages = Array.isArray(msg.images) && msg.images.length > 0;
-    if (isLastMsg && !msg.error && !hasImages) {
+    if (isLastMsg && !msg.error && !hasImages && !/```html|<!doctype|<html/i.test(msg.content)) {
       const priorUser = [...activeChat.messages].slice(0, activeChat.messages.findIndex((m) => m.id === msg.id)).reverse().find((m) => m.role === 'user');
       const suggestions = followUpSuggestions(msg.content, { context: priorUser?.content || '' });
       if (suggestions.length) {
@@ -5132,6 +5160,14 @@ function updateStreamingNode(msg) {
         head.appendChild(span);
       }
     }
+  }
+  if (Array.isArray(msg.loopSteps) && msg.loopSteps.length) {
+    const phase = window.MemoLoop?.infer(msg.provider);
+    if (phase) msg.loopSteps = window.MemoLoop.advance(msg.loopSteps, phase);
+    const freshLoop = renderLoopSteps(msg);
+    const oldLoop = node.querySelector('.loop-steps');
+    if (freshLoop && oldLoop) oldLoop.replaceWith(freshLoop);
+    else if (freshLoop) node.querySelector('.msg-assistant-head')?.after(freshLoop);
   }
   if (Array.isArray(msg.agentSteps) && msg.agentSteps.length) {
     const fresh = renderAgentSteps(msg);
@@ -5522,6 +5558,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     error: false,
     stopped: false,
     showCode: Boolean(window.MemoMobile?.wantsCode(displayClean)),
+    loopSteps: window.MemoLoop?.start(displayClean, { hasFiles: attached.length > 0 }) || [],
     createdAt: Date.now()
   };
 
@@ -5587,6 +5624,12 @@ async function sendMessage(text, { allowStop = false } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
+    if (!attached.length && window.MemoLoop?.command(clean)) {
+      assistantMsg.content = window.MemoLoop.panel();
+      assistantMsg.provider = 'Memo Loop · on-device';
+      assistantMsg.pending = false;
+      return;
+    }
     let isWorstTask = false;
     if (!attached.length && (window.MemoBatch?.parseWorst(clean).command || window.MemoWorst?.command(clean))) {
       const parsedWorst = window.MemoBatch?.parseWorst(clean) || { command: window.MemoWorst.command(clean), task: window.MemoWorst.taskFrom(clean) };
@@ -5769,7 +5812,10 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.pending = false;
       return;
     }
-    const maxCmd = !attached.length && !isWorstTask ? window.MemoMax?.command(clean) : '';
+    if (!attached.length && window.MemoPower?.detect(clean)) { const ph=window.MemoPower.answer(clean); if (ph) { assistantMsg.provider=ph.provider; assistantMsg.content=ph.content; assistantMsg.sources=ph.sources||[]; assistantMsg.pending=false; return; } }
+    if (!attached.length && window.MemoBest?.command(clean)) { assistantMsg.provider='Memo Best · on this device'; assistantMsg.content=window.MemoBest.answer(); assistantMsg.pending=false; return; }
+    const bestGuard = !attached.length && window.MemoBest?.guard(clean); // v113 numbered/creative/code/diagnosis stay whole
+    const maxCmd = !attached.length && !isWorstTask && !bestGuard ? window.MemoMax?.command(clean) : '';
     if (maxCmd) {
       assistantMsg.agentSteps = window.MemoNext?.planSteps(clean) || [];
       if (maxCmd === 'booking') {
@@ -5783,7 +5829,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.pending = false;
       return;
     }
-    const nextCmd = !attached.length && !isWorstTask ? window.MemoNext?.command(clean) : '';
+    const nextCmd = !attached.length && !isWorstTask && !bestGuard ? window.MemoNext?.command(clean) : '';
     if (nextCmd) {
       assistantMsg.agentSteps = window.MemoNext.planSteps(clean);
       if (nextCmd === 'capabilities') {
@@ -5807,10 +5853,10 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.pending = false;
       return;
     }
-    const multiParts = !attached.length && !isWorstTask ? (window.MemoNext?.splitMultiAsk(clean) || []) : []; // v108 worst never multi-splits
+    const multiParts = !attached.length && !isWorstTask && !bestGuard ? (window.MemoNext?.splitMultiAsk(clean) || []) : []; // v108 worst never multi-splits
     if (multiParts.length > 1) {
       const toolParts = multiParts.filter((p) => window.MemoWorld?.detect(p) || window.MemoPlugins?.detect(p) || ['local','memory','world'].includes(window.MemoNext.classify(p)) || lookupAirportCode(p)); // classify only: parsing here would create tasks twice
-      // v111: multi-tool only when EVERY part is tool-handled. Mixed or
+      // v112: multi-tool only when EVERY part is tool-handled. Mixed or
       // numbered/batch prompts fall through whole to the model — never
       // split, never "Ask this separately".
       if (toolParts.length >= 2 && toolParts.length === multiParts.length) {
@@ -5838,7 +5884,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         return;
       }
     }
-    if (!attached.length && !isWorstTask && window.MemoPlugins?.detect(clean)) {
+    if (!attached.length && !isWorstTask && !bestGuard && window.MemoPlugins?.detect(clean)) {
       assistantMsg.provider = 'Memo Plugins · working…';
       if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
       const plugHit = await window.MemoPlugins.answer(clean, { signal: controller.signal });
@@ -5851,7 +5897,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       }
       assistantMsg.notice = 'plugin channel busy — trying web search / free models';
     }
-    if (!attached.length && !isWorstTask && window.MemoWorld?.detect(clean)) {
+    if (!attached.length && !isWorstTask && !bestGuard && window.MemoWorld?.detect(clean)) {
       assistantMsg.provider = 'Memo World · live data…';
       if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
       const worldHit = await window.MemoWorld.answer(clean, { signal: controller.signal });
@@ -5864,7 +5910,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       }
       assistantMsg.notice = 'live data busy — trying web search / free models';
     }
-    const airportHit = !attached.length && !isWorstTask ? lookupAirportCode(clean) : null;
+    const airportHit = !attached.length && !isWorstTask && !bestGuard ? lookupAirportCode(clean) : null;
     if (airportHit) {
       assistantMsg.provider = 'Memo Knowledge · instant, on this device';
       assistantMsg.content = airportHit;
@@ -6064,8 +6110,9 @@ async function sendMessage(text, { allowStop = false } = {}) {
         'A live web search returned no results for this query (possible temporary network limit). Do not say Memo Ai lacks internet access — answer with what you know and suggest retrying or checking the connection.'
       );
     }
-    sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use exactly <script src=\"https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js\"></script> and global THREE with your own drag/zoom controls — no ES modules, no import maps, no OrbitControls import). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with ONE fenced block so Memo shows it as a result card with Run — code stays backend-only and never appears in chat unless the user asks to show code. MOBILE APP RESULTS: Memo is a mobile app (iOS/Android). Always give the result first in plain words, mobile-first and touch-friendly (44px targets, safe areas, no horizontal scroll, works portrait). Never dump coding data, JSON, stack traces, file paths or setup steps into chat; keep those backend.');
+    sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use light pure-canvas software rendering with touch drag/pinch rotate and labels — NEVER Three.js/WebGL/CDN 3D (heavy/black on phones)). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with ONE fenced block so Memo shows it as a result card with Run — code stays backend-only and never appears in chat unless the user asks to show code. MOBILE APP RESULTS: Memo is a mobile app (iOS/Android). Always give the result first in plain words, mobile-first and touch-friendly (44px targets, safe areas, no horizontal scroll, works portrait). Never dump coding data, JSON, stack traces, file paths or setup steps into chat; keep those backend. MUSE LOOP: work exactly as understand -> plan -> tools/agents -> build -> test -> verify -> repair if weak -> result only. Memo shows the short progress steps itself; do not narrate steps, plans, tool names or checks in your reply — give only the verified result, and say plainly if you could not verify or finish.');
     if (settings.agentMode) {
+      sysParts.push('TEAM MODE (planner+builder+reviewer+fixer together, backend only): Planner plans exact mobile result; Builder builds complete working result whatever asked; Reviewer checks visible/mobile/touch/no-empty/no-black/no-clutter; Fixer repairs same turn before showing. User sees ONLY exact result in chat, auto-loaded preview, no code/clutter unless asked. If free models fail after infinity rounds, offer Antigravity handoff; antigravity failed: <task> auto-continues. Never empty fallback, never tap-to-load.');
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue in small steps, max 8 tool calls total. External tools (web_search, read_url, github_repo) need user approval each time; local create_task/remember are undoable with "undo last agent action". Also create_task {title}, remember {text}, list_tasks {}. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — source cards are shown by the app.');
     } else {
       sysParts.push('Memo tools exist (tasks, reminders, memos, GitHub read, files, builds preview, slash commands). Mention only when relevant.');
@@ -6075,6 +6122,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     const fbGuide = feedbackGuidance(chat.messages);
     if (fbGuide) sysParts.push(fbGuide);
     try { const learned = window.MemoPlugins?.recall(clean); if (learned) sysParts.push(learned); } catch {}
+    try { const power = window.MemoPower?.enhance(clean); if (power) sysParts.push(power); } catch {}
     const memBlock = memoryPromptBlock(clean);
     if (memBlock) sysParts.push(memBlock);
     const peopleBlock = peoplePromptBlock(people, clean);
@@ -6222,6 +6270,15 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.content = assistantMsg.autoContinueHeader + assistantMsg.content;
     }
     try{if(assistantMsg.content&&!assistantMsg.showCode)assistantMsg.content=window.MemoMega?.cleanResult(assistantMsg.content,clean)||assistantMsg.content;window.MemoMega?.score(assistantMsg.provider,!assistantMsg.error,performance.now()-sendStartedAt)}catch{}
+    try {
+      const repaired = /switching|repair|quality gate failed|built-in/i.test(String(assistantMsg.provider || '')) || assistantMsg.loopSteps?.some((st) => st.id === 'repair' && st.status === 'running');
+      const fin = window.MemoLoop?.finish(assistantMsg.loopSteps, {
+        content: assistantMsg.content, text: clean, error: assistantMsg.error,
+        stopped: assistantMsg.stopped, qualityState: assistantMsg.qualityState,
+        sources: assistantMsg.sources?.length || 0, repaired,
+      });
+      if (fin) assistantMsg.loopSteps = fin.steps;
+    } catch {}
     assistantMsg.elapsedMs = Math.round(performance.now() - sendStartedAt);
     if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
     if (renderRaf) { cancelAnimationFrame(renderRaf); renderRaf = 0; }
@@ -7153,7 +7210,7 @@ function bindEvents() {
       const frame = document.createElement('iframe');
       frame.className = 'html-preview-frame';
       frame.title = 'Artifact preview (sandboxed)';
-      frame.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('scrolling', 'yes');
+      frame.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
       frame.setAttribute('loading', 'lazy');
       setPreviewFrameSrc(frame, a.code, false);
       box.innerHTML = '';
@@ -8283,7 +8340,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=111','./memo-world.js?v=111','./memo-plugins.js?v=111','./memo-next.js?v=111','./memo-max.js?v=111','./memo-brain.js?v=111','./memo-ops.js?v=111','./memo-plus.js?v=111','./memo-connect.js?v=111','./sherpa-voice.js?v=111'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=116','./memo-world.js?v=116','./memo-plugins.js?v=116','./memo-next.js?v=116','./memo-max.js?v=116','./memo-brain.js?v=116','./memo-ops.js?v=116','./memo-plus.js?v=116','./memo-connect.js?v=116','./sherpa-voice.js?v=116'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

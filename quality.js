@@ -222,7 +222,8 @@ export function classifyTask(text = '', opts = {}) {
     return { tier: 'build', kind: previousBuildKind || 'build', reason: 'edit previous build' };
   }
   let kind = 'chat';
-  if (/\b(website|web ?app|app|dashboard)\b/.test(lower) && /\b(flights?|hotels?|travel|payments?)\b/.test(lower)) kind = 'website';
+  if (/\b3d\b/.test(lower) && !/\b(website|web ?app|dashboard|map|globe|game|snake|tetris|flappy|racing)\b/.test(lower)) kind = 'object3d';
+  else   if (/\b(website|web ?app|app|dashboard)\b/.test(lower) && /\b(flights?|hotels?|travel|payments?)\b/.test(lower)) kind = 'website';
   else if (/\b(map|globe|airports?|world map|route map)\b/.test(lower) && (visualNoun || buildVerb)) kind = 'map3d';
   else if (/\b(game|snake|tetris|flappy|racing)\b/.test(lower)) kind = 'game';
   else if (/\b(dashboard|analytics|tracker)\b/.test(lower)) kind = 'dashboard';
@@ -342,7 +343,7 @@ export function buildScaffold(task, prompt = '') {
     '- Every button must visibly work. Touch targets at least 44px. Handle resize. No console errors. Every variable defined before use.',
     '- MOBILE-FIRST ALWAYS (user is on iPhone): design 390x844 first, viewport-fit=cover, safe-area padding, bottom thumb controls, no hover-only, no horizontal overflow, inputs 16px, tap + pinch + drag.',
     '- NO-JS FIRST CONTROLS (preview JS can be inert on mobile): tabs = hidden radio inputs + labels + CSS :checked sibling rules, toggles/swap = checkbox + pre-rendered second state, expanders = details/summary, search/go buttons = anchors to pre-rendered results with :target highlight. JS only enhances, never required for a tap to visibly work.',
-    '- LIGHT 3D: renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)), antialias true, particles <=600, geometry segments low, pause animation when document.hidden/offscreen, 30fps cap on phones, bright sky, 2D fallback message if WebGL fails — never black screen, never lag.',
+    '- LIGHT 3D: canvas software renderer preferred (no CDN/WebGL), DPR cap 1.5, low polygon count, pause when document.hidden, bright sky, working labelled 3D always — never black screen, never empty fallback, never lag.',
     '- Design: system font stack, 8px spacing scale, cards radius 16px with soft shadow, clear primary/secondary buttons, empty/error states where relevant.'
   ];
   if (kind === 'map3d') {
@@ -355,7 +356,7 @@ export function buildScaffold(task, prompt = '') {
       '- Three.js: cdnjs r128 global THREE only, PerspectiveCamera fov 45 framing all of India, hemisphere + directional light, antialias, sky clear colour (never black), zoom +/- and reset buttons, requestAnimationFrame loop.'
     );
   } else if (kind === 'object3d') {
-    common.push('- 3D OBJECT: build the named object from labelled primitive parts (body, wings/wheels/windows as relevant), materials with colour variety, hemisphere + directional light, ground plane with soft shadow colour, camera framing the whole object, drag-orbit + pinch/button zoom + reset, part labels toggle. Three.js cdnjs r128 global THREE, sky background, animation loop.');
+    common.push('- 3D OBJECT (LIGHT, iPhone-smooth): NO Three.js, NO CDN, NO WebGL. Pure <canvas> software 3D: polygon parts with painter-sort + shading, bright sky gradient, object fills the screen, touch drag rotate + pinch zoom + buttons (zoom/reset/spin/labels), part labels (aeroplane: lift/drag/thrust/weight arrows), DPR cap 1.5, pause when hidden. Never black, never empty, never a fallback message.');
   } else if (kind === 'game') {
     common.push('- GAME: start screen with title + Play, score, lives/level, pause, game-over + restart, touch buttons AND keyboard, difficulty increases, collision/win-lose actually work, no dead buttons, 60fps canvas filling the preview.');
   } else if (kind === 'dashboard') {
@@ -431,7 +432,11 @@ export function assessBuildQuality(code = '', task = {}, prompt = '') {
   const canvasMapOk = kind === 'map3d' && /<canvas/i.test(html)
     && (html.match(/\[\s*\d{2}\.\d+\s*,\s*\d{2}\.\d+\s*\]/g) || []).length >= 15
     && /(Chennai|MAA)/.test(html) && /(drive|forward|arrow)/i.test(html);
-  if (!canvasMapOk && (kind === 'map3d' || kind === 'object3d' || /\b3d\b/i.test(prompt))) {
+  const canvas3dOk = /<canvas/i.test(html) && /requestAnimationFrame/.test(html)
+    && /(pointerdown|touchstart|drag|rotate)/i.test(html)
+    && /(label|lift|drag|thrust|weight|wing|wheel|window)/i.test(html)
+    && !/three(\.min)?\.js|unpkg\.com\/three/i.test(html);
+  if (!canvasMapOk && !canvas3dOk && (kind === 'map3d' || kind === 'object3d' || /\b3d\b/i.test(prompt))) {
     if (!/THREE\./.test(html)) fail('3D asked but no THREE scene', 40, true);
     if (!/PerspectiveCamera/.test(html)) fail('no PerspectiveCamera framing', 15, true);
     if (!/(HemisphereLight|AmbientLight|DirectionalLight)/.test(html)) fail('no scene lighting', 20, true);
@@ -654,43 +659,146 @@ render();
 </script></body></html>` };
   }
   if (kind === 'object3d') {
-    return { title: '3D Aeroplane', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>3D Aeroplane</title>
-<style>body{margin:0;font-family:system-ui;background:linear-gradient(#bae6fd,#e0f2fe);overflow:hidden}header{position:fixed;top:0;left:0;right:0;padding:14px 18px;font-weight:800;font-size:20px;color:#0c4a6e;z-index:2}.bar{position:fixed;bottom:16px;left:0;right:0;display:flex;gap:8px;justify-content:center;z-index:2}button{min-height:48px;border:0;border-radius:999px;background:#0c4a6e;color:#fff;padding:10px 18px;font-weight:700}canvas{display:block}</style>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script></head>
-<body><header>✈️ 3D Aeroplane — drag to rotate</header><div class="bar"><button id="zin">Zoom +</button><button id="zout">Zoom −</button><button id="reset">Reset view</button><button id="spin">Spin</button></div>
+    // v112: LIGHT canvas software-3D. No Three.js/CDN/WebGL (that was heavy/
+    // black on iPhone and fell into the empty fallback). Any 3D request gets
+    // a working, labelled, touch-rotatable object that fills the screen.
+    const subj = /aeroplane|airplane|aircraft|plane|jet/.test(String(prompt).toLowerCase()) ? 'plane'
+      : /\bcar\b|vehicle/.test(String(prompt).toLowerCase()) ? 'car'
+      : /rocket|spaceship/.test(String(prompt).toLowerCase()) ? 'rocket'
+      : /house|home|building/.test(String(prompt).toLowerCase()) ? 'house'
+      : /globe|earth|planet|world/.test(String(prompt).toLowerCase()) ? 'globe' : 'cube';
+    const name = { plane: 'Aeroplane', car: 'Car', rocket: 'Rocket', house: 'House', globe: 'Globe', cube: '3D Object' }[subj];
+    return { title: '3D ' + name, html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>3D ${name}</title>
+<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:linear-gradient(#7dd3fc,#e0f2fe 55%,#fef9c3);overflow:hidden;color:#0c4a6e}header{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 16px 8px;font-weight:800;font-size:21px;z-index:2;text-align:center}header small{display:block;font-size:13px;font-weight:600;opacity:.75}.bar{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:8px;right:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;z-index:2}button{min-height:48px;min-width:52px;border:0;border-radius:999px;background:#0c4a6e;color:#fff;padding:10px 16px;font-weight:800;font-size:15px;touch-action:manipulation}button:active{background:#0369a1}canvas{display:block;width:100dvw;height:100dvh;touch-action:none}</style></head>
+<body><header>✈️ 3D ${name}<small>Drag to rotate · pinch to zoom</small></header>
+<canvas id="c" aria-label="Interactive light 3D ${name}"></canvas>
+<div class="bar"><button id="zin">Zoom +</button><button id="zout">Zoom −</button><button id="spin">Pause</button><button id="labels">Labels</button><button id="reset">Reset</button></div>
 <script>
-const scene=new THREE.Scene();scene.background=new THREE.Color(0xbae6fd);
-const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.1,100);camera.position.set(7,4,9);
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);document.body.appendChild(renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xffffff,0x7dd3fc,0.95));
-const sun=new THREE.DirectionalLight(0xffffff,0.9);sun.position.set(6,10,4);scene.add(sun);
-const ground=new THREE.Mesh(new THREE.CircleGeometry(9,48),new THREE.MeshLambertMaterial({color:0x86efac}));ground.rotation.x=-Math.PI/2;ground.position.y=-1.6;scene.add(ground);
-const plane=new THREE.Group();scene.add(plane);
-const white=new THREE.MeshLambertMaterial({color:0xffffff}),blue=new THREE.MeshLambertMaterial({color:0x2563eb}),red=new THREE.MeshLambertMaterial({color:0xdc2626}),dark=new THREE.MeshLambertMaterial({color:0x1f2937});
-const body=new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.55,5.4,24),white);body.rotation.z=Math.PI/2;plane.add(body);
-const nose=new THREE.Mesh(new THREE.SphereGeometry(0.55,24,16),white);nose.position.x=2.7;plane.add(nose);
-const tail=new THREE.Mesh(new THREE.ConeGeometry(0.55,1.4,24),blue);tail.rotation.z=Math.PI/2;tail.position.x=-3.2;plane.add(tail);
-const wing=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.12,6.4),blue);wing.position.set(0.2,-0.15,0);plane.add(wing);
-const fin=new THREE.Mesh(new THREE.BoxGeometry(1,1.4,0.12),red);fin.position.set(-3.4,0.8,0);plane.add(fin);
-const stab=new THREE.Mesh(new THREE.BoxGeometry(0.8,0.1,2.6),blue);stab.position.set(-3.4,0.15,0);plane.add(stab);
-[-1.7,1.7].forEach(z=>{const eng=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.32,1,20),dark);eng.rotation.z=Math.PI/2;eng.position.set(0.45,-0.55,z);plane.add(eng);});
-for(let i=0;i<9;i++){const win=new THREE.Mesh(new THREE.SphereGeometry(0.11,10,8),dark);win.position.set(1.9-i*0.45,0.22,0.53);plane.add(win);}
-let spinning=true,theta=0.7,phi=1.05,dist=12,drag=null;
-function frame(){camera.position.set(dist*Math.sin(phi)*Math.cos(theta),dist*Math.cos(phi),dist*Math.sin(phi)*Math.sin(theta));camera.lookAt(0,0,0);}
-document.getElementById('zin').addEventListener('click',()=>{dist=Math.max(6,dist-1.5);frame();});
-document.getElementById('zout').addEventListener('click',()=>{dist=Math.min(22,dist+1.5);frame();});
-document.getElementById('reset').addEventListener('click',()=>{theta=0.7;phi=1.05;dist=12;frame();});
-document.getElementById('spin').addEventListener('click',e=>{spinning=!spinning;e.target.textContent=spinning?'Spin':'Paused';});
-renderer.domElement.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};});
-addEventListener('pointermove',e=>{if(!drag)return;theta-=(e.clientX-drag.x)*0.008;phi=Math.max(0.25,Math.min(1.45,phi-(e.clientY-drag.y)*0.008));drag={x:e.clientX,y:e.clientY};frame();});
-addEventListener('pointerup',()=>drag=null);
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
-frame();
-function animate(){requestAnimationFrame(animate);if(spinning&&!drag)plane.rotation.y+=0.006;plane.position.y=Math.sin(Date.now()/600)*0.12;renderer.render(scene,camera);}
-animate();
+'use strict';
+var SUBJECT='${subj}';
+var cv=document.getElementById('c'),ctx=cv.getContext('2d');
+var W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(window.devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',resize);resize();
+var polys=[],anchors=[];
+function poly(pts,color){polys.push({pts:pts,color:color});}
+function box(cx,cy,cz,w,h,d,color){var x=w/2,y=h/2,z=d/2;
+ var v=[[-x,-y,-z],[x,-y,-z],[x,y,-z],[-x,y,-z],[-x,-y,z],[x,-y,z],[x,y,z],[-x,y,z]].map(function(p){return[p[0]+cx,p[1]+cy,p[2]+cz];});
+ [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]].forEach(function(f){poly(f.map(function(i){return v[i];}),color);});}
+function quad(a,b,c,d,color){poly([a,b,c,d],color);}
+function disc(cx,cy,cz,r,color,axis){var pts=[];for(var i=0;i<14;i++){var a=i/14*Math.PI*2;pts.push(axis==='z'?[cx+Math.cos(a)*r,cy+Math.sin(a)*r,cz]:[cx,cy+Math.cos(a)*r,cz+Math.sin(a)*r]);}poly(pts,color);}
+function buildPlane(){
+ box(0,0,0,5.6,.95,.95,'#ffffff');                       // fuselage
+ poly([[2.8,.48,.48],[4.1,0,0],[2.8,-.48,.48]],'#f8fafc');poly([[2.8,.48,-.48],[2.8,-.48,-.48],[4.1,0,0]],'#e2e8f0');
+ poly([[2.8,.48,.48],[2.8,.48,-.48],[4.1,0,0]],'#ffffff');poly([[2.8,-.48,-.48],[2.8,-.48,.48],[4.1,0,0]],'#cbd5e1'); // nose
+ box(2.15,.34,0,1.1,.42,.8,'#0ea5e9');                    // cockpit glass
+ quad([.9,-.18,0],[-.7,-.18,3.4],[-1.5,-.18,3.4],[-.4,-.18,0],'#2563eb');   // wing R
+ quad([.9,-.18,0],[-.4,-.18,0],[-1.5,-.18,-3.4],[-.7,-.18,-3.4],'#1d4ed8'); // wing L
+ quad([.9,-.05,0],[-.7,-.05,3.4],[-1.5,-.05,3.4],[-.4,-.05,0],'#3b82f6');
+ quad([.9,-.05,0],[-.4,-.05,0],[-1.5,-.05,-3.4],[-.7,-.05,-3.4],'#60a5fa');
+ box(.15,-.62,1.75,1.15,.55,.55,'#334155');box(.15,-.62,-1.75,1.15,.55,.55,'#1e293b'); // engines
+ disc(.74,-.62,1.75,.24,'#0f172a','x');disc(.74,-.62,-1.75,.24,'#0f172a','x');
+ quad([-2.8,.3,0],[-3.9,1.75,0],[-4.35,1.75,0],[-3.6,.3,0],'#dc2626');        // tail fin
+ quad([-3.1,.15,0],[-3.9,.15,1.5],[-4.35,.15,1.5],[-3.7,.15,0],'#2563eb');    // stabilizer
+ quad([-3.1,.15,0],[-3.7,.15,0],[-4.35,.15,-1.5],[-3.9,.15,-1.5],'#1d4ed8');
+ box(0,-.1,.49,5.2,.22,.03,'#f97316');box(0,-.1,-.49,5.2,.22,.03,'#ea580c'); // stripe
+ for(var i=0;i<8;i++){box(1.55-i*.48,.22,.49,.26,.26,.03,'#0369a1');box(1.55-i*.48,.22,-.49,.26,.26,.03,'#075985');} // windows
+ anchors=[[[0,.6,0],'Fuselage'],[[-1,-.2,3.2],'Wing'],[[.2,-.9,1.75],'Engine'],[[-4,1.8,0],'Tail fin'],[[3.4,.3,0],'Nose']];
+}
+function buildCar(){
+ box(0,-.35,0,4.6,.85,1.9,'#dc2626');box(-.15,.35,0,2.3,.8,1.7,'#f87171');box(-.15,.42,0,2.0,.55,1.74,'#7dd3fc');
+ box(2.32,-.5,0,.18,.35,1.5,'#fef08a');box(-2.32,-.5,0,.18,.35,1.5,'#991b1b');
+ [[1.55,.98],[1.55,-.98],[-1.55,.98],[-1.55,-.98]].forEach(function(w){disc(w[0],-.95,w[1],.52,'#111827','z');disc(w[0],-.95,w[1]*1.01,.24,'#e5e7eb','z');});
+ anchors=[[[0,.9,0],'Cabin'],[[1.55,-1.5,1],'Wheel'],[[2.4,-.2,0],'Headlights']];
+}
+function buildRocket(){
+ box(0,0,0,1.15,3.6,1.15,'#f8fafc');poly([[-.58,1.8,.58],[.58,1.8,.58],[0,3.3,0]],'#dc2626');poly([[.58,1.8,-.58],[-.58,1.8,-.58],[0,3.3,0]],'#b91c1c');
+ poly([[-.58,1.8,-.58],[-.58,1.8,.58],[0,3.3,0]],'#ef4444');poly([[.58,1.8,.58],[.58,1.8,-.58],[0,3.3,0]],'#f87171');
+ disc(0,.9,.6,.34,'#0ea5e9','z');disc(0,.9,-.6,.34,'#0369a1','z');
+ quad([-.58,-1.2,0],[-1.7,-2.5,0],[-.58,-2.5,0],[-.58,-1.2,0],'#f97316');quad([.58,-1.2,0],[.58,-2.5,0],[1.7,-2.5,0],[.58,-1.2,0],'#ea580c');
+ poly([[-.35,-2.5,0],[.35,-2.5,0],[0,-3.9,0]],'#facc15');
+ anchors=[[[0,3.3,0],'Nose cone'],[[0,.9,.7],'Window'],[[1.6,-2.4,0],'Fin'],[[0,-3.8,0],'Flame']];
+}
+function buildHouse(){
+ box(0,-.6,0,3.4,2.2,2.8,'#fef3c7');quad([-2,.5,1.6],[2,.5,1.6],[0,2.2,1.6],[0,2.2,1.6],'#b45309');
+ poly([[-2,.5,1.6],[0,2.2,1.6],[0,2.2,-1.6],[-2,.5,-1.6]],'#d97706');poly([[2,.5,-1.6],[0,2.2,-1.6],[0,2.2,1.6],[2,.5,1.6]],'#92400e');
+ box(-.8,-1.05,1.42,.75,1.3,.06,'#7c2d12');box(.85,-.45,1.42,.85,.85,.06,'#7dd3fc');box(1.15,1.15,-.7,.5,1.1,.5,'#9ca3af');
+ anchors=[[[0,2.3,0],'Roof'],[[-.8,-1.7,1.5],'Door'],[[.85,-.45,1.6],'Window']];
+}
+function buildGlobe(){
+ for(var lat=-60;lat<=60;lat+=30){var pts=[];for(var i=0;i<36;i++){var a=i/36*Math.PI*2,r=2.2*Math.cos(lat*Math.PI/180);pts.push([Math.cos(a)*r,2.2*Math.sin(lat*Math.PI/180),Math.sin(a)*r]);}polys.push({pts:pts,color:lat===0?'#16a34a':'#38bdf8',line:true});}
+ for(var lon=0;lon<180;lon+=30){var pts2=[];for(var j=0;j<36;j++){var b=j/36*Math.PI*2;pts2.push([Math.cos(b)*2.2*Math.cos(lon*Math.PI/180),Math.sin(b)*2.2,Math.cos(b)*2.2*Math.sin(lon*Math.PI/180)]);}polys.push({pts:pts2,color:'#0284c7',line:true});}
+ box(0,-2.75,0,.35,.9,.35,'#92400e');box(0,-3.25,0,1.8,.22,1.8,'#78350f');
+ anchors=[[[0,2.3,0],'North Pole'],[[2.2,0,0],'Equator'],[[0,-3.3,0],'Stand']];
+}
+function buildCube(){
+ box(0,0,0,2.6,2.6,2.6,'#6366f1');box(1.9,1.5,-1,1.2,1.2,1.2,'#f97316');box(-2,-1.4,1,1.4,1.4,1.4,'#22c55e');
+ anchors=[[[0,1.5,0],'Main cube'],[[1.9,2.2,-1],'Small cube']];
+}
+({plane:buildPlane,car:buildCar,rocket:buildRocket,house:buildHouse,globe:buildGlobe,cube:buildCube}[SUBJECT]||buildCube)();
+var yaw=.65,pitch=.42,zoom=1,spin=true,showLabels=true,drag=null,pinch=0;
+function rot(p){var cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+ var x=p[0]*cy+p[2]*sy,z=-p[0]*sy+p[2]*cy,y=p[1];
+ return [x,y*cp-z*sp,y*sp+z*cp];}
+function proj(p){var r=rot(p),s=Math.min(W,H)*.115*zoom,f=11/(11+r[2]);
+ return [W/2+r[0]*s*f,H*.52-r[1]*s*f,r[2]];}
+function shade(hex,k){var n=parseInt(hex.slice(1),16),r=(n>>16)&255,g=(n>>8)&255,b=n&255;
+ r=Math.min(255,Math.round(r*k));g=Math.min(255,Math.round(g*k));b=Math.min(255,Math.round(b*k));
+ return 'rgb('+r+','+g+','+b+')';}
+function arrow(x1,y1,x2,y2,color,text){ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=4;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+ var a=Math.atan2(y2-y1,x2-x1);ctx.beginPath();ctx.moveTo(x2,y2);
+ ctx.lineTo(x2-13*Math.cos(a-.45),y2-13*Math.sin(a-.45));ctx.lineTo(x2-13*Math.cos(a+.45),y2-13*Math.sin(a+.45));ctx.closePath();ctx.fill();
+ ctx.font='800 15px system-ui';ctx.textAlign='center';ctx.fillText(text,x2,y2+(y2<y1?-10:22));}
+function draw(t){
+ var g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#7dd3fc');g.addColorStop(.6,'#e0f2fe');g.addColorStop(1,'#fef9c3');
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='rgba(255,255,255,.9)';
+ for(var i=0;i<5;i++){var cx=((i*173+t*.012)%(W+180))-90,cy=70+i*46;
+  ctx.beginPath();ctx.ellipse(cx,cy,52,17,0,0,7);ctx.ellipse(cx+34,cy+4,38,13,0,0,7);ctx.fill();}
+ ctx.fillStyle='rgba(34,197,94,.35)';ctx.beginPath();ctx.ellipse(W/2,H*.82,Math.min(W,H)*.42,26,0,0,7);ctx.fill();
+ ctx.fillStyle='rgba(15,23,42,.18)';ctx.beginPath();ctx.ellipse(W/2,H*.80,Math.min(W,H)*.30*zoom,17,0,0,7);ctx.fill();
+ var bob=SUBJECT==='plane'||SUBJECT==='rocket'?Math.sin(t/650)*.12:0;
+ var items=polys.map(function(p){var pts=p.pts.map(function(v){return proj([v[0],v[1]+bob,v[2]]);});
+  var z=pts.reduce(function(a,v){return a+v[2];},0)/pts.length;return{pts:pts,z:z,color:p.color,line:p.line};});
+ items.sort(function(a,b){return b.z-a.z;});
+ items.forEach(function(it){ctx.beginPath();it.pts.forEach(function(v,i){i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]);});ctx.closePath();
+  if(it.line){ctx.strokeStyle=it.color;ctx.lineWidth=2;ctx.stroke();}
+  else{ctx.fillStyle=shade(it.color,Math.max(.62,Math.min(1.12,1-it.z*.045)));ctx.fill();
+   ctx.strokeStyle='rgba(12,74,110,.28)';ctx.lineWidth=1;ctx.stroke();}});
+ if(showLabels){
+  ctx.font='700 13px system-ui';ctx.textAlign='left';
+  anchors.forEach(function(a){var v=proj([a[0][0],a[0][1]+bob,a[0][2]]);
+   ctx.fillStyle='#0c4a6e';ctx.beginPath();ctx.arc(v[0],v[1],4,0,7);ctx.fill();
+   var tx=Math.max(8,Math.min(W-92,v[0]+9));ctx.fillStyle='rgba(255,255,255,.88)';
+   var tw=ctx.measureText(a[1]).width+14;ctx.beginPath();ctx.roundRect(tx-5,v[1]-22,tw,22,8);ctx.fill();
+   ctx.fillStyle='#0c4a6e';ctx.fillText(a[1],tx+2,v[1]-7);});
+  if(SUBJECT==='plane'){var cx=W/2,cy=H*.52;
+   arrow(cx,cy-40,cx,cy-118,'#16a34a','Lift ↑');arrow(cx,cy+40,cx,cy+118,'#dc2626','Weight ↓');
+   arrow(cx+70,cy,cx+150,cy,'#2563eb','Thrust →');arrow(cx-70,cy,cx-150,cy,'#f97316','← Drag');}
+ }
+}
+var last=0;
+function frame(t){requestAnimationFrame(frame);if(document.hidden)return;if(t-last<30)return;last=t;
+ if(spin&&!drag)yaw+=.008;draw(t);}
+requestAnimationFrame(frame);
+var pointers={};
+cv.addEventListener('pointerdown',function(e){pointers[e.pointerId]=[e.clientX,e.clientY];drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointermove',function(e){if(!pointers[e.pointerId])return;pointers[e.pointerId]=[e.clientX,e.clientY];
+ var ids=Object.keys(pointers);
+ if(ids.length===2){var a=pointers[ids[0]],b=pointers[ids[1]],d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+  if(pinch)zoom=Math.max(.55,Math.min(2.2,zoom*d/pinch));pinch=d;return;}
+ if(drag){yaw+=(e.clientX-drag[0])*.009;pitch=Math.max(-.15,Math.min(1.25,pitch+(e.clientY-drag[1])*.007));drag=[e.clientX,e.clientY];}});
+function up(e){delete pointers[e.pointerId];if(!Object.keys(pointers).length){drag=null;pinch=0;}}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+addEventListener('wheel',function(e){zoom=Math.max(.55,Math.min(2.2,zoom*(e.deltaY<0?1.08:.92)));},{passive:true});
+document.getElementById('zin').addEventListener('click',function(){zoom=Math.min(2.2,zoom*1.18);});
+document.getElementById('zout').addEventListener('click',function(){zoom=Math.max(.55,zoom/1.18);});
+document.getElementById('reset').addEventListener('click',function(){yaw=.65;pitch=.42;zoom=1;});
+document.getElementById('spin').addEventListener('click',function(e){spin=!spin;e.target.textContent=spin?'Pause':'Spin';});
+document.getElementById('labels').addEventListener('click',function(){showLabels=!showLabels;});
 </script></body></html>` };
   }
-
 
   if (/travel|flight|hotel|makemytrip|make my trip|trip|tour|holiday|booking/i.test(prompt) && (kind==='website'||kind==='dashboard'||kind==='build'||kind==='tool')) {
     // v85 RADICAL: NO hidden panels. Flights + Hotels both visible stacked;

@@ -1,4 +1,4 @@
-/* Memo Ai v80 world-data hub: free, no-key live tools, mobile-first.
+/* Memo Ai v112 world-data hub: free, no-key live tools, mobile-first.
    Weather Open-Meteo, currency ExchangeRate-API (single source, same as web-tools), country REST Countries,
    news GDELT, time Intl, airports local. Every live answer carries sources. */
 (function(root){"use strict";
@@ -9,7 +9,8 @@ const WCODE={0:"Clear sky",1:"Mainly clear",2:"Partly cloudy",3:"Overcast",45:"F
 const clean=s=>String(s||"").trim().replace(/\s+/g," ");
 const title=s=>clean(s).replace(/\b\w/g,c=>c.toUpperCase());
 function detect(text){const t=clean(text),l=t.toLowerCase();
- if(/\b(weather|forecast|temperature|rain|humidity)\b/.test(l))return{kind:"weather",query:t};
+ if(/^\s*(?:1[.)]|[-*•])/.test(t)||/\b(haiku|poem|poetry|story|song|lyrics|essay|joke|riddle)\b/.test(l))return null;
+ if(/\b(weather|forecast|temperature|humidity)\b/.test(l)||/\b(?:will it rain|rain (?:in|at|today|tomorrow)|chance of rain|rainfall)\b/.test(l))return{kind:"weather",query:t};
  if(/\b(news|headlines)\b/.test(l))return{kind:"news",query:t.replace(/^(latest|today'?s|breaking)?\s*(news|headlines)\s*(about|on|in|for)?\s*/i,"").replace(/\?$/,"")||"world"};
  if(/\b(time|clock)\b.*\b(in|at)\b/.test(l)||/^what(?:'s| is) the time/.test(l))return{kind:"time",query:t};
  const cur=Object.keys(CUR).filter(k=>new RegExp("\\b"+k+"\\b").test(l));

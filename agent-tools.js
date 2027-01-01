@@ -666,7 +666,32 @@ var m=sampleCanvas(c);if(m.small)issues.push('canvas too small');else if(!m.unre
 if(worst&&worst.blackRatio>0.82)issues.push('mostly black canvas');
 if(worst&&worst.whiteRatio>0.97&&text.length<20)issues.push('blank white canvas');}
 else if(text.length<20)issues.push('no visible content');
-if(issues.some(function(i){return /black canvas|blank white|script error|almost empty/.test(i);})){try{if(!document.getElementById('memo-2d-fallback')){var f=document.createElement('div');f.id='memo-2d-fallback';f.style.cssText='position:fixed;inset:0;z-index:99998;background:linear-gradient(160deg,#bae6fd,#fef3c7);color:#0f172a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui';var ttl=(document.title||'Memo build');f.innerHTML='<div style="font-size:52px">📱</div><h1 style="margin:0;font-size:26px">'+ttl.replace(/</g,'&lt;')+'</h1><p style="margin:0;max-width:340px;line-height:1.5">3D was heavy/black on this phone, so Memo switched to a light 2D safe view. Tap Fix this build in chat for a lighter mobile version.</p><button id="memo-2d-show" style="min-height:48px;padding:12px 22px;border:0;border-radius:999px;background:#0f172a;color:#fff;font-weight:800">Show original anyway</button>';document.body.appendChild(f);var b=document.getElementById('memo-2d-show');if(b)b.addEventListener('click',function(){f.remove();});}}catch(_){}}
+if(issues.some(function(i){return /black canvas|blank white|script error|almost empty/.test(i);})){try{if(!document.getElementById('memo-2d-fallback')){var f=document.createElement('div');f.id='memo-2d-fallback';f.style.cssText='position:fixed;inset:0;z-index:99998;background:linear-gradient(160deg,#bae6fd,#fef3c7);color:#0f172a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui';var ttl=(document.title||'Memo build');f.innerHTML='<h1 style="margin:0;font-size:24px">'+ttl.replace(/</g,'&lt;')+'</h1><p style="margin:0;max-width:340px;line-height:1.45">Light 3D view — drag the aeroplane to rotate. Labels: Lift, Drag, Thrust, Weight.</p><canvas id="memo-3d-fallback" width="360" height="300" style="width:min(92vw,420px);height:auto;touch-action:none;border-radius:18px;background:linear-gradient(#7dd3fc,#fef9c3)"></canvas><button id="memo-2d-show" style="min-height:48px;padding:12px 22px;border:0;border-radius:999px;background:#0f172a;color:#fff;font-weight:800">Show original anyway</button>';
+try{var cv=f.querySelector('#memo-3d-fallback'),cx=cv.getContext('2d'),yaw=.6,drag=null;
+function P(x,y,z){var cy=Math.cos(yaw),sy=Math.sin(yaw);var X=x*cy+z*sy,Z=-x*sy+z*cy;var sc=34*10/(10+Z);return[180+X*sc,150-(y-.35*Z)*sc,Z];}
+function poly(pts,col){cx.beginPath();pts.forEach(function(v,i){var q=P(v[0],v[1],v[2]);i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]);});cx.closePath();cx.fillStyle=col;cx.fill();cx.strokeStyle='rgba(12,74,110,.35)';cx.stroke();}
+function draw(){var g=cx.createLinearGradient(0,0,0,300);g.addColorStop(0,'#7dd3fc');g.addColorStop(1,'#fef9c3');cx.fillStyle=g;cx.fillRect(0,0,360,300);
+cx.fillStyle='rgba(255,255,255,.9)';[[60,50],[270,42],[180,78]].forEach(function(c){cx.beginPath();cx.ellipse(c[0],c[1],42,13,0,0,7);cx.fill();});
+var items=[
+[[[.9,-.18,0],[-.7,-.18,3.4],[-1.5,-.18,3.4],[-.4,-.18,0]],'#2563eb'],
+[[[.9,-.18,0],[-.4,-.18,0],[-1.5,-.18,-3.4],[-.7,-.18,-3.4]],'#1d4ed8'],
+[[[-2.8,-.48,.48],[2.8,-.48,.48],[2.8,.48,.48],[-2.8,.48,.48]],'#ffffff'],
+[[[-2.8,.48,-.48],[2.8,.48,-.48],[2.8,.48,.48],[-2.8,.48,.48]],'#f1f5f9'],
+[[[2.8,.48,.48],[4.1,0,0],[2.8,-.48,.48]],'#e2e8f0'],
+[[[-2.8,.3,0],[-3.9,1.75,0],[-4.35,1.75,0],[-3.6,.3,0]],'#dc2626'],
+[[[-3.1,.15,0],[-3.9,.15,1.5],[-4.35,.15,1.5],[-3.7,.15,0]],'#2563eb'],
+[[[-.4,-.9,1.5],[.7,-.9,1.5],[.7,-.35,1.5],[-.4,-.35,1.5]],'#334155'],
+[[[-.4,-.9,-1.5],[.7,-.9,-1.5],[.7,-.35,-1.5],[-.4,-.35,-1.5]],'#1e293b']];
+items.sort(function(a,b){var za=a[0].reduce(function(t,v){return t+P(v[0],v[1],v[2])[2];},0),zb=b[0].reduce(function(t,v){return t+P(v[0],v[1],v[2])[2];},0);return zb-za;});
+items.forEach(function(it){poly(it[0],it[1]);});
+cx.font='800 14px system-ui';cx.textAlign='center';
+function arrow(x1,y1,x2,y2,col,txt){cx.strokeStyle=col;cx.fillStyle=col;cx.lineWidth=4;cx.beginPath();cx.moveTo(x1,y1);cx.lineTo(x2,y2);cx.stroke();cx.fillText(txt,x2,y2+(y2<y1?-8:20));}
+arrow(180,112,180,52,'#16a34a','Lift');arrow(180,190,180,248,'#dc2626','Weight');arrow(238,150,318,150,'#2563eb','Thrust');arrow(122,150,42,150,'#f97316','Drag');}
+cv.addEventListener('pointerdown',function(e){drag=e.clientX;cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointermove',function(e){if(drag===null)return;yaw+=(e.clientX-drag)*.01;drag=e.clientX;draw();});
+cv.addEventListener('pointerup',function(){drag=null;});
+(function anim(){if(!document.getElementById('memo-2d-fallback'))return;if(drag===null)yaw+=.008;draw();requestAnimationFrame(anim);})();}catch(_){}
+document.body.appendChild(f);var b=document.getElementById('memo-2d-show');if(b)b.addEventListener('click',function(){f.remove();});}}catch(_){}}
 if(final||issues.length){sent=true;parent.postMessage({type:'memo-preview-quality',ok:issues.length===0,issues:issues},'*');}
 }catch(e){if(final){sent=true;parent.postMessage({type:'memo-preview-quality',ok:false,issues:['preview check failed']},'*');}}}
 setTimeout(function(){check(false);},900);setTimeout(function(){check(false);},2200);setTimeout(function(){check(true);},4200);})();<\/script>`);

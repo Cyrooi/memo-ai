@@ -1,4 +1,4 @@
-// Memo Ai v111 — dated booking deep links + connectors,
+// Memo Ai v112 — dated booking deep links + connectors,
 // GitHub agent status, files/photo/voice help, background status.
 // Pure logic, free, no keys, no booking/payment. Mobile-first.
 (function () {
