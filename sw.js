@@ -6,7 +6,7 @@
 // On activate it deletes every old app cache (sherpa voice engine kept).
 // It exists only for push notifications. Chats/keys in localStorage and
 // IndexedDB are never touched.
-const CACHE_VERSION = 'v92';
+const CACHE_VERSION = 'v93';
 const SHERPA_CACHE = 'memo-sherpa-engine'; // ~44MB voice engine: keep across updates
 
 self.addEventListener('install', () => {
@@ -18,7 +18,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       const keys = await caches.keys();
       await Promise.all(
-        keys.filter((key) => key !== SHERPA_CACHE && key !== 'memo-shell-v92').map((key) => caches.delete(key))
+        keys.filter((key) => key !== SHERPA_CACHE && key !== 'memo-shell-v93').map((key) => caches.delete(key))
       );
       await self.clients.claim();
     })()
@@ -69,13 +69,13 @@ self.addEventListener('notificationclick', (event) => {
 });
 // v89 offline shell: versioned precache, network-first navigation with
 // cache fallback (never stale online), cache-first versioned assets.
-const SHELL_CACHE = 'memo-shell-v92';
-const SHELL = ['./','./index.html','./styles.css?v=92','./app.js?v=92','./quality.js?v=92','./agent-tools.js?v=92','./web-tools.js?v=92','./skills-data.js?v=92','./memo-theme.js?v=92','./memo-knowledge.js?v=92','./memo-world.js?v=92','./memo-plugins.js?v=92','./memo-next.js?v=92','./memo-max.js?v=92','./manifest.webmanifest?v=92'];
+const SHELL_CACHE = 'memo-shell-v93';
+const SHELL = ['./','./index.html','./styles.css?v=93','./app.js?v=93','./quality.js?v=93','./agent-tools.js?v=93','./web-tools.js?v=93','./skills-data.js?v=93','./memo-theme.js?v=93','./memo-knowledge.js?v=93','./memo-world.js?v=93','./memo-plugins.js?v=93','./memo-next.js?v=93','./memo-max.js?v=93','./manifest.webmanifest?v=93'];
 self.addEventListener('install', (e)=>{ e.waitUntil(caches.open(SHELL_CACHE).then(c=>Promise.allSettled(SHELL.map(u=>c.add(u))))); });
 self.addEventListener('activate', (e)=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('memo-shell-')&&k!==SHELL_CACHE).map(k=>caches.delete(k))))); });
 self.addEventListener('fetch', (e)=>{
   const u=new URL(e.request.url);
   if(e.request.method!=='GET'||u.origin!==self.location.origin) return;
   if(e.request.mode==='navigate'){ e.respondWith(fetch(e.request).catch(()=>caches.match('./index.html'))); return; }
-  if(u.search.includes('v=92')){ e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{const c=res.clone();caches.open(SHELL_CACHE).then(x=>x.put(e.request,c));return res;}))); }
+  if(u.search.includes('v=93')){ e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{const c=res.clone();caches.open(SHELL_CACHE).then(x=>x.put(e.request,c));return res;}))); }
 });

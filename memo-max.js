@@ -1,4 +1,4 @@
-// Memo Ai v92 — fix-all-at-once: bookings demo/search, connectors,
+// Memo Ai v93 — fix-all-at-once: bookings demo/search, connectors,
 // GitHub agent status, files/photo/voice help, background status.
 // Pure logic, free, no keys, no booking/payment. Mobile-first.
 (function () {

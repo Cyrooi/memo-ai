@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=92';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=93';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=92';
+} from './web-tools.js?v=93';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=92';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=92';
+} from './agent-tools.js?v=93';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=93';
 
-const APP_VERSION = 'v92';
+const APP_VERSION = 'v93';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1503,7 +1503,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=92' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=93' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2160,7 +2160,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=92' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=93' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3664,10 +3664,10 @@ function getCompletionTargets(task = null) {
 // has not produced a first token within HEDGE_DELAY_MS, the next provider is
 // started in parallel and the first to stream wins (losers are aborted).
 // Direct-key / FreeLLMAPI modes stay sequential so user quota is never doubled.
-const STREAM_TTFB_TIMEOUT_MS = 10000;
-const STREAM_FIRST_TOKEN_TIMEOUT_MS = 12000; // v49: slow first token -> auto-switch provider
-const STREAM_IDLE_TIMEOUT_MS = 30000;
-const HEDGE_DELAY_MS = 900; // v85 speed: race sooner, first token wins
+const STREAM_TTFB_TIMEOUT_MS = 8000;
+const STREAM_FIRST_TOKEN_TIMEOUT_MS = 10000; // v49: slow first token -> auto-switch provider
+const STREAM_IDLE_TIMEOUT_MS = 20000;
+const HEDGE_DELAY_MS = 700; // v85 speed: race sooner, first token wins
 const MAX_RACE_ATTEMPTS = 3;
 
 async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
@@ -3812,7 +3812,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       };
       // v49 auto-switch: until first token, deadline is total elapsed, not per-read.
       const armFirstTokenTimeout = () => {
-        const budget = task?.tier === 'build' || task?.tier === 'complex' ? 25000 : task && task.tier !== 'trivial' ? 15000 : STREAM_FIRST_TOKEN_TIMEOUT_MS;
+        const budget = task?.tier === 'build' || task?.tier === 'complex' ? 20000 : task && task.tier !== 'trivial' ? 12000 : STREAM_FIRST_TOKEN_TIMEOUT_MS;
         const left = budget - (performance.now() - startedAt);
         armTimeout(Math.max(1, left), `${target.label}: slow first token (>${STREAM_FIRST_TOKEN_TIMEOUT_MS / 1000}s), auto-switching`);
       };
@@ -3847,7 +3847,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       try {
         // Best free models are slower to first token. 12s was switching away
         // from them to weak fast models; hard tasks now wait for quality.
-        armTimeout(task?.tier === 'build' || task?.tier === 'complex' ? 25000 : task && task.tier !== 'trivial' ? 15000 : STREAM_TTFB_TIMEOUT_MS, 'slow first token, auto-switching');
+        armTimeout(task?.tier === 'build' || task?.tier === 'complex' ? 20000 : task && task.tier !== 'trivial' ? 12000 : STREAM_TTFB_TIMEOUT_MS, 'slow first token, auto-switching');
         const res = await fetch(target.url, {
           method: 'POST',
           headers: target.headers,
@@ -5462,6 +5462,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     // direct mobile answers with sources, free no-key APIs, model fallback.
     // v85 plugins: live social / reach research / skill scout / active learning
     // v85 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
+    if (!window.MemoWorld || !window.MemoKnowledge) { try { await Promise.race([loadLazyModules(), new Promise((res)=>setTimeout(res,3000))]); } catch {} }
     const maxCmd = !attached.length ? window.MemoMax?.command(clean) : '';
     if (maxCmd) {
       assistantMsg.agentSteps = window.MemoNext?.planSteps(clean) || [];
@@ -5776,13 +5777,13 @@ async function sendMessage(text, { allowStop = false } = {}) {
     const historyAll = chat.messages
       .filter((m) => m.id !== userMsg.id && !m.pending && !m.error && !m.stopped)
       .filter((m) => !(m.role === 'assistant' && isStaleRefusal(m.content)))
-      .slice(-8);
+      .slice(taskInfo?.tier === 'build' || taskInfo?.tier === 'complex' ? -8 : -4);
     // Cap total context chars (newest first) — smaller prompts = faster first token on free models
     const history = [];
     let historyChars = 0;
     for (let i = historyAll.length - 1; i >= 0; i--) {
       const len = Math.min(historyAll[i].content.length, 4000);
-      if (history.length && historyChars + len > 8000) break;
+      if (history.length && historyChars + len > (taskInfo?.tier === 'build' || taskInfo?.tier === 'complex' ? 8000 : 4000)) break;
       historyChars += len;
       history.unshift(historyAll[i].content.length > 4000
         ? { ...historyAll[i], content: `${historyAll[i].content.slice(0, 4000)}…` }
@@ -7965,7 +7966,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=92','./memo-ops.js?v=92','./memo-plus.js?v=92','./memo-connect.js?v=92','./sherpa-voice.js?v=92'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=93','./memo-world.js?v=93','./memo-plugins.js?v=93','./memo-next.js?v=93','./memo-max.js?v=93','./memo-brain.js?v=93','./memo-ops.js?v=93','./memo-plus.js?v=93','./memo-connect.js?v=93','./sherpa-voice.js?v=93'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
