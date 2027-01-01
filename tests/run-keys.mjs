@@ -1,5 +1,5 @@
-// Memo v73 key-vault tests — node tests/run-keys.mjs
-// Simulates: v70 keys -> v73 update -> SW/reset/safe/quarantine -> LS wipe.
+// Memo v75 key-vault tests — node tests/run-keys.mjs
+// Simulates: v70 keys -> v75 update -> SW/reset/safe/quarantine -> LS wipe.
 // Keys must survive all of it; NVIDIA must be ready with only its own key.
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -52,7 +52,7 @@ const KEYS = { openrouter: 'sk-or-test-1', nvidia: 'nvapi-test-2', groq: 'gsk_te
 const ls = fakeLS(); const idb = fakeIDB();
 let vault;
 
-await okAsync('v70 keys seed the vault (LS + IndexedDB) on v73 load', async () => {
+await okAsync('v70 keys seed the vault (LS + IndexedDB) on v75 load', async () => {
   const settings = { directKeys: { ...KEYS }, gatewayKey: '' };
   ls.setItem('memo-ai:v1:settings', JSON.stringify(settings));
   vault = V.buildVault({ directKeys: settings.directKeys, savedAtByProvider: { nvidia: 1700000000000 } });
@@ -63,11 +63,11 @@ await okAsync('v70 keys seed the vault (LS + IndexedDB) on v73 load', async () =
 });
 
 ok('simulated update: version bumped, storage key names unchanged, keys intact', () => {
-  assert.match(app, /APP_VERSION = 'v73'/);
-  assert.match(sw, /CACHE_VERSION = 'v73'/);
+  assert.match(app, /APP_VERSION = 'v75'/);
+  assert.match(sw, /CACHE_VERSION = 'v75'/);
   for (const f of ['index.html', 'app.js', 'manifest.webmanifest']) {
     const refs = read(f).match(/\?v=[0-9a-z-]+/g) || [];
-    assert.ok(refs.length && refs.every((r) => r === '?v=73'), f + ' ' + refs.join(','));
+    assert.ok(refs.length && refs.every((r) => r === '?v=75'), f + ' ' + refs.join(','));
   }
   // Same storage names as v70 => an update reads the same saved keys.
   for (const name of ['memo-ai:v1:settings', 'memo-ai:v1:worker', 'memo-ai:v1:githubToken', 'memo-ai:v1:keyVault'])
