@@ -666,6 +666,15 @@ var m=sampleCanvas(c);if(m.small)issues.push('canvas too small');else if(!m.unre
 if(worst&&worst.blackRatio>0.82)issues.push('mostly black canvas');
 if(worst&&worst.whiteRatio>0.97&&text.length<20)issues.push('blank white canvas');}
 else if(text.length<20)issues.push('no visible content');
+var de=document.documentElement;
+if(de&&de.scrollWidth>window.innerWidth+8)issues.push('horizontal overflow on phone');
+var clipped=0,tiny=0,broken=0;
+document.querySelectorAll('h1,h2,h3,p,button,a,label,span,li').forEach(function(el){try{var r=el.getBoundingClientRect();if(r.width<2||r.height<2)return;var cs=getComputedStyle(el);if(cs.display==='none'||cs.visibility==='hidden')return;if(el.scrollWidth>el.clientWidth+10&&/(hidden|clip)/.test(cs.overflowX)&&cs.textOverflow!=='ellipsis')clipped++;if((el.tagName==='BUTTON'||el.getAttribute('role')==='button')&&r.height<36)tiny++;}catch(_){}});
+document.querySelectorAll('img').forEach(function(im){if(im.complete&&im.naturalWidth===0)broken++;});
+if(clipped>2)issues.push('clipped labels/text in preview');
+if(tiny>2)issues.push('touch targets too small in preview');
+if(broken)issues.push('broken images in preview');
+
 if(issues.some(function(i){return /black canvas|blank white|script error|almost empty/.test(i);})){try{if(!document.getElementById('memo-2d-fallback')){var f=document.createElement('div');f.id='memo-2d-fallback';f.style.cssText='position:fixed;inset:0;z-index:99998;background:linear-gradient(160deg,#bae6fd,#fef3c7);color:#0f172a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui';var ttl=(document.title||'Memo build');f.innerHTML='<h1 style="margin:0;font-size:24px">'+ttl.replace(/</g,'&lt;')+'</h1>'+(/aeroplane|airplane|aerocraft|aircraft|\bplane\b|\bjet\b|fuselage/i.test(ttl+' '+((document.body&&document.body.innerText)||'').slice(0,600))?'<p style="margin:0;max-width:340px;line-height:1.45">Light 3D view — drag the aeroplane to rotate. Labels: Lift, Drag, Thrust, Weight.</p>':'<p style="margin:0;max-width:340px;line-height:1.45">Memo repaired this preview for you. Drag to explore.</p>')+'<canvas id="memo-3d-fallback" width="360" height="300" style="width:min(92vw,420px);height:auto;touch-action:none;border-radius:18px;background:linear-gradient(#7dd3fc,#fef9c3)"></canvas><button id="memo-2d-show" style="min-height:48px;padding:12px 22px;border:0;border-radius:999px;background:#0f172a;color:#fff;font-weight:800">Show original</button>';
 try{var cv=f.querySelector('#memo-3d-fallback'),cx=cv.getContext('2d'),yaw=.6,drag=null;
 function P(x,y,z){var cy=Math.cos(yaw),sy=Math.sin(yaw);var X=x*cy+z*sy,Z=-x*sy+z*cy;var sc=34*10/(10+Z);return[180+X*sc,150-(y-.35*Z)*sc,Z];}

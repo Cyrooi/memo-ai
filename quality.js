@@ -224,19 +224,86 @@ export function isHouseDesignTask(prompt=''){
   const build=/\b(build|make|create|design|draw|plan|give me|show me|i want|need)\b/.test(low);
   return subject && work && (build || /\b(design|layout|floor ?plan|interior|cost estimate)\b/.test(low));
 }
-export function verifyResultSubject(prompt='', content=''){
-  const low=String(prompt||'').toLowerCase(), out=String(content||'').toLowerCase();
-  if(!isHouseDesignTask(prompt)) return {ok:true,issues:[]};
-  const issues=[];
-  if(/\bsales chart\b/.test(out) && !/\bsales\b/.test(low)) issues.push('Sales Chart substitute for house design');
-  const hasHouse=/\b(house|home|residence|villa|floor ?plan|layout|interior)\b/.test(out);
-  const rooms=(out.match(/\b(bedroom|kitchen|living|bathroom|dining|pooja|balcony|parking|staircase|hall)\b/g)||[]).length;
-  if(!hasHouse) issues.push('house subject missing');
-  if(/\b(layout|floor ?plan|interior|bedroom|kitchen|rooms?|floors?)\b/.test(low) && rooms<2) issues.push('labelled rooms/layout missing');
-  if(/\b(cost|estimate|budget)\b/.test(low) && !/\b(cost|estimate|budget|₹|rs\.?|inr|lakh|crore)\b/.test(out)) issues.push('cost estimate missing');
-  if(/\b3d\b/.test(low) && !/(canvas|svg|3d|walkthrough|rotate|drag)/.test(out)) issues.push('3D/walkthrough missing');
-  return {ok:issues.length===0,issues};
+export function languageRoute(prompt=''){
+  const low=String(prompt||'').toLowerCase();
+  if(/\bblood\b/.test(low)&&/\b(code|coding|language|program|build|write|app|game|script)\b/.test(low))
+    return {lang:'blood',mode:'experiment-only',brief:'Blood is pre-alpha/experimental: use only for a small syntax experiment, label it experimental, never claim production/stable/browser execution, and provide a working HTML/JS or Rust fallback for the real result.'};
+  if(/\brust\b/.test(low)){
+    const suitable=/\b(backend|api|server|cli|command line|wasm|webassembly|performance|fast|engine|system|desktop|parser|compiler|game engine)\b/.test(low);
+    return {lang:'rust',mode:suitable?'rust-primary':'rust-source-plus-preview',brief:suitable?'Rust is suitable here: deliver idiomatic Rust with Cargo.toml, tests, error handling (no unwrap in production paths), and exact cargo test/run commands. Do not claim it ran unless a tool/test result proves it.':'Rust cannot run directly as a phone PWA preview: deliver the working mobile HTML/CSS/JS preview for the design, plus optional Rust/WASM source only if it truly helps. Never fake Rust execution in the browser.'};
+  }
+  return {lang:'web',mode:'preview',brief:'Working mobile preview first: self-contained HTML/CSS/JS, no fake execution claims.'};
 }
+export function isDesignTask(prompt=''){
+  const low=String(prompt||'').toLowerCase();
+  return isHouseDesignTask(prompt)||/\b(design|redesign|ui|ux|logo|poster|banner|brochure|landing page|website|web ?app|dashboard|portfolio|floor ?plan|interior|layout|brand|packaging|menu design)\b/.test(low)&&/\b(build|make|create|design|redesign|draw|give me|show me|i want|need)\b/.test(low);
+}
+export function verifyDesignResult(prompt='',content=''){
+  const low=String(prompt||'').toLowerCase(), raw=String(content||''), out=raw.toLowerCase();
+  const design=isDesignTask(prompt), house=isHouseDesignTask(prompt), lang=languageRoute(prompt);
+  if(!design&&lang.lang==='web') return {ok:true,score:100,issues:[],hard:[]};
+  const issues=[],hard=[]; let score=100;
+  const fail=(m,pts=18,isHard=true)=>{issues.push(m);score-=pts;if(isHard)hard.push(m);};
+  if(!raw.trim()) fail('empty result',60);
+  if(/\blorem ipsum\b|coming soon|your text here|placeholder|feature [123]\b|\bTODO\s*:/i.test(raw.replace(/placeholder\s*=\s*"[^"]*"/gi,''))) fail('placeholder/average filler content',45);
+  if(/\b(perpetual motion|infinite battery|free energy machine|100%\s+guaranteed|guaranteed profit|zero risk)\b/i.test(out)&&!/\b(impossible|not possible|cannot|no such)\b/i.test(out)) fail('humanly impossible claim presented as real',45);
+  if(/\bsales chart\b/.test(out)&&!/\bsales\b/.test(low)) fail('generic Sales Chart substitute',45);
+  // Language honesty: Rust/Blood only where suitable, never fake-run.
+  if(lang.lang==='rust'&&!/(fn\s+main|cargo\.toml|cargo\s+(test|run|build)|wasm|webassembly|rust source|```rust)/i.test(raw)) fail('Rust asked but no Rust source/Cargo/test route given',35);
+  if(lang.lang==='rust'&&/\b(runs?|running|executed)\b[^.]{0,40}\b(in (the )?browser|in memo|on (your )?phone)\b/i.test(out)&&!/wasm|webassembly/i.test(out)) fail('fake Rust browser execution claim (needs WASM)',40);
+  if(lang.lang==='blood'){
+    if(/\b(production[- ]ready|stable release|runs? in (the )?browser|executed successfully)\b/i.test(out)) fail('Blood claimed production/browser-running (pre-alpha experiment only)',45);
+    if(!/(pre-alpha|experimental|experiment only)/i.test(out)) fail('Blood result missing pre-alpha/experimental honesty label',25);
+  }
+  if(house){
+    if(!/\b(house|home|residence|villa|floor ?plan|layout|interior)\b/.test(out)) fail('house subject missing',45);
+    const rooms=(out.match(/\b(bedroom|kitchen|living|bathroom|dining|pooja|balcony|parking|staircase|hall|theatre|theater|terrace)\b/g)||[]).length;
+    if(rooms<4) fail('too few labelled rooms for an ultimate house design',30);
+    const dims=[...out.matchAll(/(\d+(?:\.\d+)?)\s*(?:ft|feet|')?\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:ft|feet|')/g)].map(m=>[+m[1],+m[2]]);
+    if(/\b(layout|floor ?plan|interior|rooms?|floors?|plot)\b/.test(low)&&dims.length<4) fail('room/plot dimensions missing or too few',30);
+    if(!/(staircase|stairs|circulation)/.test(out)) fail('staircase/circulation missing (humanly usable house needs it)',20);
+    if(!/(ventilation|natural light|window|balcony|courtyard)/.test(out)) fail('light/ventilation missing',15,false);
+    const wanted=[['vastu',/\bvastu\b/,/vastu/],['car parking',/car parking|parking/,/parking/],['lift',/\blift\b|elevator/,/lift|elevator/],['home theatre',/home theat(re|er)/,/theat(re|er)/],['terrace garden',/terrace garden/,/terrace/],['cost estimate',/cost|estimate|budget/,/cost|estimate|budget|₹|lakh|crore/]];
+    for(const [name,want,has] of wanted) if(want.test(low)&&!has.test(out)) fail(name+' asked but missing',30);
+    const floors=(low.match(/(\d+)\s*[- ]?(floor|storey|story)/)||[])[1];
+    if(floors&&!(new RegExp(floors+'\\s*[- ]?(floor|storey|story)|ground floor').test(out))) fail('asked floor count not clearly delivered',25);
+    const bhk=(low.match(/(\d+)\s*bhk/)||[])[1];
+    if(bhk&&!(new RegExp(bhk+'\\s*bhk').test(out)||(out.match(/bedroom/g)||[]).length>=+bhk)) fail(bhk+'BHK asked but bedrooms not delivered',30);
+    // Human-possible geometry: rooms must fit the plot across floors.
+    const plot=low.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:ft|feet)/);
+    if(plot&&dims.length){
+      const plotArea=+plot[1]*+plot[2], maxDim=Math.max(+plot[1],+plot[2]);
+      const roomDims=dims.filter(([a,b])=>!(Math.abs(a-+plot[1])<.01&&Math.abs(b-+plot[2])<.01));
+      if(roomDims.some(([a,b])=>a>maxDim+0.01||b>maxDim+0.01||a*b>plotArea)) fail('a room is larger than the plot (not humanly possible)',45);
+      const total=roomDims.reduce((s,[a,b])=>s+a*b,0), cap=plotArea*(floors?+floors:1)*1.15;
+      if(total>cap) fail('room areas exceed plot x floors (does not fit)',40);
+    }
+    const ceil=out.match(/ceiling[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(?:ft|feet)/);
+    if(ceil&&(+ceil[1]<7||+ceil[1]>20)) fail('implausible ceiling height',30);
+    const door=out.match(/door[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(?:ft|feet)/);
+    if(door&&(+door[1]<2||+door[1]>5)) fail('implausible door width',30);
+  } else if(design){
+    const isHtml=/<(!doctype|html|body|main|section|div|canvas|svg)[\s>]/i.test(raw);
+    if(isHtml){
+      if(!/viewport/i.test(raw)) fail('design preview missing mobile viewport',20);
+      if(!/<title[^>]*>[^<]{3,}<\/title>|<h1[^>]*>[^<]{3,}<\/h1>/i.test(raw)) fail('design missing title/heading',20);
+      if(/<img[^>]+src\s*=\s*["'](#|placeholder|https?:\/\/example\.)/i.test(raw)) fail('broken/placeholder image in design',35);
+      if(/(width|min-width)\s*:\s*([5-9]\d{2}|\d{4,})px/i.test(raw)&&!/max-width\s*:\s*100%|@media/i.test(raw)) fail('fixed wide design will overflow phone',30);
+      const buttons=(raw.match(/<button\b/gi)||[]).length;
+      const handlers=(raw.match(/addEventListener|onclick|ontouch|oninput|onchange|<details|<label[^>]+for=/gi)||[]).length;
+      if(buttons>0&&handlers===0) fail('dead buttons: no handlers/labels/details',40);
+      if(raw.length<1800) fail('design too thin/average (needs real complete result)',35);
+    } else {
+      // Text-only design brief must be specific, not generic AI words.
+      const specifics=[/(#[0-9a-f]{6}|colou?r|palette)/i,/(font|typography|typeface)/i,/(layout|grid|spacing|hierarchy)/i,/(\d+\s*(px|mm|cm|ft|inch|%)|a4|9:16|16:9|1080|1920)/i].filter(r=>r.test(raw)).length;
+      if(specifics<3) fail('average generic design brief: needs colour, type, layout and size specifics',35);
+      if(/\b(modern|sleek|stunning|eye-catching)\b/i.test(out)&&specifics<3) fail('generic AI design adjectives without specifics',20,false);
+    }
+  }
+  score=Math.max(0,score);
+  return {ok:score>=92&&hard.length===0,score,issues,hard};
+}
+export function verifyResultSubject(prompt='',content=''){ return verifyDesignResult(prompt,content); }
 
 export function classifyTask(text = '', opts = {}) {
   const { hasSources = false, hasImages = false, previousWasBuild = false,
@@ -384,6 +451,8 @@ export function buildScaffold(task, prompt = '') {
     '- MOBILE-FIRST ALWAYS (user is on iPhone): design 390x844 first, viewport-fit=cover, safe-area padding, bottom thumb controls, no hover-only, no horizontal overflow, inputs 16px, tap + pinch + drag.',
     '- NO-JS FIRST CONTROLS (preview JS can be inert on mobile): tabs = hidden radio inputs + labels + CSS :checked sibling rules, toggles/swap = checkbox + pre-rendered second state, expanders = details/summary, search/go buttons = anchors to pre-rendered results with :target highlight. JS only enhances, never required for a tap to visibly work.',
     '- LIGHT 3D: canvas software renderer preferred (no CDN/WebGL), DPR cap 1.5, low polygon count, pause when document.hidden, bright sky, working labelled 3D always — never black screen, never empty fallback, never lag.',
+    '- ULTIMATE DESIGN LOCK (reject average): exact subject, humanly possible dimensions/proportions, no generic AI look, no basic boxes, no placeholder/dead controls/clipped or overlapping labels, 390px checked, contrast 4.5:1, every control works, self-check and repair before showing. If it would score under 92/100, rebuild it instead of showing average work.',
+    '- LANGUAGE HONESTY: '+languageRoute(prompt).brief,
     '- Design: system font stack, 8px spacing scale, cards radius 16px with soft shadow, clear primary/secondary buttons, empty/error states where relevant.'
   ];
   if (kind === 'house') {
@@ -523,7 +592,7 @@ export function assessBuildQuality(code = '', task = {}, prompt = '') {
     if (/hotel[^;]{0,80}display\s*:\s*none/i.test(html) && !/(:checked\s*~\s*#hotel\w*\s*\{[^}]*display\s*:\s*(block|grid|flex)|hotel\w*\.style\.display\s*=)/i.test(html)) fail('Hotels panel hidden with no way to reveal it (blank below tabs)', 40, true);
     if (!/(Search flights|flightResults|results)/i.test(html)) fail('travel build missing flight search/results', 30, true);
   }
-  if (isHouseDesignTask(prompt)) { const v=verifyResultSubject(prompt, html); for (const i of v.issues) fail(i,45,true); }
+  if (isDesignTask(prompt)||languageRoute(prompt).lang!=='web') { const v=verifyDesignResult(prompt, html); for (const i of v.issues) fail(i,Math.max(15,100-v.score),true); }
   // v122 subject exactness: substitute builds are hard fails
   const subjChecks=[[/\btetris\b/i,/tetris/i,'Tetris'],[/\bflappy\b/i,/flappy/i,'Flappy'],[/\bracing\b/i,/racing|race/i,'Racing'],[/\bcricket\b/i,/cricket/i,'Cricket'],[/\bphysics\b/i,/physics|gravity|bounce/i,'Physics'],[/\btimer\b/i,/timer|countdown/i,'Timer'],[/\bdashboard\b/i,/(kpi|dashboard)/i,'Dashboard'],[/\bhelicopter\b/i,/helicopter/i,'Helicopter'],[/\btrain\b/i,/train/i,'Train'],[/\belephant\b/i,/elephant/i,'Elephant']];
   for(const [want,has,name] of subjChecks){ if(want.test(prompt)&&!has.test(html)) fail(name+' asked but substitute returned',45,true); }
@@ -553,7 +622,7 @@ export function assessBuildQuality(code = '', task = {}, prompt = '') {
     }
   }
   score = Math.max(0, score);
-  return { ok: score >= 85 && hard.length === 0, score, issues, hard };
+  return { ok: score >= 92 && hard.length === 0, score, issues, hard }; // v166 ultimate only, reject average
 }
 
 export function assessAnswerQuality(text = '', task = {}, sourceCount = 0) {

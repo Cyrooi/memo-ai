@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=165';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=166';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=165';
+} from './web-tools.js?v=166';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=165';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=165';
+} from './agent-tools.js?v=166';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=166';
 
-const APP_VERSION = 'v165';
+const APP_VERSION = 'v166';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1553,7 +1553,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=165' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=166' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2224,7 +2224,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=165' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=166' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5824,20 +5824,20 @@ function bridgeAppendLateResult(msg) {
   msg.bridgeLateAppended = true;
 }
 
-async function bridgeRepairJob(chatId, msgId, task, issues) {
+async function bridgeRepairJob(chatId, msgId, task, issues, kind, attempt) {
   try {
     let w = getWorkerConfig();
     if (!w.key) { try { await restoreKeysFromIdb(); } catch {} w = getWorkerConfig(); }
     if (!w.key) throw new Error('not connected');
-    const repairTask = task + '\n\nREPAIR: previous result was wrong subject (' + (issues || []).join('; ') + '). Redo the exact house design: labelled floor plan/layout, rooms with dimensions, interior, cost estimate section if asked. No generic Sales Chart.';
-    const job = await window.MemoBridge.createJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key, task: repairTask, kind: 'house', idempotencyKey: msgId + '-repair1' });
+    const repairTask = task + '\n\nREPAIR TO ULTIMATE (attempt ' + (attempt || 1) + '): previous result was rejected as average/wrong/not humanly possible (' + (issues || []).join('; ') + '). Redo the exact subject to 92+/100: every asked feature present, humanly possible dimensions/proportions, no generic AI design/basic boxes/placeholder/dead controls/clipped labels, mobile 390px, verify preview and fix before returning. No generic Sales Chart substitute.';
+    const job = await window.MemoBridge.createJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key, task: repairTask, kind: kind || 'design', idempotencyKey: msgId + '-repair' + (attempt || 1) });
     const { msg } = bridgeMsg(chatId, msgId); if (!msg) return;
-    msg.bridgeJobId = job.id; msg.bridgeKind = 'house'; msg.bridgeStatus = job.status; msg.bridgeStartedAt = Date.now(); msg.pending = false;
-    window.MemoBridge.remember(localStorage, { jobId: job.id, chatId, msgId, at: msg.bridgeStartedAt, kind: 'house', task });
+    msg.bridgeJobId = job.id; msg.bridgeKind = kind || msg.bridgeKind || 'design'; msg.bridgeStatus = job.status; msg.bridgeStartedAt = Date.now(); msg.pending = false;
+    window.MemoBridge.remember(localStorage, { jobId: job.id, chatId, msgId, at: msg.bridgeStartedAt, kind: msg.bridgeKind, task });
     persistChats(); bridgePoll(chatId, msgId, job.id);
   } catch (err) {
     const { msg } = bridgeMsg(chatId, msgId);
-    if (msg) { msg.content = '⚠️ Antigravity repair could not queue. Send the house task again inside Memo.'; msg.pending = false; persistChats(); if (activeChatId === chatId) renderMessages(); }
+    if (msg) { msg.content = '⚠️ Antigravity repair could not queue. Send the task again inside Memo.'; msg.pending = false; persistChats(); if (activeChatId === chatId) renderMessages(); }
   }
 }
 function bridgeApplyJob(chatId, msgId, job) {
@@ -5849,16 +5849,16 @@ function bridgeApplyJob(chatId, msgId, job) {
     const _task = bridgeTaskFor(chat, msg);
     const _content = window.MemoBridge.resultContent(job);
     const _verify = window.MemoBridge.verifyResultSubject ? window.MemoBridge.verifyResultSubject(_task, _content) : verifyResultSubject(_task, _content);
-    if (!_verify.ok && !msg.bridgeFallbackStarted && (msg.bridgeRepairAttempts || 0) < 1) {
+    if (!_verify.ok && (msg.bridgeRepairAttempts || 0) < 2) { // v166 ultimate: repair loop, average never shown
       msg.bridgeRepairAttempts = (msg.bridgeRepairAttempts || 0) + 1;
       msg.bridgeStatus = 'queued'; msg.pending = false;
       msg.content = '🚀 **Antigravity is fixing the result**\nWorking inside Memo. Result will appear here in this chat.';
       msg.notice = ''; persistChats(); if (activeChatId === chatId) renderMessages();
-      bridgeRepairJob(chatId, msgId, _task, _verify.issues); return;
+      bridgeRepairJob(chatId, msgId, _task, _verify.issues, msg.bridgeKind || job.kind || 'design', msg.bridgeRepairAttempts); return;
     }
-    if (!_verify.ok && !msg.bridgeFallbackStarted) {
+    if (!_verify.ok) { // rejected after repairs: honest fail, do not show average (also not as late result)
       window.MemoBridge.forget(localStorage, job.id);
-      msg.content = '⚠️ Antigravity returned the wrong result for this house task, so Memo did not show it. Send the house task again and it will retry inside Memo.';
+      msg.content = '⚠️ Antigravity could not reach ultimate quality for this task after repair (' + _verify.issues.join('; ') + '), so Memo did not show average work. Send it again and it will retry inside Memo.';
       msg.pending = false; persistChats(); if (activeChatId === chatId) renderMessages(); return;
     }
     window.MemoBridge.forget(localStorage, job.id);
@@ -8971,7 +8971,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=165','./memo-world.js?v=165','./memo-plugins.js?v=165','./memo-next.js?v=165','./memo-max.js?v=165','./memo-brain.js?v=165','./memo-ops.js?v=165','./memo-plus.js?v=165','./memo-connect.js?v=165','./sherpa-voice.js?v=165'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=166','./memo-world.js?v=166','./memo-plugins.js?v=166','./memo-next.js?v=166','./memo-max.js?v=166','./memo-brain.js?v=166','./memo-ops.js?v=166','./memo-plus.js?v=166','./memo-connect.js?v=166','./sherpa-voice.js?v=166'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

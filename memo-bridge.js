@@ -46,16 +46,80 @@
     return /\b(house|home|residence|villa|bungalow|apartment|flat|building|hospital|hotel|school|mall)\b/.test(low) &&
       /\b(design|layout|interior|floor ?plan|walkthrough|elevation|architecture|bedroom|kitchen|living room|bathroom|sq ?ft|square feet|vastu|cost estimate|construction cost|estimate|3d|rooms?|floors?)\b/.test(low);
   }
+  function languageRoute(text){
+    var low=String(text||'').toLowerCase();
+    if(/\bblood\b/.test(low)&&/\b(code|coding|language|program|build|write|app|game|script)\b/.test(low)) return {lang:'blood',brief:'Blood is pre-alpha/experimental only: small syntax experiment, label experimental, never production/stable/browser execution; give working HTML/JS or Rust fallback for the real result.'};
+    if(/\brust\b/.test(low)){
+      var suitable=/\b(backend|api|server|cli|command line|wasm|webassembly|performance|fast|engine|system|desktop|parser|compiler|game engine)\b/.test(low);
+      return {lang:'rust',brief:suitable?'Rust suitable: idiomatic Rust + Cargo.toml + tests + error handling + exact cargo test/run commands; never claim it ran without proof.':'Rust cannot run directly in a phone PWA preview: working mobile HTML/CSS/JS preview first, optional Rust/WASM source only if it truly helps; never fake Rust execution.'};
+    }
+    return {lang:'web',brief:'Working mobile preview first, no fake execution claims.'};
+  }
+  function isDesignTask(text){
+    var low=String(text||'').toLowerCase();
+    return isHouseDesignTask(text)||(/\b(design|redesign|ui|ux|logo|poster|banner|brochure|landing page|website|web ?app|dashboard|portfolio|floor ?plan|interior|layout|brand|packaging|menu design)\b/.test(low)&&/\b(build|make|create|design|redesign|draw|give me|show me|i want|need)\b/.test(low));
+  }
   function verifyResultSubject(task, content){
-    var low=String(task||'').toLowerCase(), out=String(content||'').toLowerCase();
-    if(!isHouseDesignTask(task)) return {ok:true,issues:[]};
-    var issues=[];
-    if(/\bsales chart\b/.test(out)&&!/\bsales\b/.test(low)) issues.push('Sales Chart substitute for house design');
-    if(!/\b(house|home|residence|villa|floor ?plan|layout|interior)\b/.test(out)) issues.push('house subject missing');
-    var rooms=(out.match(/\b(bedroom|kitchen|living|bathroom|dining|pooja|balcony|parking|staircase|hall)\b/g)||[]).length;
-    if(/\b(layout|floor ?plan|interior|bedroom|kitchen|rooms?|floors?)\b/.test(low)&&rooms<2) issues.push('labelled rooms/layout missing');
-    if(/\b(cost|estimate|budget)\b/.test(low)&&!/\b(cost|estimate|budget|₹|rs\.?|inr|lakh|crore)\b/.test(out)) issues.push('cost estimate missing');
-    return {ok:issues.length===0,issues:issues};
+    var low=String(task||'').toLowerCase(), raw=String(content||''), out=raw.toLowerCase();
+    var design=isDesignTask(task), house=isHouseDesignTask(task), lang=languageRoute(task);
+    if(!design&&lang.lang==='web') return {ok:true,score:100,issues:[],hard:[]};
+    var issues=[],hard=[],score=100;
+    function fail(m,pts,isHard){issues.push(m);score-=(pts||18);if(isHard!==false)hard.push(m);}
+    if(!raw.trim()) fail('empty result',60);
+    if(/\blorem ipsum\b|coming soon|your text here|placeholder|feature [123]\b|\bTODO\s*:/i.test(raw.replace(/placeholder\s*=\s*"[^"]*"/gi,''))) fail('placeholder/average filler content',45);
+    if(/\b(perpetual motion|infinite battery|free energy machine|100%\s+guaranteed|guaranteed profit|zero risk)\b/i.test(out)&&!/\b(impossible|not possible|cannot|no such)\b/i.test(out)) fail('humanly impossible claim presented as real',45);
+    if(/\bsales chart\b/.test(out)&&!/\bsales\b/.test(low)) fail('generic Sales Chart substitute',45);
+    if(lang.lang==='rust'&&!/(fn\s+main|cargo\.toml|cargo\s+(test|run|build)|wasm|webassembly|rust source|```rust)/i.test(raw)) fail('Rust asked but no Rust source/Cargo/test route given',35);
+    if(lang.lang==='rust'&&/\b(runs?|running|executed)\b[^.]{0,40}\b(in (the )?browser|in memo|on (your )?phone)\b/i.test(out)&&!/wasm|webassembly/i.test(out)) fail('fake Rust browser execution claim (needs WASM)',40);
+    if(lang.lang==='blood'){
+      if(/\b(production[- ]ready|stable release|runs? in (the )?browser|executed successfully)\b/i.test(out)) fail('Blood claimed production/browser-running (pre-alpha only)',45);
+      if(!/(pre-alpha|experimental|experiment only)/i.test(out)) fail('Blood result missing pre-alpha honesty label',25);
+    }
+    if(house){
+      if(!/\b(house|home|residence|villa|floor ?plan|layout|interior)\b/.test(out)) fail('house subject missing',45);
+      var rooms=(out.match(/\b(bedroom|kitchen|living|bathroom|dining|pooja|balcony|parking|staircase|hall|theatre|theater|terrace)\b/g)||[]).length;
+      if(rooms<4) fail('too few labelled rooms for an ultimate house design',30);
+      var dims=[],dm,re=/(\d+(?:\.\d+)?)\s*(?:ft|feet|')?\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:ft|feet|')/g;
+      while((dm=re.exec(out))) dims.push([+dm[1],+dm[2]]);
+      if(/\b(layout|floor ?plan|interior|rooms?|floors?|plot)\b/.test(low)&&dims.length<4) fail('room/plot dimensions missing or too few',30);
+      if(!/(staircase|stairs|circulation)/.test(out)) fail('staircase/circulation missing',20);
+      if(!/(ventilation|natural light|window|balcony|courtyard)/.test(out)) fail('light/ventilation missing',15,false);
+      var wanted=[['vastu',/\bvastu\b/,/vastu/],['car parking',/car parking|parking/,/parking/],['lift',/\blift\b|elevator/,/lift|elevator/],['home theatre',/home theat(re|er)/,/theat(re|er)/],['terrace garden',/terrace garden/,/terrace/],['cost estimate',/cost|estimate|budget/,/cost|estimate|budget|₹|lakh|crore/]];
+      wanted.forEach(function(w){if(w[1].test(low)&&!w[2].test(out)) fail(w[0]+' asked but missing',30);});
+      var floors=(low.match(/(\d+)\s*[- ]?(floor|storey|story)/)||[])[1];
+      if(floors&&!(new RegExp(floors+'\\s*[- ]?(floor|storey|story)|ground floor').test(out))) fail('asked floor count not clearly delivered',25);
+      var bhk=(low.match(/(\d+)\s*bhk/)||[])[1];
+      if(bhk&&!(new RegExp(bhk+'\\s*bhk').test(out)||(out.match(/bedroom/g)||[]).length>=+bhk)) fail(bhk+'BHK asked but bedrooms not delivered',30);
+      var plot=low.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(?:ft|feet)/);
+      if(plot&&dims.length){
+        var plotArea=+plot[1]*+plot[2],maxDim=Math.max(+plot[1],+plot[2]);
+        var roomDims=dims.filter(function(d){return !(Math.abs(d[0]-+plot[1])<.01&&Math.abs(d[1]-+plot[2])<.01);});
+        if(roomDims.some(function(d){return d[0]>maxDim+.01||d[1]>maxDim+.01||d[0]*d[1]>plotArea;})) fail('a room is larger than the plot (not humanly possible)',45);
+        var total=roomDims.reduce(function(s,d){return s+d[0]*d[1];},0),cap=plotArea*(floors?+floors:1)*1.15;
+        if(total>cap) fail('room areas exceed plot x floors (does not fit)',40);
+      }
+      var ceil=out.match(/ceiling[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(?:ft|feet)/);
+      if(ceil&&(+ceil[1]<7||+ceil[1]>20)) fail('implausible ceiling height',30);
+      var door=out.match(/door[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(?:ft|feet)/);
+      if(door&&(+door[1]<2||+door[1]>5)) fail('implausible door width',30);
+    } else if(design){
+      var isHtml=/<(!doctype|html|body|main|section|div|canvas|svg)[\s>]/i.test(raw);
+      if(isHtml){
+        if(!/viewport/i.test(raw)) fail('design preview missing mobile viewport',20);
+        if(!/<title[^>]*>[^<]{3,}<\/title>|<h1[^>]*>[^<]{3,}<\/h1>/i.test(raw)) fail('design missing title/heading',20);
+        if(/<img[^>]+src\s*=\s*["'](#|placeholder|https?:\/\/example\.)/i.test(raw)) fail('broken/placeholder image in design',35);
+        if(/(width|min-width)\s*:\s*([5-9]\d{2}|\d{4,})px/i.test(raw)&&!/max-width\s*:\s*100%|@media/i.test(raw)) fail('fixed wide design will overflow phone',30);
+        var buttons=(raw.match(/<button\b/gi)||[]).length;
+        var handlers=(raw.match(/addEventListener|onclick|ontouch|oninput|onchange|<details|<label[^>]+for=/gi)||[]).length;
+        if(buttons>0&&handlers===0) fail('dead buttons: no handlers/labels/details',40);
+        if(raw.length<1800) fail('design too thin/average',35);
+      } else {
+        var specifics=[/(#[0-9a-f]{6}|colou?r|palette)/i,/(font|typography|typeface)/i,/(layout|grid|spacing|hierarchy)/i,/(\d+\s*(px|mm|cm|ft|inch|%)|a4|9:16|16:9|1080|1920)/i].filter(function(r){return r.test(raw);}).length;
+        if(specifics<3) fail('average generic design brief: needs colour, type, layout and size specifics',35);
+      }
+    }
+    score=Math.max(0,score);
+    return {ok:score>=92&&hard.length===0,score:score,issues:issues,hard:hard};
   }
   function classifyRoute(text) {
     var s = String(text || '').trim(); var low=s.toLowerCase();
@@ -219,6 +283,8 @@
     return 'You are Antigravity doing ONE big task for Memo Ai mobile. Do the work fully, test it, then reply with ONLY the final result for the phone chat (no process, no code dump unless the result is a web page).\n' +
       'If the result is visual/interactive (house layout, website, game, design), write ONE self-contained mobile-first HTML file named result.html in the current folder (inline CSS/JS, no external requests, touch-friendly, labels never clipped, works at 390px width) and keep your text reply to a short plain summary.\n' +
       'Rules: free/Pro quota only, nothing paid, never delete features or data, exact subject asked, outstanding quality not basic boxes.\n' +
+      'ULTIMATE DESIGN QUALITY LOCK (reject average): humanly possible dimensions/proportions, exact subject, no generic AI look/basic boxes/placeholder/dead controls/clipped or overlapping labels, mobile 390px, contrast 4.5:1, 44px targets, every control works. Before finishing, verify the preview/result against every asked feature, fix all issues and re-check; only return it if it would score 92+/100. If you cannot reach that, say so honestly instead of returning average work. Memo will verify and send average/wrong/impossible results back for repair.\n' +
+      'LANGUAGE: '+languageRoute(task).brief+'\n' +
       skillsBrief(task, kind) +
       ((kind==='house'||isHouseDesignTask(task)) ? 'HOUSE SUBJECT LOCK: result must be the house design itself — labelled floor plan/layout, rooms with dimensions, interior, and cost estimate as one section if asked. A generic Sales Chart/dashboard is a WRONG result and will be rejected and repaired. Verify subject before finishing.\n' : '') +
       ((kind==='video' && root.MemoAnim) ? root.MemoAnim.briefFor(task) : '') +
@@ -275,5 +341,5 @@
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge poll failed (' + res.status + ')'));
     return data.job;
   }
-  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, isBigKind: isBigKind, slowThresholdMs: slowThresholdMs, clientPollDelayMs: clientPollDelayMs, fallbackDecision: fallbackDecision, fallbackNotice: fallbackNotice, routeSkills: routeSkills, isHouseDesignTask: isHouseDesignTask, verifyResultSubject: verifyResultSubject, skillsBrief: skillsBrief, SKILL_CATALOG: SKILL_CATALOG, PENDING_KEY: PENDING_KEY, version: 'v165' };
+  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, isBigKind: isBigKind, slowThresholdMs: slowThresholdMs, clientPollDelayMs: clientPollDelayMs, fallbackDecision: fallbackDecision, fallbackNotice: fallbackNotice, routeSkills: routeSkills, isHouseDesignTask: isHouseDesignTask, isDesignTask: isDesignTask, languageRoute: languageRoute, verifyResultSubject: verifyResultSubject, verifyDesignResult: verifyResultSubject, skillsBrief: skillsBrief, SKILL_CATALOG: SKILL_CATALOG, PENDING_KEY: PENDING_KEY, version: 'v166' };
 })(typeof window !== 'undefined' ? window : globalThis);
