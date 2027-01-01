@@ -1,0 +1,21 @@
+// Memo v85 radical SkyTrip: NO hidden panels, both visible stacked, anchor tabs.
+import fs from 'node:fs';
+const { fallbackBuild, assessBuildQuality } = await import('../quality.js');
+const { buildHtmlPreviewDoc } = await import('../agent-tools.js');
+let n=0; const ok=(c,m)=>{n++; if(!c) throw new Error('FAIL: '+m); console.log('ok',m);};
+const html = fallbackBuild({kind:'website'},'Build demo travel website like MakeMyTrip flights hotels search').html;
+ok(html.includes('href="#flightBox"') && html.includes('href="#hotelBox"'),'tabs are anchors to sections');
+ok(!html.includes('tab-hotels') && !html.includes('name="skytab"'),'no radio tab hiding');
+ok(!/#hotelBox\{display:none/.test(html) && !/#flightBox\{display:none/.test(html),'no hidden panels');
+ok(html.includes('#flightBox,#hotelBox{display:block'),'both sections display block');
+ok(html.indexOf('id="flightBox"') < html.indexOf('id="hotelBox"'),'flights then hotels stacked');
+for(const t of ['Search flights','Search hotels','City Centre Hotel','IndiGo','Chennai (MAA)','Dubai (DXB)']) ok(html.includes(t),'visible: '+t);
+const doc = buildHtmlPreviewDoc(html);
+ok(doc.includes('id="hotelBox"') && doc.includes('memo-preview-ready'),'preview doc verified');
+ok(assessBuildQuality(html,{kind:'website'},'MakeMyTrip flights hotels').ok,'passes build gate');
+const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
+const sw=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
+const idx=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ok(app.includes("APP_VERSION = 'v85'") && sw.includes("CACHE_VERSION = 'v85'") && idx.includes('app.js?v=85'),'v85 consistent');
+fs.writeFileSync('/tmp/skytrip-v85-preview.html', doc);
+console.log(`\nv85: ${n}/${n} pass`);
