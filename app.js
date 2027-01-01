@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=84';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=85';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=84';
+} from './web-tools.js?v=85';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=84';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=84';
+} from './agent-tools.js?v=85';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=85';
 
-const APP_VERSION = 'v84';
+const APP_VERSION = 'v85';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -1151,7 +1151,7 @@ function memoNextState() {
   let keysReady = 0;
   try { keysReady = document.querySelectorAll('[data-provider-ready="1"]').length; } catch {}
   if (!keysReady) { try { const v = JSON.parse(localStorage.getItem('memo-ai:v1:keyVault') || '{}'); keysReady = Object.keys(v.providers || {}).length; } catch {} }
-  let storageOk = true; try { localStorage.setItem('memo-ai:v84:probe','1'); localStorage.removeItem('memo-ai:v84:probe'); } catch { storageOk = false; }
+  let storageOk = true; try { localStorage.setItem('memo-ai:v85:probe','1'); localStorage.removeItem('memo-ai:v85:probe'); } catch { storageOk = false; }
   let google = false; try { google = Boolean(localStorage.getItem(STORAGE_KEYS.googleClientId)); } catch {}
   const h = window.MemoOps?.summarizeHealth?.() || {};
   return { online: navigator.onLine, keysReady, storageOk,
@@ -1485,7 +1485,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=84' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=85' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2142,7 +2142,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=84' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=85' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3643,7 +3643,7 @@ function getCompletionTargets(task = null) {
 const STREAM_TTFB_TIMEOUT_MS = 10000;
 const STREAM_FIRST_TOKEN_TIMEOUT_MS = 12000; // v49: slow first token -> auto-switch provider
 const STREAM_IDLE_TIMEOUT_MS = 30000;
-const HEDGE_DELAY_MS = 900; // v84 speed: race sooner, first token wins
+const HEDGE_DELAY_MS = 900; // v85 speed: race sooner, first token wins
 const MAX_RACE_ATTEMPTS = 3;
 
 async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
@@ -5432,8 +5432,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
     // v75: airport codes answered locally, instant, never provider error.
     // v80 world-data hub: live weather/currency/country/time/news/airport
     // direct mobile answers with sources, free no-key APIs, model fallback.
-    // v84 plugins: live social / reach research / skill scout / active learning
-    // v84 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
+    // v85 plugins: live social / reach research / skill scout / active learning
+    // v85 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
     const nextCmd = !attached.length ? window.MemoNext?.command(clean) : '';
     if (nextCmd) {
       assistantMsg.agentSteps = window.MemoNext.planSteps(clean);
@@ -7925,7 +7925,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=84','./memo-ops.js?v=84','./memo-plus.js?v=84','./memo-connect.js?v=84','./sherpa-voice.js?v=84'];
+const LAZY_MODULES = ['./memo-brain.js?v=85','./memo-ops.js?v=85','./memo-plus.js?v=85','./memo-connect.js?v=85','./sherpa-voice.js?v=85'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

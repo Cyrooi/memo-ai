@@ -1,4 +1,4 @@
-// Memo Ai v84 — next-level hub: visible planner, multi-tool one ask,
+// Memo Ai v85 — next-level hub: visible planner, multi-tool one ask,
 // self-test/health auto-fix suggestions, speed metrics, capability map.
 // Pure logic, no keys, no network. Mobile-first, free.
 (function () {
