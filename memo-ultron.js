@@ -1,4 +1,7 @@
-// Memo v148 Ultron voice assistant — upgrade of existing voice.
+// Memo v153 Ultron voice assistant — upgrade of existing voice.
+// v153: Aria warm young girl default (pitch 1.05, rate 0.95, female en);
+// v152 presets kept, pitch/rate sliders,
+// Test voice button; choice persists on device.
 // Orb tap -> listen (sherpa on-device if ready, else WebSpeech, else
 // record + free Groq/Gemini transcription via app hooks) -> answer
 // (local commands instant; everything else through Memo chat routing:
@@ -12,6 +15,78 @@
   'use strict';
   var HANDSFREE_KEY = 'memo-ai:v1:ultronHandsFree';
   var CITY_KEY = 'memo-ai:v1:ultronCity';
+  var VOICE_KEY = 'memo-ai:v1:ultronVoice';
+
+  // Voice presets. pitch/rate always apply; the named system voice is
+  // picked best-effort from voices the phone actually has (iOS/Android
+  // voice lists differ), preferring matching names and avoiding the
+  // opposite gender's common voice names.
+  var FEMALE_NAMES = ['samantha', 'zira', 'aria', 'jenny', 'veena', 'lekha', 'priya', 'heera', 'kalpana', 'neerja', 'female', 'woman', 'karen', 'moira', 'tessa', 'fiona', 'serena', 'allison', 'ava', 'susan', 'catherine', 'joanna', 'salli', 'kendra', 'kimberly', 'amy', 'emma', 'nicole', 'vicki', 'victoria'];
+  var MALE_NAMES = ['daniel', 'david', 'rishi', 'george', 'arthur', 'brian', 'christopher', 'eric', 'guy', 'male', 'man', 'alex', 'fred', 'thomas', 'oliver', 'james', 'ryan', 'matthew', 'justin', 'joey', 'russell', 'prabhat', 'ravi', 'hemant'];
+  var VOICE_PRESETS = {
+    aria: { id: 'aria', label: 'Aria warm young girl', pitch: 1.05, rate: 0.95, lang: 'en', prefer: ['aria', 'jenny', 'samantha', 'zira'].concat(FEMALE_NAMES), avoid: MALE_NAMES },
+    cute: { id: 'cute', label: 'Normal cute girl', pitch: 1.15, rate: 0.92, lang: 'en-IN', prefer: FEMALE_NAMES, avoid: MALE_NAMES },
+    slowSoft: { id: 'slowSoft', label: 'Slow soft girl', pitch: 1.1, rate: 0.78, lang: 'en-IN', prefer: FEMALE_NAMES, avoid: MALE_NAMES },
+    slowSweet: { id: 'slowSweet', label: 'Slow sweet girl', pitch: 1.25, rate: 0.8, lang: 'en-IN', prefer: FEMALE_NAMES, avoid: MALE_NAMES },
+    slowIndian: { id: 'slowIndian', label: 'Slow Indian girl', pitch: 1.12, rate: 0.8, lang: 'en-IN', prefer: ['veena','lekha','priya','heera','kalpana','neerja','en-in','india','indian'].concat(FEMALE_NAMES), avoid: MALE_NAMES },
+    slowCalm: { id: 'slowCalm', label: 'Slow calm girl', pitch: 1.0, rate: 0.75, lang: 'en-IN', prefer: FEMALE_NAMES, avoid: MALE_NAMES },
+    deep: { id: 'deep', label: 'Deep male Ultron', pitch: 0.55, rate: 0.88, lang: 'en-IN', prefer: MALE_NAMES, avoid: FEMALE_NAMES },
+    soft: { id: 'soft', label: 'Soft female', pitch: 1.15, rate: 0.95, lang: 'en-IN', prefer: FEMALE_NAMES, avoid: MALE_NAMES },
+    indian: { id: 'indian', label: 'Indian English male', pitch: 0.9, rate: 0.98, lang: 'en-IN', prefer: ['rishi', 'prabhat', 'ravi', 'hemant', 'en-in', 'india', 'indian'].concat(MALE_NAMES), avoid: FEMALE_NAMES },
+    robot: { id: 'robot', label: 'Fast robot', pitch: 0.45, rate: 1.35, lang: 'en-IN', prefer: MALE_NAMES, avoid: FEMALE_NAMES }
+  };
+  var PITCH_MIN = 0.3, PITCH_MAX = 1.6, RATE_MIN = 0.6, RATE_MAX = 1.6;
+  function clampNum(v, lo, hi, fallback) {
+    var n = Number(v);
+    if (!isFinite(n)) return fallback;
+    return Math.min(hi, Math.max(lo, Math.round(n * 100) / 100));
+  }
+  function defaultVoiceSettings() {
+    var p = VOICE_PRESETS.aria;
+    return { preset: p.id, pitch: p.pitch, rate: p.rate };
+  }
+  // Any saved/partial/garbage value -> safe settings; unknown preset
+  // falls back to Aria warm young girl (default).
+  function normalizeVoiceSettings(raw) {
+    var s = raw;
+    if (typeof s === 'string') { try { s = JSON.parse(s); } catch (e) { s = null; } }
+    if (!s || typeof s !== 'object') return defaultVoiceSettings();
+    if (s.preset === 'deep' && Number(s.pitch) === 0.55 && Number(s.rate) === 0.88) return defaultVoiceSettings();
+    if (s.preset === 'cute' && Number(s.pitch) === 1.15 && Number(s.rate) === 0.92) return defaultVoiceSettings();
+    var preset = VOICE_PRESETS[s.preset] ? s.preset : 'aria';
+    var base = VOICE_PRESETS[preset];
+    return {
+      preset: preset,
+      pitch: clampNum(s.pitch, PITCH_MIN, PITCH_MAX, base.pitch),
+      rate: clampNum(s.rate, RATE_MIN, RATE_MAX, base.rate)
+    };
+  }
+  function presetSettings(id) {
+    var p = VOICE_PRESETS[id] || VOICE_PRESETS.aria;
+    return { preset: p.id, pitch: p.pitch, rate: p.rate };
+  }
+  // Best system voice for a preset, or null (browser default + pitch/
+  // rate still shape the sound). Pure + injectable for tests.
+  function pickVoice(voices, presetId) {
+    var preset = VOICE_PRESETS[presetId] || VOICE_PRESETS.aria;
+    var list = (voices || []).filter(function (v) { return v && v.name; });
+    if (!list.length) return null;
+    var best = null, bestScore = -Infinity;
+    list.forEach(function (v) {
+      var name = String(v.name).toLowerCase();
+      var lang = String(v.lang || '').toLowerCase().replace('_', '-');
+      var score = 0;
+      if (lang === preset.lang.toLowerCase()) score += 40;
+      else if (lang.indexOf('en-') === 0) score += 18;
+      else if (lang === 'en') score += 10;
+      else score -= 30;
+      preset.prefer.forEach(function (n, i) { if (name.indexOf(n) !== -1) score += Math.max(6, 30 - i); });
+      preset.avoid.forEach(function (n) { if (name.indexOf(n) !== -1) score -= 60; });
+      if (v.default) score += 2;
+      if (score > bestScore) { bestScore = score; best = v; }
+    });
+    return best;
+  }
 
   function clean(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
   function stripWake(s) {
@@ -299,7 +374,10 @@
     parseCommand: parseCommand, parseWhen: parseWhen, parseDurationMs: parseDurationMs,
     execute: execute, executeConfirmed: executeConfirmed, createSession: createSession,
     stripForSpeech: stripForSpeech, chunkSpeech: chunkSpeech, phoneAlternative: phoneAlternative,
-    helpText: helpText, HANDSFREE_KEY: HANDSFREE_KEY, CITY_KEY: CITY_KEY, version: 'v148'
+    helpText: helpText, HANDSFREE_KEY: HANDSFREE_KEY, CITY_KEY: CITY_KEY,
+    VOICE_KEY: VOICE_KEY, VOICE_PRESETS: VOICE_PRESETS,
+    defaultVoiceSettings: defaultVoiceSettings, normalizeVoiceSettings: normalizeVoiceSettings,
+    presetSettings: presetSettings, pickVoice: pickVoice, version: 'v153'
   };
 
   // ---------- Browser UI (skipped in Node tests) ----------
@@ -310,6 +388,49 @@
   var activeRecorder = null;
 
   function el(id) { return document.getElementById(id); }
+  var voiceSettings = null;
+  var cachedVoices = [];
+  function loadVoiceSettings() {
+    if (voiceSettings) return voiceSettings;
+    var raw = null;
+    try { raw = localStorage.getItem(VOICE_KEY); } catch (e) {}
+    voiceSettings = normalizeVoiceSettings(raw);
+    return voiceSettings;
+  }
+  function saveVoiceSettings() {
+    try { localStorage.setItem(VOICE_KEY, JSON.stringify(voiceSettings)); } catch (e) {}
+  }
+  function refreshVoices() {
+    try { cachedVoices = ('speechSynthesis' in root && speechSynthesis.getVoices) ? speechSynthesis.getVoices() || [] : []; }
+    catch (e) { cachedVoices = []; }
+    return cachedVoices;
+  }
+  function syncVoiceUi() {
+    var s = loadVoiceSettings();
+    var btns = document.querySelectorAll('[data-ultron-voice]');
+    btns.forEach(function (b) {
+      var on = b.getAttribute('data-ultron-voice') === s.preset;
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var pitch = el('ultronPitch'), rate = el('ultronRate');
+    if (pitch) pitch.value = String(s.pitch);
+    if (rate) rate.value = String(s.rate);
+    var pv = el('ultronPitchVal'), rv = el('ultronRateVal');
+    if (pv) pv.textContent = s.pitch.toFixed(2);
+    if (rv) rv.textContent = s.rate.toFixed(2);
+  }
+  root.MemoUltron.getVoiceSettings = function () { return Object.assign({}, loadVoiceSettings()); };
+  root.MemoUltron.setVoicePreset = function (id) {
+    voiceSettings = presetSettings(id);
+    saveVoiceSettings(); syncVoiceUi();
+    return Object.assign({}, voiceSettings);
+  };
+  root.MemoUltron.testVoice = function () {
+    var s = loadVoiceSettings();
+    var label = (VOICE_PRESETS[s.preset] || VOICE_PRESETS.aria).label;
+    return speakBrowser('I am Ultron. ' + label + ' voice. Memo is ready.');
+  };
   function setUi(state, detail) {
     var orb = el('ultronOrb'), status = el('ultronStatus'), heard = el('ultronHeard'), answer = el('ultronAnswer');
     if (orb) { orb.dataset.state = state; orb.setAttribute('aria-label', 'Ultron voice — ' + state); }
@@ -323,11 +444,17 @@
       var parts = chunkSpeech(text);
       if (!parts.length || !('speechSynthesis' in root)) { resolve(); return; }
       speechSynthesis.cancel();
+      var s = loadVoiceSettings();
+      var preset = VOICE_PRESETS[s.preset] || VOICE_PRESETS.aria;
+      if (!cachedVoices.length) refreshVoices();
+      var voice = pickVoice(cachedVoices, s.preset);
       var i = 0;
       var next = function () {
         if (i >= parts.length) { resolve(); return; }
         var u = new SpeechSynthesisUtterance(parts[i++]);
-        u.lang = 'en-IN'; u.rate = 1.02;
+        u.lang = (voice && voice.lang) || preset.lang;
+        u.pitch = s.pitch; u.rate = s.rate;
+        if (voice) { try { u.voice = voice; } catch (e) {} }
         u.onend = next; u.onerror = next;
         speechSynthesis.speak(u);
       };
@@ -447,6 +574,8 @@
     if (!modal) return;
     var t = el('ultronHandsFree');
     if (t) { try { t.checked = localStorage.getItem(HANDSFREE_KEY) === 'on'; } catch (e) {} }
+    refreshVoices();
+    syncVoiceUi();
     setUi('idle');
     if (typeof modal.showModal === 'function' && !modal.open) modal.showModal();
     else modal.hidden = false;
@@ -512,6 +641,35 @@
         try { localStorage.setItem(HANDSFREE_KEY, t.checked ? 'on' : 'off'); } catch (e) {}
         if (session && session.running) session.handsFree = t.checked;
       });
+    }
+    // v153 voice customise: preset buttons + pitch/rate sliders + test.
+    refreshVoices();
+    if ('speechSynthesis' in root && speechSynthesis.addEventListener) {
+      try { speechSynthesis.addEventListener('voiceschanged', refreshVoices); } catch (e) {}
+    }
+    syncVoiceUi();
+    document.querySelectorAll('[data-ultron-voice]').forEach(function (b) {
+      if (b.dataset.ultronBound) return;
+      b.dataset.ultronBound = '1';
+      b.addEventListener('click', function () {
+        root.MemoUltron.setVoicePreset(b.getAttribute('data-ultron-voice'));
+      });
+    });
+    [['ultronPitch', 'pitch'], ['ultronRate', 'rate']].forEach(function (pair) {
+      var input = el(pair[0]);
+      if (!input || input.dataset.ultronBound) return;
+      input.dataset.ultronBound = '1';
+      input.addEventListener('input', function () {
+        var s = loadVoiceSettings();
+        s[pair[1]] = Number(input.value);
+        voiceSettings = normalizeVoiceSettings(s);
+        saveVoiceSettings(); syncVoiceUi();
+      });
+    });
+    var testBtn = el('ultronTestVoiceBtn');
+    if (testBtn && !testBtn.dataset.ultronBound) {
+      testBtn.dataset.ultronBound = '1';
+      testBtn.addEventListener('click', function () { root.MemoUltron.testVoice(); });
     }
     document.addEventListener('visibilitychange', function () {
       // Hands-free only while the page is open and visible — honest limit.
