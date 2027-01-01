@@ -1,0 +1,26 @@
+// Memo v79 mobile-first — node tests/run-v79.mjs
+import assert from 'node:assert';
+import fs from 'node:fs';
+const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const styles = fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+const { buildScaffold, assessBuildQuality, classifyTask, fallbackBuild } = await import('../quality.js');
+const { buildHtmlPreviewDoc } = await import('../agent-tools.js');
+let n=0; const ok=(c,name)=>{assert.ok(c,name);n++;console.log('ok',name);};
+const doc = buildHtmlPreviewDoc('<!doctype html><html><head><title>Globe</title></head><body style="background:#000"><canvas></canvas><button>Reset</button><script>renderer.setPixelRatio(devicePixelRatio)</script></body></html>');
+ok(/viewport-fit=cover/.test(doc),'phone viewport cover injected');
+ok(/memo-mobile-guard/.test(doc)&&/overflow-x:hidden/.test(doc),'no-overflow mobile guard');
+ok(/min-height:44px/.test(doc)&&/touch-action:manipulation/.test(doc),'44px touch targets');
+ok(/font-size:16px/.test(doc),'inputs 16px no iOS zoom');
+ok(/dprCap/.test(doc)&&/1\.5/.test(doc),'DPR capped 1.5 mobile');
+ok(/document\.hidden/.test(doc),'pause when hidden');
+ok(/memo-2d-fallback/.test(doc)&&/light 2D safe view/.test(doc),'black-screen 2D fallback');
+ok(!/onclick\s*=/.test(doc),'no inline onclick');
+const sc = buildScaffold(classifyTask('build 3d india map car'),'3d india map');
+ok(/MOBILE-FIRST ALWAYS/.test(sc)&&/390x844/.test(sc),'scaffold mobile-first 390x844');
+ok(/setPixelRatio\(Math\.min\(devicePixelRatio,1\.5\)\)/.test(sc)&&/particles <=600/.test(sc),'scaffold light 3D');
+const bad = assessBuildQuality('<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Globe</title></head><body><h1>Globe</h1><canvas></canvas><button>Reset</button><script>const r={setPixelRatio(x){}};r.setPixelRatio(devicePixelRatio);document.addEventListener("click",()=>{});</script>'+'x'.repeat(2000)+'</body></html>',{kind:'object3d'},'3d globe');
+ok(!bad.ok&&bad.hard.some(h=>/uncapped devicePixelRatio/.test(h)),'gate rejects uncapped DPR');
+const fb = fallbackBuild(classifyTask('build 3d india map with car'),'india map car');
+ok(/Math\.min\(devicePixelRatio\|\|1,1\.5\)/.test(fb.html),'fallback map DPR capped');
+ok(/v=81/.test(idx)&&/62dvh/.test(styles),'v79 assets + dvh preview');
+console.log(`\nv79 mobile: ${n}/${n} pass`);

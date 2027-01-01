@@ -57,6 +57,7 @@ const windowObj = {
 const documentObj = {
   getElementById: (id) => els[id] || null,
   createElement: () => new El(''),
+  addEventListener() {},
   body: { innerText: bodyText, querySelectorAll: () => new Array(40), appendChild() {} },
   querySelectorAll: () => [],
 };
@@ -96,6 +97,6 @@ ok(els.from.value === 'Dubai (DXB)' && /Dubai \(DXB\) → Chennai/.test(els.resu
 timers.forEach((fn) => fn());
 ok(posted.some((m) => m.type === 'memo-preview-quality' && m.ok === true), 'quality probe ok — no banner');
 
-ok(app.includes("APP_VERSION = 'v77'") && sw.includes("CACHE_VERSION = 'v77'") && idx.includes('app.js?v=77'), 'v77 version consistent');
+ok(app.includes("APP_VERSION = 'v81'") && sw.includes("CACHE_VERSION = 'v81'") && idx.includes('app.js?v=81'), 'v77 version consistent');
 ok(!/bunny/i.test(app + idx), 'no bunny');
 console.log(`v77 ${n}/${n} pass`);

@@ -31,7 +31,7 @@ ok(gate.ok, 'travel fallback passes build gate');
 ok(/free models were busy/.test(app), 'provider failure uses built-in fallback not error');
 
 // version / preserved
-ok(app.includes("APP_VERSION = 'v77'") && sw.includes("CACHE_VERSION = 'v77'") && idx.includes('app.js?v=77'), 'v75 version consistent');
+ok(app.includes("APP_VERSION = 'v81'") && sw.includes("CACHE_VERSION = 'v81'") && idx.includes('app.js?v=81'), 'v75 version consistent');
 ok(!/bunny/i.test(app + idx), 'no bunny');
 ok(app.includes('refreshOrCatalog')&&app.includes('openrouter.ai/api/v1/models'),'dynamic OpenRouter free catalog');
 ok(app.includes("endsWith(':free')")&&app.includes('Number(v)===0'),'catalog $0 only');
