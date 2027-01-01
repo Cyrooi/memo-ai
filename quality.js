@@ -1,4 +1,4 @@
-// Memo Ai v78 preview-js-fix quality system: task-aware free-model routing, strict
+// Memo Ai v79 preview-js-fix quality system: task-aware free-model routing, strict
 // build/answer gates, scaffolds, deterministic fallbacks.
 // Rule (Mukthar, 2027-01-01): one more scrap result presented as done is
 // not acceptable. Weak/fast models are for trivial chat only; a failed
@@ -335,6 +335,9 @@ export function buildScaffold(task, prompt = '') {
     '- Real content and real data only. No placeholder, no lorem, no single black shape, no tiny object lost in empty space. Main subject fills most of the preview.',
     '- Bright readable colours, light or rich gradient background, never mostly-black. Title bar, labels, small hint line. Text contrast at least 4.5:1.',
     '- Every button must visibly work. Touch targets at least 44px. Handle resize. No console errors. Every variable defined before use.',
+    '- MOBILE-FIRST ALWAYS (user is on iPhone): design 390x844 first, viewport-fit=cover, safe-area padding, bottom thumb controls, no hover-only, no horizontal overflow, inputs 16px, tap + pinch + drag.',
+    '- NO-JS FIRST CONTROLS (preview JS can be inert on mobile): tabs = hidden radio inputs + labels + CSS :checked sibling rules, toggles/swap = checkbox + pre-rendered second state, expanders = details/summary, search/go buttons = anchors to pre-rendered results with :target highlight. JS only enhances, never required for a tap to visibly work.',
+    '- LIGHT 3D: renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)), antialias true, particles <=600, geometry segments low, pause animation when document.hidden/offscreen, 30fps cap on phones, bright sky, 2D fallback message if WebGL fails — never black screen, never lag.',
     '- Design: system font stack, 8px spacing scale, cards radius 16px with soft shadow, clear primary/secondary buttons, empty/error states where relevant.'
   ];
   if (kind === 'map3d') {
@@ -448,6 +451,9 @@ export function assessBuildQuality(code = '', task = {}, prompt = '') {
     fail('no interaction handlers — controls would be dead', 30, true);
   }
   if (interactive && !/(<button|<input|<select|createElement\(['"]button['"]\))/i.test(html)) fail('no visible controls', 20, true);
+  if (/setPixelRatio\(\s*(window\.)?devicePixelRatio\s*\)/.test(html)) fail('uncapped devicePixelRatio — mobile 3D lag/black screen', 25, true);
+  if (/(width|min-width)\s*:\s*(5[0-9]{2}|[6-9][0-9]{2}|[0-9]{4,})px/.test(html) && !/max-width/.test(html)) fail('fixed wide layout — mobile overflow', 20, true);
+  if (/100vw/.test(html) && !/overflow-x\s*:\s*hidden/.test(html)) fail('100vw without overflow guard — mobile sideways scroll', 15);
   const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
   for (const src of scripts) {
     const cleaned = src.replace(/^\s*import[\s\S]*?;?\s*$/gm, '').replace(/^\s*export\s+/gm, '');
@@ -518,7 +524,7 @@ const OUTLINE=${JSON.stringify(INDIA_OUTLINE)};
 const CITIES=${JSON.stringify(INDIA_CITIES)};
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 let car={lon:80.27,lat:13.08,angle:-Math.PI/2},zoom=1,pan={x:0,y:0};
-function resize(){cv.width=cv.clientWidth*devicePixelRatio;cv.height=cv.clientHeight*devicePixelRatio;draw();}
+function resize(){var DPR=Math.min(devicePixelRatio||1,1.5);cv.width=cv.clientWidth*DPR;cv.height=cv.clientHeight*DPR;draw();}
 function proj(lon,lat){const s=Math.min(cv.width/34,cv.height/34)*zoom;return[cv.width/2+(lon-82.5)*s+pan.x,cv.height/2-(lat-21.5)*s+pan.y];}
 function draw(){ctx.clearRect(0,0,cv.width,cv.height);ctx.fillStyle='#7dd3fc';ctx.fillRect(0,0,cv.width,cv.height);
 ctx.beginPath();OUTLINE.forEach((p,i)=>{const[x,y]=proj(p[0],p[1]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.closePath();
@@ -668,28 +674,45 @@ animate();
 
 
   if (/travel|flight|hotel|makemytrip|make my trip|trip|tour|holiday|booking/i.test(prompt) && (kind==='website'||kind==='dashboard'||kind==='build'||kind==='tool')) {
-    // v78: date + first results baked into HTML. NO inline onclick / global
-    // handlers (live: 'showTab is not defined' in sandboxed srcdoc preview);
-    // tabs/search/swap bind via addEventListener inside an IIFE, and hotel
-    // results are pre-rendered too, so preview is correct even pre-script.
+    // v81 NO-JS FIRST: live preview JS stayed inert on mobile despite every
+    // binding fix, so controls must work with ZERO script: radio-input tabs,
+    // checkbox swap with pre-rendered second route+results, anchor search to
+    // pre-rendered results (:target highlight), details/summary expanders.
+    // The script below is pure enhancement (recompute with typed cities).
     const tripDate = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+    const flightRows = (rows) => rows.map((x) => `<div class="result"><div><b>${x[0]}</b><br>${x[1]} → ${x[2]}<br><span class="small">${x[3]}</span></div><div class="price">₹${x[4]}<br><span class="small">per person</span></div></div>`).join('');
+    const outRows = flightRows([['IndiGo','06:10','09:35','Non-stop · 4h 55m','18,499'],['Air India Express','11:20','14:50','Non-stop · 5h 00m','19,250'],['Emirates','21:45','00:55','Non-stop · 4h 40m','24,799']]);
+    const backRows = flightRows([['IndiGo','10:40','16:55','Non-stop · 4h 45m','17,899'],['Emirates','03:30','08:55','Non-stop · 4h 55m','23,499'],['Air India Express','18:15','00:20','Non-stop · 4h 35m','18,750']]);
     return { title: 'SkyTrip — Flights & Hotels', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SkyTrip — Flights & Hotels</title>
-<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:#f1f5f9;color:#0f172a}header{background:linear-gradient(120deg,#0b2a6b,#2563eb);color:#fff;padding:12px 16px}header h1{margin:0;font-size:23px}header p{margin:2px 0 0;opacity:.9;font-size:14px}.wrap{max-width:980px;margin:auto;padding:12px}.tabs{display:flex;gap:8px;margin-bottom:10px}.tabs button{flex:1;min-height:50px;border:0;border-radius:14px;background:#e2e8f0;font-weight:800;font-size:16px;cursor:pointer;touch-action:manipulation}.tabs button.on{background:#f97316;color:#fff}.card{background:#fff;border-radius:18px;padding:14px;box-shadow:0 8px 28px rgba(15,23,42,.08);margin-bottom:12px}label{font-size:13px;font-weight:700;color:#475569;display:block;margin:8px 0 4px}input,select{width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:12px;font-size:16px}.grid{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:end}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}#swap{min-height:46px;border:0;border-radius:999px;background:#0b2a6b;color:#fff;padding:0 14px;font-weight:800;cursor:pointer;touch-action:manipulation}#search,#searchH{width:100%;min-height:52px;border:0;border-radius:14px;background:#f97316;color:#fff;font-size:18px;font-weight:900;margin-top:12px;cursor:pointer;touch-action:manipulation}#status{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:12px;padding:10px 12px;font-weight:800;margin-bottom:10px}.result{display:flex;justify-content:space-between;gap:10px;border:1px solid #e2e8f0;border-radius:14px;padding:12px;margin-top:8px}.price{font-weight:900;color:#ea580c;font-size:19px;white-space:nowrap}.small{color:#64748b;font-size:13px}h3{margin:12px 0 4px}@media(max-width:640px){.grid{grid-template-columns:1fr auto 1fr}.result{flex-direction:row}}</style></head>
-<body><header><h1>✈️ SkyTrip</h1><p>Flights · Hotels · Holidays — demo, sample prices</p></header>
+<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:#f1f5f9;color:#0f172a}header{background:linear-gradient(120deg,#0b2a6b,#2563eb);color:#fff;padding:12px 16px}header h1{margin:0;font-size:23px}header p{margin:2px 0 0;opacity:.9;font-size:14px}.wrap{max-width:980px;margin:auto;padding:12px}.state{position:absolute;opacity:0;pointer-events:none}.tabs{display:flex;gap:8px;margin-bottom:10px}.tabs label{flex:1;min-height:50px;border-radius:14px;background:#e2e8f0;font-weight:800;font-size:16px;cursor:pointer;touch-action:manipulation;display:flex;align-items:center;justify-content:center}#tab-flights:checked~.wrap label[for="tab-flights"],#tab-hotels:checked~.wrap label[for="tab-hotels"]{background:#f97316;color:#fff}#hotelBox{display:none}#tab-hotels:checked~.wrap #hotelBox{display:block}#tab-hotels:checked~.wrap #flightBox{display:none}.card{background:#fff;border-radius:18px;padding:14px;box-shadow:0 8px 28px rgba(15,23,42,.08);margin-bottom:12px}label{font-size:13px;font-weight:700;color:#475569;display:block;margin:8px 0 4px}input,select{width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:12px;font-size:16px}.grid{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:end}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.swapbtn{min-height:46px;border-radius:999px;background:#0b2a6b;color:#fff;padding:0 14px;font-weight:800;cursor:pointer;touch-action:manipulation;display:flex;align-items:center;justify-content:center;margin:0;font-size:18px}#search,#searchH,.searchbtn{display:block;text-align:center;text-decoration:none;width:100%;min-height:52px;line-height:52px;border:0;border-radius:14px;background:#f97316;color:#fff;font-size:18px;font-weight:900;margin-top:12px;cursor:pointer;touch-action:manipulation}.status{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:12px;padding:10px 12px;font-weight:800;margin-bottom:10px}.result{display:flex;justify-content:space-between;gap:10px;border:1px solid #e2e8f0;border-radius:14px;padding:12px;margin-top:8px}.price{font-weight:900;color:#ea580c;font-size:19px;white-space:nowrap}.small{color:#64748b;font-size:13px}h3{margin:12px 0 4px}details{margin-top:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px}summary{font-weight:800;cursor:pointer;min-height:44px;display:flex;align-items:center}.route-swapped,#results-swapped,.search-swapped,.status-swapped{display:none}#swap-state:checked~.wrap .route-normal,#swap-state:checked~.wrap #results,#swap-state:checked~.wrap .search-normal,#swap-state:checked~.wrap .status-normal{display:none}#swap-state:checked~.wrap .route-swapped{display:grid}#swap-state:checked~.wrap #results-swapped,#swap-state:checked~.wrap .search-swapped,#swap-state:checked~.wrap .status-swapped{display:block}#results:target,#results-swapped:target,#hotelResults:target{outline:3px solid #f97316;outline-offset:4px;border-radius:14px}</style></head>
+<body>
+<input class="state" type="radio" name="skytab" id="tab-flights" checked>
+<input class="state" type="radio" name="skytab" id="tab-hotels">
+<input class="state" type="checkbox" id="swap-state">
+<header><h1>✈️ SkyTrip</h1><p>Flights · Hotels · Holidays — demo, sample prices</p></header>
 <main class="wrap">
-<div class="tabs"><button type="button" id="tabF" class="on" data-tab="flights">✈️ Flights</button><button type="button" id="tabH" data-tab="hotels">🏨 Hotels</button></div>
-<div id="status" role="status">✅ 3 flights found — Chennai (MAA) → Dubai (DXB) · ${tripDate}</div>
+<div class="tabs"><label for="tab-flights" id="tabF">✈️ Flights</label><label for="tab-hotels" id="tabH">🏨 Hotels</label></div>
+<div class="status status-normal" id="status" role="status">✅ 3 flights found — Chennai (MAA) → Dubai (DXB) · ${tripDate}</div>
+<div class="status status-swapped" role="status">✅ 3 flights found — Dubai (DXB) → Chennai (MAA) · ${tripDate}</div>
 <section class="card" id="flightBox">
-<div class="grid"><div><label>From</label><input id="from" value="Chennai (MAA)"></div><button type="button" id="swap" aria-label="Swap cities">⇄</button><div><label>To</label><input id="to" value="Dubai (DXB)"></div></div>
+<div class="grid route-normal"><div><label>From</label><input id="from" value="Chennai (MAA)"></div><label class="swapbtn" for="swap-state" id="swap" aria-label="Swap cities">⇄</label><div><label>To</label><input id="to" value="Dubai (DXB)"></div></div>
+<div class="grid route-swapped"><div><label>From</label><input id="from2" value="Dubai (DXB)"></div><label class="swapbtn" for="swap-state" id="swap2" aria-label="Swap cities back">⇄</label><div><label>To</label><input id="to2" value="Chennai (MAA)"></div></div>
 <div class="grid2"><div><label>Departure date</label><input id="date" type="date" value="${tripDate}"></div>
 <div><label>Travellers</label><select id="pax"><option>1 adult</option><option>2 adults</option><option>2 adults, 1 child</option><option>Family of 4</option></select></div></div>
-<button type="button" id="search">Search flights</button><div id="results"><h3>Chennai (MAA) → Dubai (DXB) · ${tripDate} · 1 adult</h3><div class="result"><div><b>IndiGo</b><br>06:10 → 09:35<br><span class="small">Non-stop · 4h 55m</span></div><div class="price">₹18,499<br><span class="small">per person</span></div></div><div class="result"><div><b>Air India Express</b><br>11:20 → 14:50<br><span class="small">Non-stop · 5h 00m</span></div><div class="price">₹19,250<br><span class="small">per person</span></div></div><div class="result"><div><b>Emirates</b><br>21:45 → 00:55<br><span class="small">Non-stop · 4h 40m</span></div><div class="price">₹24,799<br><span class="small">per person</span></div></div></div>
+<a class="searchbtn search-normal" id="search" href="#results">Search flights</a>
+<a class="searchbtn search-swapped" id="search2" href="#results-swapped">Search flights</a>
+<div id="results"><h3>Chennai (MAA) → Dubai (DXB) · ${tripDate} · 1 adult</h3>${outRows}</div>
+<div id="results-swapped"><h3>Dubai (DXB) → Chennai (MAA) · ${tripDate} · 1 adult</h3>${backRows}</div>
+<details><summary>Fare details &amp; baggage</summary><p class="small">Demo fares include taxes. Cabin bag 7 kg, check-in 20 kg on sample fares. No real booking or payment — ask Memo for live prices.</p></details>
 </section>
-<section class="card" id="hotelBox" hidden>
+<section class="card" id="hotelBox">
+<div class="status" role="status">✅ 3 hotels found — Dubai · ${tripDate}</div>
 <label>City</label><input id="city" value="Dubai">
 <div class="grid2"><div><label>Check-in</label><input id="checkin" type="date" value="${tripDate}"></div>
 <div><label>Guests</label><select id="guests"><option>2 guests</option><option>1 guest</option><option>Family</option></select></div></div>
-<button type="button" id="searchH">Search hotels</button><div id="hotelResults"><h3>Hotels in Dubai · ${tripDate} · 2 guests</h3><div class="result"><div><b>City Centre Hotel</b><br><span class="small">★★★★ · Near metro · Free breakfast</span></div><div class="price">₹5,499<br><span class="small">per night</span></div></div><div class="result"><div><b>Palm View Resort</b><br><span class="small">★★★★★ · Pool · Sea view</span></div><div class="price">₹11,999<br><span class="small">per night</span></div></div><div class="result"><div><b>Budget Stay Inn</b><br><span class="small">★★★ · Clean rooms · Wi-Fi</span></div><div class="price">₹2,799<br><span class="small">per night</span></div></div></div>
+<a class="searchbtn" id="searchH" href="#hotelResults">Search hotels</a>
+<div id="hotelResults"><h3>Hotels in Dubai · ${tripDate} · 2 guests</h3><div class="result"><div><b>City Centre Hotel</b><br><span class="small">★★★★ · Near metro · Free breakfast</span></div><div class="price">₹5,499<br><span class="small">per night</span></div></div><div class="result"><div><b>Palm View Resort</b><br><span class="small">★★★★★ · Pool · Sea view</span></div><div class="price">₹11,999<br><span class="small">per night</span></div></div><div class="result"><div><b>Budget Stay Inn</b><br><span class="small">★★★ · Clean rooms · Wi-Fi</span></div><div class="price">₹2,799<br><span class="small">per night</span></div></div></div>
+<details><summary>Hotel policies</summary><p class="small">Sample rates per night, taxes extra. Free cancellation on demo rates. No real booking or payment.</p></details>
 </section>
 <p class="small">Demo only — sample fares, no real booking or payment. Ask Memo to change cities, colours or add packages.</p>
 </main>
@@ -700,38 +723,69 @@ function $(id){return document.getElementById(id);}
 var FLIGHTS=[['IndiGo','06:10','09:35','Non-stop · 4h 55m',18499],['Air India Express','11:20','14:50','Non-stop · 5h 00m',19250],['Emirates','21:45','00:55','Non-stop · 4h 40m',24799]];
 var HOTELS=[['City Centre Hotel','★★★★ · Near metro · Free breakfast',5499],['Palm View Resort','★★★★★ · Pool · Sea view',11999],['Budget Stay Inn','★★★ · Clean rooms · Wi-Fi',2799]];
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-function showTab(h){$('flightBox').hidden=!!h;$('hotelBox').hidden=!h;$('tabF').classList.toggle('on',!h);$('tabH').classList.toggle('on',!!h);if(h){searchHotels();}else{$('status').textContent='✈️ Flights — tap Search flights';}}
+function showTab(h){var f=$('flightBox'),hb=$('hotelBox');if(f)f.hidden=!!h;if(hb)hb.hidden=!h;var tf=$('tabF'),th=$('tabH');if(tf&&tf.classList)tf.classList.toggle('on',!h);if(th&&th.classList)th.classList.toggle('on',!!h);if(h){searchHotels();}else if($('status')){$('status').textContent='✈️ Flights — tap Search flights';}}
 function swapCities(){var a=$('from').value;$('from').value=$('to').value;$('to').value=a;searchFlights();}
 function searchFlights(){var f=$('from').value||'Chennai (MAA)',t=$('to').value||'Dubai (DXB)',d=$('date').value||'${tripDate}';if(!$('date').value)$('date').value=d;
-$('results').innerHTML='<h3>'+esc(f)+' → '+esc(t)+' · '+esc(d)+' · '+esc($('pax').value)+'</h3>'+FLIGHTS.map(function(x){return '<div class="result"><div><b>'+x[0]+'</b><br>'+x[1]+' → '+x[2]+'<br><span class="small">'+x[3]+'</span></div><div class="price">₹'+x[4].toLocaleString('en-IN')+'<br><span class="small">per person</span></div></div>';}).join('');
-$('status').textContent='✅ 3 flights found — '+f+' → '+t+' · '+d;}
+var html='<h3>'+esc(f)+' → '+esc(t)+' · '+esc(d)+' · '+esc($('pax').value)+'</h3>'+FLIGHTS.map(function(x){return '<div class="result"><div><b>'+x[0]+'</b><br>'+x[1]+' → '+x[2]+'<br><span class="small">'+x[3]+'</span></div><div class="price">₹'+x[4].toLocaleString('en-IN')+'<br><span class="small">per person</span></div></div>';}).join('');
+$('results').innerHTML=html;var rs=$('results-swapped');if(rs)rs.innerHTML=html;
+if($('status'))$('status').textContent='✅ 3 flights found — '+f+' → '+t+' · '+d;}
 function searchHotels(){var c=$('city').value||'Dubai',d=$('checkin').value||'${tripDate}';if(!$('checkin').value)$('checkin').value=d;
 $('hotelResults').innerHTML='<h3>Hotels in '+esc(c)+' · '+esc(d)+' · '+esc($('guests').value)+'</h3>'+HOTELS.map(function(x){return '<div class="result"><div><b>'+x[0]+'</b><br><span class="small">'+x[1]+'</span></div><div class="price">₹'+x[2].toLocaleString('en-IN')+'<br><span class="small">per night</span></div></div>';}).join('');
-$('status').textContent='✅ 3 hotels found — '+c+' · '+d;}
-// v78: delegated binding on document (survives any re-render) + direct.
-document.addEventListener('click',function(e){var t=e.target&&e.target.closest?e.target.closest('button'):null;if(!t)return;
-if(t.id==='tabH')showTab(true);else if(t.id==='tabF')showTab(false);else if(t.id==='swap')swapCities();
-else if(t.id==='search')searchFlights();else if(t.id==='searchH')searchHotels();});
-$('status').textContent='✅ Ready — tap Hotels or Search flights';
+if($('status'))$('status').textContent='✅ 3 hotels found — '+c+' · '+d;}
+// Enhancement only: CSS radio/checkbox/anchors already work without this.
+function bind(id,fn){var el=$(id);if(el&&el.addEventListener)el.addEventListener('click',function(e){if(e&&e.stopPropagation)e.stopPropagation();fn(e);});}
+bind('tabH',function(){showTab(true);});bind('tabF',function(){showTab(false);});
+bind('swap',swapCities);bind('swap2',swapCities);
+bind('search',function(e){if(e&&e.preventDefault)e.preventDefault();searchFlights();});
+bind('search2',function(e){if(e&&e.preventDefault)e.preventDefault();searchFlights();});
+bind('searchH',function(e){if(e&&e.preventDefault)e.preventDefault();searchHotels();});
+document.addEventListener('click',function(e){var t=e.target;if(t&&t.closest)t=t.closest('button')||t;if(!t||!t.id)return;
+if(t.id==='tabH')showTab(true);else if(t.id==='tabF')showTab(false);
+else if(t.id==='swap'||t.id==='swap2')swapCities();
+else if(t.id==='search'||t.id==='search2'){if(e.preventDefault)e.preventDefault();searchFlights();}
+else if(t.id==='searchH'){if(e.preventDefault)e.preventDefault();searchHotels();}});
 })();
 </script></body></html>` };
   }
   if (kind === 'website' || kind === 'dashboard' || kind === 'build') {
+    // v81 NO-JS FIRST generic: radio tabs (Home/Features/FAQ), checkbox menu,
+    // anchor CTA to pre-rendered sections, details/summary FAQ. JS enhances
+    // search filtering + status text only; every tap works with zero script.
     return { title, html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>body{margin:0;font-family:system-ui;background:linear-gradient(160deg,#fff7ed,#fdf2f8);color:#1f2937}nav{position:sticky;top:0;background:rgba(255,255,255,.9);backdrop-filter:blur(8px);padding:14px 20px;font-weight:800;display:flex;justify-content:space-between}nav button{border:0;background:#111827;color:#fff;border-radius:999px;padding:10px 16px;min-height:44px}.hero{padding:48px 20px;text-align:center}.hero h1{font-size:38px;margin:0 0 12px}.hero p{color:#4b5563;max-width:560px;margin:0 auto 20px}.cta{background:#db2777;color:#fff;border:0;border-radius:999px;padding:14px 24px;font-size:17px;font-weight:700;min-height:48px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;padding:20px;max-width:980px;margin:auto}.card{background:#fff;border-radius:18px;padding:20px;box-shadow:0 10px 30px rgba(0,0,0,.08)}.card h3{margin-top:0}footer{text-align:center;color:#6b7280;padding:28px}input{width:min(92vw,420px);padding:13px 16px;border-radius:999px;border:1px solid #e5e7eb;font-size:16px}</style></head>
-<body><nav><span>${title}</span><button id="menuBtn">Menu</button></nav>
+<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:linear-gradient(160deg,#fff7ed,#fdf2f8);color:#1f2937}.state{position:absolute;opacity:0;pointer-events:none}nav{position:sticky;top:0;background:rgba(255,255,255,.94);padding:12px 16px;font-weight:800;display:flex;justify-content:space-between;align-items:center;z-index:3}nav .menubtn{border:0;background:#111827;color:#fff;border-radius:999px;padding:10px 16px;min-height:44px;cursor:pointer;display:flex;align-items:center}.menu{display:none;background:#fff;padding:8px 16px 14px;border-bottom:1px solid #f1f5f9}.menu a{display:flex;align-items:center;min-height:48px;color:#111827;font-weight:700;text-decoration:none}#menu-state:checked~.menu{display:block}.hero{padding:36px 20px 10px;text-align:center}.hero h1{font-size:34px;margin:0 0 12px}.hero p{color:#4b5563;max-width:560px;margin:0 auto 18px}.cta{display:inline-flex;align-items:center;justify-content:center;background:#db2777;color:#fff;border:0;border-radius:999px;padding:14px 24px;font-size:17px;font-weight:700;min-height:52px;text-decoration:none;cursor:pointer}.tabs{display:flex;gap:8px;max-width:980px;margin:14px auto 0;padding:0 16px}.tabs label{flex:1;min-height:50px;border-radius:14px;background:#e5e7eb;font-weight:800;cursor:pointer;touch-action:manipulation;display:flex;align-items:center;justify-content:center}#tab-home:checked~.tabs label[for="tab-home"],#tab-features:checked~.tabs label[for="tab-features"],#tab-faq:checked~.tabs label[for="tab-faq"]{background:#db2777;color:#fff}.panel{display:none}.panel:target{outline:3px solid #db2777;outline-offset:-3px}#tab-home:checked~#panel-home,#tab-features:checked~#panel-features,#tab-faq:checked~#panel-faq{display:block}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;padding:20px;max-width:980px;margin:auto}.card{background:#fff;border-radius:18px;padding:20px;box-shadow:0 10px 30px rgba(0,0,0,.08)}.card h3{margin-top:0}.faq{max-width:760px;margin:auto;padding:20px}details{background:#fff;border-radius:14px;padding:6px 16px;margin:10px 0;box-shadow:0 6px 20px rgba(0,0,0,.06)}summary{font-weight:800;cursor:pointer;min-height:48px;display:flex;align-items:center}footer{text-align:center;color:#6b7280;padding:28px}input{width:min(92vw,420px);padding:13px 16px;border-radius:999px;border:1px solid #e5e7eb;font-size:16px}</style></head>
+<body>
+<input class="state" type="radio" name="gentab" id="tab-home" checked>
+<input class="state" type="radio" name="gentab" id="tab-features">
+<input class="state" type="radio" name="gentab" id="tab-faq">
+<input class="state" type="checkbox" id="menu-state">
+<nav><span>${title}</span><label class="menubtn" for="menu-state" id="menuBtn">Menu</label></nav>
+<div class="menu"><a href="#panel-home">🏠 Home</a><a href="#panel-features">✨ Features</a><a href="#panel-faq">❓ FAQ</a></div>
 <section class="hero"><h1>${title}</h1><p>A clean, working page built for your request — real sections, working buttons, phone-friendly layout.</p>
-<input id="search" placeholder="Search sections…" aria-label="Search sections"><br><br><button class="cta" id="ctaBtn">Get started</button><p id="msg" role="status"></p></section>
-<main class="cards" id="cards">
-<article class="card"><h3>✨ Quality first</h3><p>Checked layout, readable text, touch-friendly controls and no placeholder content.</p></article>
+<input id="search" placeholder="Search sections…" aria-label="Search sections"><br><br><a class="cta" id="ctaBtn" href="#panel-features">Get started</a><p id="msg" role="status"></p></section>
+<div class="tabs"><label for="tab-home">🏠 Home</label><label for="tab-features">✨ Features</label><label for="tab-faq">❓ FAQ</label></div>
+<main class="panel" id="panel-home"><div class="cards">
+<article class="card"><h3>👋 Welcome</h3><p>Everything on this page works by tap — tabs, menu and buttons — even before any script loads.</p></article>
 <article class="card"><h3>📱 Phone friendly</h3><p>Responsive cards, sticky header and large tap targets for mobile use.</p></article>
-<article class="card"><h3>⚡ Fast and simple</h3><p>One self-contained page that opens instantly and works offline after load.</p></article>
 <article class="card"><h3>💬 Ask Memo</h3><p>Say “make it blue” or “add prices” and Memo rebuilds this page with your change.</p></article>
-</main><footer>Built by Memo Ai · ${title}</footer>
+</div></main>
+<main class="panel" id="panel-features"><div class="cards" id="cards">
+<article class="card"><h3>✨ Quality first</h3><p>Checked layout, readable text, touch-friendly controls and no placeholder content.</p></article>
+<article class="card"><h3>⚡ Fast and simple</h3><p>One self-contained page that opens instantly and works offline after load.</p></article>
+<article class="card"><h3>🔒 Private by design</h3><p>Nothing you type here leaves this page.</p></article>
+<article class="card"><h3>🎨 Easy to change</h3><p>Colours, sections and prices can be rebuilt in one ask.</p></article>
+</div></main>
+<main class="panel" id="panel-faq"><div class="faq">
+<details open><summary>How do I change this page?</summary><p>Ask Memo in chat — for example “add prices” or “make it blue” — and it rebuilds the page.</p></details>
+<details><summary>Does it work on my phone?</summary><p>Yes. It is designed phone-first with large tap targets and no sideways scrolling.</p></details>
+<details><summary>Can I share it?</summary><p>Use Memo’s Publish button on this build to get a shareable link.</p></details>
+</div></main>
+<footer>Built by Memo Ai · ${title}</footer>
 <script>
-document.getElementById('ctaBtn').addEventListener('click',()=>{document.getElementById('msg').textContent='✅ Started — scroll down to explore, or ask Memo to customise this page.';});
-document.getElementById('menuBtn').addEventListener('click',()=>{document.getElementById('msg').textContent='Menu: Home · Features · Contact — ask Memo to add pages.';});
-document.getElementById('search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('.card').forEach(c=>{c.style.display=c.textContent.toLowerCase().includes(q)?'':'none';});});
+(function(){'use strict';function $(id){return document.getElementById(id);}
+var cta=$('ctaBtn');if(cta)cta.addEventListener('click',function(){var f=$('tab-features');if(f)f.checked=true;if($('msg'))$('msg').textContent='✅ Started — features below, or ask Memo to customise this page.';});
+var menu=$('menuBtn');if(menu)menu.addEventListener('click',function(){if($('msg'))$('msg').textContent='Menu: Home · Features · FAQ — tap a tab below.';});
+var search=$('search');if(search)search.addEventListener('input',function(e){var q=e.target.value.toLowerCase();document.querySelectorAll('.card').forEach(function(c){c.style.display=c.textContent.toLowerCase().includes(q)?'':'none';});});
+})();
 </script></body></html>` };
   }
   return null;

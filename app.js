@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=78';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=81';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=78';
+} from './web-tools.js?v=81';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=78';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=78';
+} from './agent-tools.js?v=81';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=81';
 
-const APP_VERSION = 'v78';
+const APP_VERSION = 'v81';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -1464,7 +1464,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=78' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=81' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2121,7 +2121,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=78' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=81' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -4268,7 +4268,7 @@ function autoSaveHtmlArtifacts(msg) {
   }
   if (saved) { msg.builtArtifact = true; persistChats(); }
 }
-// v78: mount preview via Blob URL (srcdoc scripts can stay inert in some
+// v79: mount preview via Blob URL (srcdoc scripts can stay inert in some
 // mobile/PWA webviews with no error). Sandbox stays allow-scripts only:
 // opaque origin, cannot read Memo chats/keys. Ready-signal watchdog in
 // mountHtmlPreview falls back to srcdoc once if JS never runs.
@@ -4292,7 +4292,7 @@ function mountHtmlPreview(box, code) {
   setPreviewFrameSrc(frame, code || box._memoCode || '', false);
   box.innerHTML = '';
   box.appendChild(frame);
-  // v78 ready watchdog: if preview JS never signals, remount once via srcdoc.
+  // v79 ready watchdog: if preview JS never signals, remount once via srcdoc.
   let previewReady = false;
   const onReady = (e) => {
     if (e.source !== frame.contentWindow || e.data?.type !== 'memo-preview-ready') return;
@@ -4341,7 +4341,7 @@ function mountHtmlPreview(box, code) {
   }, 7000);
 }
 function unmountHtmlPreview(box) {
-  // v78: NEVER unmount a light interactive preview on scroll — remounting
+  // v79: NEVER unmount a light interactive preview on scroll — remounting
   // resets tabs/search and looks like dead controls (SkyTrip live bug).
   // Only heavy canvas/WebGL/animation previews pause off-screen.
   if (!box || !box.dataset.mounted) return;
@@ -5394,6 +5394,21 @@ async function sendMessage(text, { allowStop = false } = {}) {
     // v72 instant local answers: knowledge pack + passed-answer cache.
     // No network, no tokens, ~0ms. Only plain questions, no attachments.
     // v75: airport codes answered locally, instant, never provider error.
+    // v80 world-data hub: live weather/currency/country/time/news/airport
+    // direct mobile answers with sources, free no-key APIs, model fallback.
+    if (!attached.length && window.MemoWorld?.detect(clean)) {
+      assistantMsg.provider = 'Memo World · live data…';
+      if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
+      const worldHit = await window.MemoWorld.answer(clean, { signal: controller.signal });
+      if (worldHit) {
+        assistantMsg.provider = worldHit.provider;
+        assistantMsg.content = worldHit.content;
+        assistantMsg.sources = worldHit.sources || [];
+        assistantMsg.pending = false;
+        return;
+      }
+      assistantMsg.notice = 'live data busy — trying web search / free models';
+    }
     const airportHit = !attached.length ? lookupAirportCode(clean) : null;
     if (airportHit) {
       assistantMsg.provider = 'Memo Knowledge · instant, on this device';
@@ -6240,12 +6255,24 @@ function closeSkillsModal() {
 }
 
 // v55: per-chat composer drafts — typing survives reload, app update and chat switches.
+// v81 typing-lag P0: drafts cached in memory; storage write debounced 700ms
+// (was: localStorage read + JSON.parse + stringify + sync write EVERY keystroke).
+let composerDraftsCache = null;
+let draftSaveTimer = 0;
 function loadComposerDrafts() {
+  if (composerDraftsCache) return composerDraftsCache;
   const v = loadJson(STORAGE_KEYS.composerDrafts, {});
-  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  composerDraftsCache = v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  return composerDraftsCache;
 }
 function writeComposerDrafts(drafts) {
+  composerDraftsCache = drafts;
   try { localStorage.setItem(STORAGE_KEYS.composerDrafts, JSON.stringify(drafts)); } catch {}
+}
+function flushComposerDraft() {
+  if (!draftSaveTimer) return;
+  clearTimeout(draftSaveTimer); draftSaveTimer = 0;
+  writeComposerDrafts(loadComposerDrafts());
 }
 function saveComposerDraft() {
   const drafts = loadComposerDrafts();
@@ -6255,18 +6282,24 @@ function saveComposerDraft() {
   else delete drafts[key];
   const keys = Object.keys(drafts);
   if (keys.length > 50) keys.slice(0, keys.length - 50).forEach((k) => delete drafts[k]);
-  writeComposerDrafts(drafts);
+  if (draftSaveTimer) clearTimeout(draftSaveTimer);
+  draftSaveTimer = setTimeout(() => { draftSaveTimer = 0; writeComposerDrafts(drafts); }, 700);
 }
 function restoreComposerDraft() {
+  flushComposerDraft();
   const drafts = loadComposerDrafts();
   messageInput.value = String(drafts[activeChatId || 'new'] || '');
-  autoSizeComposer();
+  lastComposerSizeKey = '';
+  autoSizeComposer(true);
 }
 function clearComposerDraft(chatId) {
+  if (draftSaveTimer) { clearTimeout(draftSaveTimer); draftSaveTimer = 0; }
   const drafts = loadComposerDrafts();
   delete drafts[chatId || activeChatId || 'new'];
   writeComposerDrafts(drafts);
 }
+window.addEventListener('pagehide', flushComposerDraft);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushComposerDraft(); });
 
 // v55: on-device storage meter (Data & cache) — no account, no tracking.
 function renderStorageUsage() {
@@ -6286,12 +6319,20 @@ function renderStorageUsage() {
 }
 
 let resizeRaf = 0;
-function autoSizeComposer() {
-  if (resizeRaf) cancelAnimationFrame(resizeRaf);
+let lastComposerSizeKey = '';
+function autoSizeComposer(force = false) {
+  // v81: only re-measure when line count can change (newline / ~38 chars per
+  // line bucket / empty state) — scrollHeight forces layout, was per keystroke.
+  const v = messageInput.value;
+  const sizeKey = `${v.length === 0}|${pendingFiles.length > 0}|${(v.match(/\n/g) || []).length}|${Math.floor(v.length / 38)}`;
+  if (!force && sizeKey === lastComposerSizeKey) return;
+  lastComposerSizeKey = sizeKey;
+  if (resizeRaf) return;
   resizeRaf = requestAnimationFrame(() => {
     resizeRaf = 0;
     const isEmpty = messageInput.value.trim().length === 0 && pendingFiles.length === 0;
-    sendBtn.dataset.empty = isEmpty ? 'true' : 'false';
+    const emptyVal = isEmpty ? 'true' : 'false';
+    if (sendBtn.dataset.empty !== emptyVal) sendBtn.dataset.empty = emptyVal;
     messageInput.style.height = 'auto';
     const nextH = Math.min(messageInput.scrollHeight, 140);
     messageInput.style.height = `${nextH}px`;
@@ -6303,21 +6344,25 @@ function autoSizeComposer() {
 // Picking only fills the composer — the user still taps Send.
 let slashActiveIndex = 0;
 let slashDismissedFor = '';
+let lastSlashHtml = '';
 function hideSlashMenu() {
-  if (slashMenu) { slashMenu.hidden = true; slashMenu.innerHTML = ''; }
+  if (slashMenu && !slashMenu.hidden) { slashMenu.hidden = true; slashMenu.innerHTML = ''; lastSlashHtml = ''; }
 }
 function renderSlashMenu() {
   if (!slashMenu) return;
   const value = messageInput.value;
+  // v81: normal typing never touches slash DOM (was innerHTML='' per keystroke).
+  if (!value.startsWith('/')) { hideSlashMenu(); return; }
   const matches = value === slashDismissedFor ? [] : matchSlashCommands(value);
   if (!matches.length) { hideSlashMenu(); return; }
   slashActiveIndex = Math.max(0, Math.min(slashActiveIndex, matches.length - 1));
-  slashMenu.innerHTML = matches.map((c, i) => `
+  const html = matches.map((c, i) => `
     <button type="button" class="slash-item${i === slashActiveIndex ? ' active' : ''}" data-slash="${c.name}" role="option" aria-selected="${i === slashActiveIndex}">
       <span class="slash-name">/${c.name}</span>
       <span class="slash-hint">${escapeHtml(c.hint)}</span>
       <span class="slash-usage">${escapeHtml(c.usage)}</span>
     </button>`).join('');
+  if (html !== lastSlashHtml) { slashMenu.innerHTML = html; lastSlashHtml = html; }
   slashMenu.hidden = false;
 }
 function pickSlashCommand(name) {
@@ -6394,9 +6439,11 @@ function bindEvents() {
     saveJson(STORAGE_KEYS.settings, settings);
   });
 
+  let chatSearchTimer = 0;
   chatSearchInput?.addEventListener('input', () => {
     chatSearchQuery = chatSearchInput.value;
-    renderChatList();
+    clearTimeout(chatSearchTimer);
+    chatSearchTimer = setTimeout(renderChatList, 180);
   });
   archivedChatsBtn?.addEventListener('click', () => {
     showArchivedChats = !showArchivedChats;
@@ -6460,6 +6507,7 @@ function bindEvents() {
   }, { passive: true });
 
   messageInput.addEventListener('input', () => { slashActiveIndex = 0; saveComposerDraft(); autoSizeComposer(); renderSlashMenu(); });
+  messageInput.addEventListener('blur', flushComposerDraft);
   slashMenu?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-slash]');
     if (btn) pickSlashCommand(btn.dataset.slash);
@@ -6601,7 +6649,8 @@ function bindEvents() {
     e.preventDefault();
     renderFindResults(findInput?.value || '');
   });
-  findInput?.addEventListener('input', () => renderFindResults(findInput.value));
+  let findTimer = 0;
+  findInput?.addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(() => renderFindResults(findInput.value), 180); });
   taskForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     const item = addTask(taskTitleInput.value);
@@ -6989,7 +7038,8 @@ function bindEvents() {
   newMemoBtn.addEventListener('click', () => openMemoModal());
   memoFabBtn.addEventListener('click', () => openMemoModal());
   emptyNewMemoBtn.addEventListener('click', () => openMemoModal());
-  memoSearchInput.addEventListener('input', renderMemos);
+  let memoSearchTimer = 0;
+  memoSearchInput.addEventListener('input', () => { clearTimeout(memoSearchTimer); memoSearchTimer = setTimeout(renderMemos, 180); });
   closeMemoModalBtn.addEventListener('click', closeMemoModal);
   cancelMemoBtn.addEventListener('click', closeMemoModal);
   memoModal.addEventListener('click', (e) => {
@@ -7679,7 +7729,8 @@ function bindEvents() {
   skillsModal?.addEventListener('click', (e) => {
     if (e.target === skillsModal) closeSkillsModal();
   });
-  skillSearchInput?.addEventListener('input', renderSkillsList);
+  let skillSearchTimer = 0;
+  skillSearchInput?.addEventListener('input', () => { clearTimeout(skillSearchTimer); skillSearchTimer = setTimeout(renderSkillsList, 180); });
 }
 
 async function checkForAppUpdate({ manual = false } = {}) {
@@ -7769,7 +7820,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=78','./memo-ops.js?v=78','./memo-plus.js?v=78','./memo-connect.js?v=78','./sherpa-voice.js?v=78'];
+const LAZY_MODULES = ['./memo-brain.js?v=81','./memo-ops.js?v=81','./memo-plus.js?v=81','./memo-connect.js?v=81','./sherpa-voice.js?v=81'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

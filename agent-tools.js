@@ -608,6 +608,18 @@ export function buildHtmlPreviewDoc(code = '') {
   } else if (/\bTHREE\s*\./.test(text) && !/three(\.min)?\.js/i.test(text) && !/from\s*['"]three['"]/.test(text)) {
     helpers.push('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>');
   }
+
+  // v79 mobile-first guard: EVERY preview gets phone viewport, no overflow,
+  // touch targets, capped DPR, pause-when-hidden, black-screen 2D fallback.
+  if (!/name\s*=\s*["']viewport["']/i.test(text)) {
+    text = text.replace(/<head[^>]*>/i, (m) => `${m}\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`);
+  } else {
+    text = text.replace(/<meta[^>]*name\s*=\s*["']viewport["'][^>]*>/i, '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">');
+  }
+  helpers.push(`<style id="memo-mobile-guard">*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}html,body{max-width:100%;overflow-x:hidden}body{margin:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}img,canvas,svg,video,iframe{max-width:100%}button,a,input,select,textarea{touch-action:manipulation}button,[role=button]{min-height:44px}input,select,textarea{font-size:16px}pre,table{max-width:100%;overflow-x:auto}@media(max-width:640px){body{font-size:16px}h1{font-size:clamp(22px,7vw,34px)}}</style>`);
+  helpers.push(`<script>(function(){try{var orig=window.devicePixelRatio||1;var cap=window.innerWidth<=640?1.5:2;if(orig>cap){Object.defineProperty(window,'devicePixelRatio',{get:function(){return cap;}});}}catch(_){}
+var raf=window.requestAnimationFrame&&window.requestAnimationFrame.bind(window);if(raf){var last=0;window.requestAnimationFrame=function(cb){return raf(function(t){if(document.hidden){return raf(function(t2){window.requestAnimationFrame(cb);});}if(window.innerWidth<=640&&t-last<33){return raf(function(){window.requestAnimationFrame(cb);});}last=t;cb(t);});};}
+window.__memoMobile={dprCap:window.innerWidth<=640?1.5:2,touch:('ontouchstart' in window)||(typeof navigator!=='undefined'&&navigator.maxTouchPoints>0)};})();<\/script>`);
   helpers.push(`<script>(function(){var sent=false;var errs=[];window.addEventListener('error',function(e){errs.push((e&&e.message)||'script error');},true);window.addEventListener('unhandledrejection',function(){errs.push('unhandled promise rejection');});
 function sampleCanvas(c){try{var w=c.width,h=c.height;if(w<50||h<50)return{small:true};
 var gl=c.getContext('webgl2')||c.getContext('webgl');
@@ -627,12 +639,13 @@ var m=sampleCanvas(c);if(m.small)issues.push('canvas too small');else if(!m.unre
 if(worst&&worst.blackRatio>0.82)issues.push('mostly black canvas');
 if(worst&&worst.whiteRatio>0.97&&text.length<20)issues.push('blank white canvas');}
 else if(text.length<20)issues.push('no visible content');
+if(issues.some(function(i){return /black canvas|blank white|script error|almost empty/.test(i);})){try{if(!document.getElementById('memo-2d-fallback')){var f=document.createElement('div');f.id='memo-2d-fallback';f.style.cssText='position:fixed;inset:0;z-index:99998;background:linear-gradient(160deg,#bae6fd,#fef3c7);color:#0f172a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui';var ttl=(document.title||'Memo build');f.innerHTML='<div style="font-size:52px">📱</div><h1 style="margin:0;font-size:26px">'+ttl.replace(/</g,'&lt;')+'</h1><p style="margin:0;max-width:340px;line-height:1.5">3D was heavy/black on this phone, so Memo switched to a light 2D safe view. Tap Fix this build in chat for a lighter mobile version.</p><button id="memo-2d-show" style="min-height:48px;padding:12px 22px;border:0;border-radius:999px;background:#0f172a;color:#fff;font-weight:800">Show original anyway</button>';document.body.appendChild(f);var b=document.getElementById('memo-2d-show');if(b)b.addEventListener('click',function(){f.remove();});}}catch(_){}}
 if(final||issues.length){sent=true;parent.postMessage({type:'memo-preview-quality',ok:issues.length===0,issues:issues},'*');}
 }catch(e){if(final){sent=true;parent.postMessage({type:'memo-preview-quality',ok:false,issues:['preview check failed']},'*');}}}
 setTimeout(function(){check(false);},900);setTimeout(function(){check(false);},2200);setTimeout(function(){check(true);},4200);})();<\/script>`);
   helpers.push(`<script>window.addEventListener('error',function(e){try{if(document.getElementById('memo-preview-error'))return;var d=document.createElement('div');d.id='memo-preview-error';d.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;border-radius:12px;padding:10px 12px;font:13px/1.45 -apple-system,system-ui,sans-serif';d.textContent='Preview error: '+((e&&e.message)||'script failed to load')+' — tap Open above, or ask Memo Ai to fix it.';document.body&&document.body.appendChild(d);}catch(_){}},true);<\/script>`);
   const inject = helpers.join('\n');
-  // v78: ready signal LAST in body — parent knows preview JS truly ran.
+  // v79: ready signal LAST in body — parent knows preview JS truly ran.
   // If it never arrives, parent remounts via srcdoc fallback instead of
   // leaving inert controls with no error.
   const ready = `<script>try{parent.postMessage({type:'memo-preview-ready'},'*');}catch(_){}<\/script>`;
