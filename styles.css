@@ -3327,3 +3327,48 @@ html.memo-hidden .ultron-orb-mini,html.memo-hidden .typing-dots span{animation:n
 
 /* v167 Ultron self-test line */
 .ultron-diag{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted,#9fb3c8);text-align:center;overflow-wrap:anywhere}
+
+/* v168 live orb: gradient core + rings + particles + waveform.
+   Transform/opacity only (no blur/filter/shadow animation) so it
+   stays smooth and light on iPhone; paused when hidden/reduced. */
+.signature-orb,.ultron-orb{position:relative;background:transparent}
+.signature-orb-core,.ultron-orb-core{position:relative;z-index:2;overflow:hidden;isolation:isolate}
+.signature-orb-core::before,.ultron-orb-core::before{content:"";position:absolute;inset:-45%;border-radius:50%;background:conic-gradient(from 0deg,rgba(255,255,255,.0) 0deg,rgba(255,255,255,.55) 55deg,rgba(34,211,238,.0) 130deg,rgba(167,139,250,.65) 215deg,rgba(255,255,255,0) 300deg);animation:orbCoreFlow 7s linear infinite;pointer-events:none}
+.signature-orb-core::after,.ultron-orb-core::after{content:"";position:absolute;left:16%;top:10%;width:38%;height:26%;border-radius:50%;background:radial-gradient(ellipse at center,rgba(255,255,255,.95),rgba(255,255,255,0) 70%);transform:rotate(-18deg);pointer-events:none}
+.orb-ring{position:absolute;inset:5%;border-radius:50%;border:1.5px solid rgba(167,139,250,.28);border-top-color:rgba(34,211,238,.95);border-right-color:rgba(139,92,246,.75);animation:orbRingSpin 14s linear infinite;pointer-events:none;z-index:1}
+.orb-ring-2{inset:0;border-style:dashed;border-color:rgba(34,211,238,.22);border-bottom-color:rgba(167,139,250,.8);animation:orbRingSpinRev 22s linear infinite}
+.orb-particles{position:absolute;inset:2%;border-radius:50%;animation:orbRingSpin 18s linear infinite;pointer-events:none;z-index:3}
+.orb-particles i{position:absolute;width:6px;height:6px;border-radius:50%;background:#A5F3FC;box-shadow:0 0 10px rgba(34,211,238,.9)}
+.orb-particles i:nth-child(1){left:50%;top:-3px}
+.orb-particles i:nth-child(2){right:4%;bottom:18%;width:4px;height:4px;background:#DDD6FE;box-shadow:0 0 8px rgba(167,139,250,.9)}
+.orb-particles i:nth-child(3){left:6%;bottom:10%;width:5px;height:5px;background:#fff}
+.orb-wave{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);display:flex;align-items:center;gap:3px;height:22px;opacity:0;transition:opacity .25s ease;pointer-events:none;z-index:4}
+.orb-wave i{display:block;width:3.5px;height:16px;border-radius:99px;background:linear-gradient(180deg,#fff,#22D3EE);transform:scaleY(.35);transform-origin:center}
+.signature-orb[data-state="idle"] .signature-orb-core,.ultron-orb[data-state="idle"] .ultron-orb-core{animation:orbBreathe 4.5s ease-in-out infinite}
+.signature-orb[data-state="listening"] .orb-wave,.signature-orb[data-state="speaking"] .orb-wave,
+.ultron-orb[data-state="listening"] .orb-wave,.ultron-orb[data-state="speaking"] .orb-wave,
+.ultron-orb[data-state="wake-listening"] .orb-wave{opacity:1}
+.signature-orb[data-state="listening"] .orb-wave i,.ultron-orb[data-state="listening"] .orb-wave i,
+.ultron-orb[data-state="wake-listening"] .orb-wave i{animation:orbWave .9s ease-in-out infinite}
+.signature-orb[data-state="speaking"] .orb-wave i,.ultron-orb[data-state="speaking"] .orb-wave i{animation:orbWave .55s ease-in-out infinite}
+.orb-wave i:nth-child(2){animation-delay:.12s!important}.orb-wave i:nth-child(3){animation-delay:.24s!important}
+.orb-wave i:nth-child(4){animation-delay:.36s!important}.orb-wave i:nth-child(5){animation-delay:.48s!important}
+.signature-orb[data-state="listening"] .orb-ring,.ultron-orb[data-state="listening"] .orb-ring,
+.ultron-orb[data-state="wake-listening"] .orb-ring{animation:orbRingPulse 1.4s ease-out infinite}
+.signature-orb[data-state="thinking"] .orb-ring,.ultron-orb[data-state="thinking"] .orb-ring{animation:orbRingSpin 1.6s linear infinite}
+.signature-orb[data-state="thinking"] .orb-particles,.ultron-orb[data-state="thinking"] .orb-particles{animation-duration:3.2s}
+.signature-orb[data-state="speaking"] .signature-orb-core,.ultron-orb[data-state="speaking"] .ultron-orb-core{animation:orbPulse .62s ease-in-out infinite}
+.signature-orb[data-state="listening"] .signature-orb-core,.signature-orb[data-state="thinking"] .signature-orb-core,
+.signature-orb[data-state="speaking"] .signature-orb-core,.ultron-orb[data-state="listening"] .ultron-orb-core,
+.ultron-orb[data-state="thinking"] .ultron-orb-core,.ultron-orb[data-state="speaking"] .ultron-orb-core{will-change:transform}
+@keyframes orbBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
+@keyframes orbCoreFlow{to{transform:rotate(360deg)}}
+@keyframes orbRingSpin{to{transform:rotate(360deg)}}
+@keyframes orbRingSpinRev{to{transform:rotate(-360deg)}}
+@keyframes orbRingPulse{0%{transform:scale(.94);opacity:.95}70%{transform:scale(1.08);opacity:.25}100%{transform:scale(1.1);opacity:0}}
+@keyframes orbWave{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
+html.memo-hidden .orb-ring,html.memo-hidden .orb-particles,html.memo-hidden .orb-wave i,
+html.memo-hidden .signature-orb-core::before,html.memo-hidden .ultron-orb-core::before{animation:none!important}
+@media (prefers-reduced-motion:reduce){.orb-ring,.orb-particles,.orb-wave i,.signature-orb-core,.ultron-orb-core,.signature-orb-core::before,.ultron-orb-core::before{animation:none!important}.orb-wave{transition:none}}
+.ultron-mic-recheck{min-height:48px;border-radius:14px;font-weight:700;padding:0 18px}
+.ultron-mic-recheck[hidden]{display:none}

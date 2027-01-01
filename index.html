@@ -8,7 +8,7 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=167">
+  <link rel="manifest" href="./manifest.webmanifest?v=168">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#050914">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#050914">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,9 +16,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=167">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=167">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=167">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=168">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=168">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=168">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -32,28 +32,28 @@
 
   <style>html{background:#050914}html[data-theme="light"]{background:#fff}</style>
   <script>try{var t=localStorage.getItem("memo-ai:v1:theme");document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");}catch(e){}</script>
-  <link rel="stylesheet" href="./styles.css?v=167">
-  <link rel="modulepreload" href="./quality.js?v=167">
-  <link rel="modulepreload" href="./agent-tools.js?v=167">
-  <link rel="modulepreload" href="./web-tools.js?v=167">
-  <link rel="modulepreload" href="./skills-data.js?v=167">
-  <script defer src="./memo-heal.js?v=167"></script>
-  <script defer src="./memo-repair.js?v=167"></script>
-  <script defer src="./memo-antigravity.js?v=167"></script>
-  <script defer src="./memo-bridge.js?v=167"></script>
-  <script defer src="./memo-hard.js?v=167"></script>
-  <script defer src="./memo-anim.js?v=167"></script>
-  <script defer src="./memo-studio.js?v=167"></script>
-  <script defer src="./memo-ultron.js?v=167"></script>
-  <script defer src="./memo-infinity.js?v=167"></script>
-  <script defer src="./memo-worst.js?v=167"></script>
-  <script defer src="./memo-batch.js?v=167"></script>
-  <script defer src="./memo-mobile.js?v=167"></script>
-  <script defer src="./memo-fresh.js?v=167"></script>
-  <script defer src="./memo-mega.js?v=167"></script>
-  <script defer src="./memo-best.js?v=167"></script>
-  <script defer src="./memo-power.js?v=167"></script>
-  <script defer src="./memo-loop.js?v=167"></script>
+  <link rel="stylesheet" href="./styles.css?v=168">
+  <link rel="modulepreload" href="./quality.js?v=168">
+  <link rel="modulepreload" href="./agent-tools.js?v=168">
+  <link rel="modulepreload" href="./web-tools.js?v=168">
+  <link rel="modulepreload" href="./skills-data.js?v=168">
+  <script defer src="./memo-heal.js?v=168"></script>
+  <script defer src="./memo-repair.js?v=168"></script>
+  <script defer src="./memo-antigravity.js?v=168"></script>
+  <script defer src="./memo-bridge.js?v=168"></script>
+  <script defer src="./memo-hard.js?v=168"></script>
+  <script defer src="./memo-anim.js?v=168"></script>
+  <script defer src="./memo-studio.js?v=168"></script>
+  <script defer src="./memo-ultron.js?v=168"></script>
+  <script defer src="./memo-infinity.js?v=168"></script>
+  <script defer src="./memo-worst.js?v=168"></script>
+  <script defer src="./memo-batch.js?v=168"></script>
+  <script defer src="./memo-mobile.js?v=168"></script>
+  <script defer src="./memo-fresh.js?v=168"></script>
+  <script defer src="./memo-mega.js?v=168"></script>
+  <script defer src="./memo-best.js?v=168"></script>
+  <script defer src="./memo-power.js?v=168"></script>
+  <script defer src="./memo-loop.js?v=168"></script>
   <script>
   // v75 exact-error banner: never hang silently.
   window.__memoErrors=[];
@@ -279,7 +279,7 @@
             <div class="chat-inner" id="chatInner">
               <!-- Centered Hero Empty State -->
               <section class="empty-state" id="chatEmptyState">
-                <button class="signature-orb" id="homeOrb" type="button" data-state="idle" aria-label="Memo voice — tap and speak"><span class="signature-orb-core" aria-hidden="true"></span></button>
+                <button class="signature-orb" id="homeOrb" type="button" data-state="idle" aria-label="Memo voice — tap and speak"><span class="orb-ring" aria-hidden="true"></span><span class="orb-ring orb-ring-2" aria-hidden="true"></span><span class="orb-particles" aria-hidden="true"><i></i><i></i><i></i></span><span class="signature-orb-core" aria-hidden="true"></span><span class="orb-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>
                 <h2 class="empty-title" id="emptyTitle">Ask Memo Ai anything</h2>
                 <p class="empty-subtitle" id="emptySubtitle">Instant answers, clean writing, and saved memos right on your phone.</p>
                 <div class="home-chips" id="homeChips" aria-label="Suggestions"></div><div class="fresh-gk-slot" id="freshKnowledge" aria-label="General knowledge" hidden></div>
@@ -990,11 +990,12 @@
       </div>
       <div class="ultron-stage">
         <button class="ultron-orb" id="ultronOrb" type="button" data-state="idle" aria-label="Ultron voice — tap and speak">
-          <span class="ultron-orb-core" aria-hidden="true"></span>
+          <span class="orb-ring" aria-hidden="true"></span><span class="orb-ring orb-ring-2" aria-hidden="true"></span><span class="orb-particles" aria-hidden="true"><i></i><i></i><i></i></span><span class="ultron-orb-core" aria-hidden="true"></span><span class="orb-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
         </button>
         <p class="ultron-status" id="ultronStatus" role="status" aria-live="polite">Tap the orb and speak</p>
         <p class="ultron-heard" id="ultronHeard"></p>
         <p class="ultron-diag" id="ultronDiag" role="status">Voice: loading phone voices…</p>
+        <button class="btn-secondary ultron-mic-recheck" id="ultronMicRecheckBtn" type="button" hidden>↻ Recheck microphone</button>
         <p class="ultron-answer" id="ultronAnswer">Try: “weather in Chennai”, “remind me to call home in 30 minutes”, “latest news”, or ask anything.</p>
       </div>
       <label class="ultron-handsfree" for="ultronWakeToggle">
@@ -1092,7 +1093,7 @@
     document.getElementById('memoResetBtn').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1');};
   },5000);
   </script>
-  <script defer src="./memo-theme.js?v=167"></script>
-  <script type="module" src="./app.js?v=167"></script>
+  <script defer src="./memo-theme.js?v=168"></script>
+  <script type="module" src="./app.js?v=168"></script>
 </body>
 </html>

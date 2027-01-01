@@ -1,4 +1,6 @@
-// Memo v167 Ultron voice — iPhone fix: gesture unlock, no cancel-before-
+// Memo v168 Ultron voice — Aria hard-excludes Albert/novelty/male
+// voices (device diag showed Albert en-US); mic recheck button.
+// v167: gesture unlock, no cancel-before-
 // speak (iOS drops it), voiceschanged wait, compact-voice rejection,
 // natural pitch/rate, chunk watchdog + resume, recognition-service
 // fallback to record+transcribe, mic error steps, visible self-test.
@@ -32,9 +34,12 @@
   // voice lists differ), preferring matching names and avoiding the
   // opposite gender's common voice names.
   var FEMALE_NAMES = ['samantha', 'zira', 'aria', 'jenny', 'veena', 'lekha', 'priya', 'heera', 'kalpana', 'neerja', 'female', 'woman', 'karen', 'moira', 'tessa', 'fiona', 'serena', 'allison', 'ava', 'susan', 'catherine', 'joanna', 'salli', 'kendra', 'kimberly', 'amy', 'emma', 'nicole', 'vicki', 'victoria'];
-  var MALE_NAMES = ['daniel', 'david', 'rishi', 'george', 'arthur', 'brian', 'christopher', 'eric', 'guy', 'male', 'man', 'alex', 'fred', 'thomas', 'oliver', 'james', 'ryan', 'matthew', 'justin', 'joey', 'russell', 'prabhat', 'ravi', 'hemant'];
+  var MALE_NAMES = ['daniel', 'david', 'rishi', 'george', 'arthur', 'brian', 'christopher', 'eric', 'guy', 'male', 'man', 'alex', 'fred', 'thomas', 'tom', 'tim', 'oliver', 'james', 'ryan', 'matthew', 'justin', 'joey', 'russell', 'prabhat', 'ravi', 'hemant', 'albert', 'aaron', 'bruce', 'gordon', 'jamie', 'junior', 'lee', 'malcolm', 'martin', 'nicky', 'ralph', 'xander', 'yannick', 'luca', 'diego', 'jorge', 'juan', 'pierre', 'hans', 'ivan'];
+  // Apple novelty / robotic voices: never a human assistant voice.
+  var NOVELTY_NAMES = ['albert', 'bad news', 'bahh', 'bells', 'boing', 'bubbles', 'cellos', 'deranged', 'good news', 'hysterical', 'pipe organ', 'trinoids', 'whisper', 'zarvox', 'fred', 'junior', 'ralph', 'kathy', 'princess', 'vicki', 'bruce'];
+  var FEMALE_PRESETS = { aria: 1, cute: 1, slowSoft: 1, slowSweet: 1, slowIndian: 1, slowCalm: 1, soft: 1 };
   var VOICE_PRESETS = {
-    aria: { id: 'aria', label: 'Aria warm young girl', pitch: 1.0, rate: 0.98, lang: 'en-IN', prefer: ['samantha', 'karen', 'moira', 'tessa', 'veena', 'aria', 'jenny', 'zira'].concat(FEMALE_NAMES), avoid: MALE_NAMES },
+    aria: { id: 'aria', label: 'Aria warm young girl', pitch: 1.0, rate: 0.98, lang: 'en-IN', prefer: ['samantha', 'karen', 'moira', 'tessa', 'veena', 'serena', 'fiona', 'aria', 'jenny', 'zira'].concat(FEMALE_NAMES), avoid: MALE_NAMES },
     cute: { id: 'cute', label: 'Normal cute girl', pitch: 1.08, rate: 0.96, lang: 'en-IN', prefer: FEMALE_NAMES, avoid: MALE_NAMES },
     slowSoft: { id: 'slowSoft', label: 'Slow soft girl', pitch: 1.05, rate: 0.85, lang: 'en-IN', prefer: FEMALE_NAMES, avoid: MALE_NAMES },
     slowSweet: { id: 'slowSweet', label: 'Slow sweet girl', pitch: 1.12, rate: 0.88, lang: 'en-IN', prefer: FEMALE_NAMES, avoid: MALE_NAMES },
@@ -91,17 +96,33 @@
     var esc = String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp('(^|[^a-z])' + esc + '([^a-z]|$)').test(name);
   }
+  // Hard exclusion (v168): for Aria/female presets a novelty, robotic
+  // or male voice can NEVER win — device diag showed "Albert en-US"
+  // because Albert was missing from the avoid list and scored as a
+  // plain local en-US voice. Matching checks name AND voiceURI tokens.
+  function isExcludedVoice(v, presetId) {
+    var preset = VOICE_PRESETS[presetId] || VOICE_PRESETS.aria;
+    var hay = String((v && v.name) || '').toLowerCase() + ' ' +
+      String((v && v.voiceURI) || '').toLowerCase().replace(/[^a-z]+/g, ' ');
+    var hit = function (list) {
+      return list.some(function (n) { return nameHas(hay, n); });
+    };
+    if (FEMALE_PRESETS[preset.id]) return hit(NOVELTY_NAMES) || hit(MALE_NAMES);
+    if (preset.id === 'robot') return false; // robotic is the point there
+    return hit(NOVELTY_NAMES); // deep/indian male: human male, not novelty
+  }
   function scoreVoice(v, presetId) {
     var preset = VOICE_PRESETS[presetId] || VOICE_PRESETS.aria;
+    if (isExcludedVoice(v, presetId)) return -1000;
     var name = String((v && v.name) || '').toLowerCase();
     var uri = String((v && v.voiceURI) || '').toLowerCase();
     var lang = String((v && v.lang) || '').toLowerCase().replace('_', '-');
     var score = 0;
-    if (lang === preset.lang.toLowerCase()) score += 45;
+    if (lang === preset.lang.toLowerCase()) score += 30;
     else if (lang.indexOf('en-') === 0) score += 22;
     else if (lang === 'en') score += 14;
     else score -= 70;
-    preset.prefer.forEach(function (n, i) { if (nameHas(name, n) || nameHas(lang, n)) score += Math.max(4, 34 - i * 2); });
+    preset.prefer.forEach(function (n, i) { if (nameHas(name, n) || nameHas(lang, n)) score += Math.max(4, 60 - i * 4); });
     preset.avoid.forEach(function (n) { if (nameHas(name, n)) score -= 80; });
     // iOS "compact" voices are the robotic ones; enhanced/premium are
     // the natural downloads. Quality beats accent.
@@ -115,15 +136,24 @@
   function pickVoice(voices, presetId) {
     var list = (voices || []).filter(function (v) { return v && v.name; });
     if (!list.length) return null;
+    // Excluded voices are removed before scoring, not just penalised:
+    // Albert/Fred/Daniel/Alex/Tom can never be Aria, however the
+    // accent/quality bonuses fall.
+    var eligible = list.filter(function (v) { return !isExcludedVoice(v, presetId); });
+    if (!eligible.length) return null; // only bad voices: phone default, diag says so
     var best = null, bestScore = -Infinity;
-    list.forEach(function (v) {
+    eligible.forEach(function (v) {
       var score = scoreVoice(v, presetId);
       if (score > bestScore) { bestScore = score; best = v; }
     });
-    // Only non-English / wrong-gender voices available: returning null
-    // lets the browser pick its en-IN default instead of forcing a
-    // terrible mismatch.
-    return bestScore > -20 ? best : null;
+    var bestLang = String((best && best.lang) || '').toLowerCase().replace('_', '-');
+    // Least-bad English female/default still beats forcing Albert;
+    // only non-English voices -> null so the browser en default speaks.
+    if (bestScore > -20 || bestLang.indexOf('en') === 0) return best;
+    return null;
+  }
+  function hasUsableVoice(voices, presetId) {
+    return !!pickVoice(voices, presetId);
   }
   // Mic / recognition error mapping. Pure + injectable for tests.
   // action: 'denied' (show exact fix steps), 'fallback' (record +
@@ -650,8 +680,9 @@
     VOICE_KEY: VOICE_KEY, VOICE_PRESETS: VOICE_PRESETS,
     defaultVoiceSettings: defaultVoiceSettings, normalizeVoiceSettings: normalizeVoiceSettings,
     presetSettings: presetSettings, pickVoice: pickVoice, scoreVoice: scoreVoice,
+    isExcludedVoice: isExcludedVoice, hasUsableVoice: hasUsableVoice,
     mapRecognitionError: mapRecognitionError, mapMicError: mapMicError,
-    estimateSpeechMs: estimateSpeechMs, voiceTransition: voiceTransition, version: 'v167'
+    estimateSpeechMs: estimateSpeechMs, voiceTransition: voiceTransition, version: 'v168'
   };
 
   // ---------- Browser UI (skipped in Node tests) ----------
@@ -706,26 +737,71 @@
     var d = el('ultronDiag');
     if (d && d.textContent !== text) d.textContent = text;
   }
-  function updateDiag() {
+  function syncMicRecheck() {
+    var b = el('ultronMicRecheckBtn');
+    if (!b) return;
+    var show = micPermissionState === 'denied';
+    if (b.hidden === show) b.hidden = !show; // toggle only on change (no flicker)
+  }
+  function renderDiag() {
     var s = loadVoiceSettings();
     var voice = pickVoice(cachedVoices, s.preset);
-    var voiceText = lastSpokenVoice || (voice ? voice.name + ' (' + (voice.lang || '') + ')' :
-      (cachedVoices.length ? 'phone default' : 'loading phone voices…'));
+    // Always the CURRENT pick: a stale last-spoken name (Albert from
+    // v167) must never stay in the diag after the fix/preset change.
+    var voiceText = voice ? voice.name + ' (' + (voice.lang || '') + ')' :
+      (cachedVoices.length ? 'phone default (no good ' + s.preset + ' voice found)' : 'loading phone voices…');
     var micText = micPermissionState === 'granted' ? 'mic allowed' :
-      micPermissionState === 'denied' ? 'mic blocked — see fix steps if you tap the orb' : 'mic not asked yet';
+      micPermissionState === 'denied' ? 'mic blocked — allow it in iPhone Settings, then tap Recheck microphone' : 'mic not asked yet';
     var listenText = (root.SpeechRecognition || root.webkitSpeechRecognition) ?
       'built-in listening' : 'record + transcribe listening';
     setDiag('Voice: ' + voiceText + ' · ' + micText + ' · ' + listenText);
+    syncMicRecheck();
+  }
+  function updateDiag() {
+    renderDiag();
     try {
       if (navigator.permissions && navigator.permissions.query) {
         navigator.permissions.query({ name: 'microphone' }).then(function (st) {
-          if (st && st.state && st.state !== 'prompt') { micPermissionState = st.state; }
-          var d = el('ultronDiag');
-          if (d && st && st.state === 'denied') setDiag('Voice: ' + voiceText + ' · mic blocked — Settings, Privacy and Security, Microphone, turn Memo or Safari on · ' + listenText);
+          if (!st) return;
+          // 'prompt' must never erase a real denied/granted result
+          // from an actual mic attempt (Chromium reports prompt).
+          if (st.state !== 'prompt' && st.state !== micPermissionState) {
+            micPermissionState = st.state; renderDiag();
+          }
+          if (!st.__memoBound) {
+            st.__memoBound = true;
+            try { st.onchange = function () {
+              if (st.state !== 'prompt') { micPermissionState = st.state; renderDiag(); }
+            }; } catch (e) {}
+          }
         }).catch(function () {});
       }
     } catch (e) {}
   }
+  // One-tap mic recheck after the user allows it in iPhone Settings:
+  // actually requests the mic, releases it immediately, updates diag.
+  root.MemoUltron.recheckMic = async function () {
+    unlockAudio(true);
+    var answer = el('ultronAnswer');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (answer) answer.textContent = 'Microphone is not available in this browser. Open Memo in Safari on iPhone.';
+      return false;
+    }
+    try {
+      var stream = await navigator.mediaDevices.getUserMedia(
+        { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      micPermissionState = 'granted';
+      renderDiag();
+      setUi('idle', { say: 'Microphone allowed ✓ Tap the orb and speak.' });
+      return true;
+    } catch (e) {
+      micPermissionState = 'denied';
+      renderDiag();
+      setUi('error', { say: mapRecognitionError('not-allowed').message + ' Then tap Recheck microphone.' });
+      return false;
+    }
+  };
   root.MemoUltron.voiceDiag = function () {
     var s = loadVoiceSettings();
     var voice = pickVoice(cachedVoices, s.preset);
@@ -737,7 +813,8 @@
   root.MemoUltron.getVoiceSettings = function () { return Object.assign({}, loadVoiceSettings()); };
   root.MemoUltron.setVoicePreset = function (id) {
     voiceSettings = presetSettings(id);
-    saveVoiceSettings(); syncVoiceUi();
+    lastSpokenVoice = '';
+    saveVoiceSettings(); syncVoiceUi(); updateDiag();
     return Object.assign({}, voiceSettings);
   };
   root.MemoUltron.testVoice = async function () {
@@ -820,16 +897,22 @@
   // getVoices() is empty on first call on iOS; wait for voiceschanged
   // (with poll + timeout) instead of speaking with the robotic default.
   function ensureVoices(timeoutMs) {
+    var presetId = loadVoiceSettings().preset;
     var voices = refreshVoices();
-    if (voices.length || !('speechSynthesis' in root)) return Promise.resolve(voices);
+    // A partial iOS list can contain only Albert at first; settling
+    // for "any voice" picked him. Wait (bounded) for a usable voice
+    // for the current preset before giving up to phone default.
+    if (hasUsableVoice(voices, presetId) || !('speechSynthesis' in root)) return Promise.resolve(voices);
     return new Promise(function (resolve) {
       var done = false;
       var finish = function () { if (!done) { done = true; resolve(refreshVoices()); } };
-      try { speechSynthesis.addEventListener('voiceschanged', finish, { once: true }); } catch (e) {}
+      var check = function () { if (hasUsableVoice(refreshVoices(), presetId)) finish(); };
+      try { speechSynthesis.addEventListener('voiceschanged', check); } catch (e) {}
       var waited = 0;
       var poll = setInterval(function () {
         waited += 100;
-        if (refreshVoices().length || waited >= (timeoutMs || 1200)) { clearInterval(poll); finish(); }
+        check();
+        if (done || waited >= (timeoutMs || 1200)) { clearInterval(poll); finish(); }
       }, 100);
       setTimeout(finish, (timeoutMs || 1200) + 200);
     });
@@ -1250,6 +1333,12 @@
       testBtn.dataset.ultronBound = '1';
       testBtn.addEventListener('click', function () { root.MemoUltron.testVoice(); });
     }
+    var recheckBtn = el('ultronMicRecheckBtn');
+    if (recheckBtn && !recheckBtn.dataset.ultronBound) {
+      recheckBtn.dataset.ultronBound = '1';
+      recheckBtn.addEventListener('click', function () { root.MemoUltron.recheckMic(); });
+    }
+    syncMicRecheck();
     document.addEventListener('visibilitychange', function () {
       // Hands-free only while the page is open and visible — honest
       // iOS limit: background/locked/closed stops the mic for web apps.
