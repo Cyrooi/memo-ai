@@ -1,4 +1,4 @@
-/* Memo Ai v117 Muse Loop — exactly: understand -> plan -> tools/agents ->
+/* Memo Ai v118 Muse Loop — exactly: understand -> plan -> tools/agents ->
    build -> test -> verify -> repair if weak -> result only.
    Work process backend-only, hidden; chat shows only the result.
    Honest: "verify" = quality gate + preview probe + sources when present;
@@ -128,7 +128,7 @@
   function panel() {
     return "Memo works backend-only and shows only the result in chat. Code, plans, tools, provider and checks stay hidden unless you ask for code.";
   }
-  const api = { PHASES, route, planNote, start, set, advance, infer, verifyResult, finish, summary, command, panel, version: "117" };
+  const api = { PHASES, route, planNote, start, set, advance, infer, verifyResult, finish, summary, command, panel, version: "118" };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.MemoLoop = api;
 })(typeof window !== "undefined" ? window : globalThis);

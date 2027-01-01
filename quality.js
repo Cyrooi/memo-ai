@@ -222,7 +222,9 @@ export function classifyTask(text = '', opts = {}) {
     return { tier: 'build', kind: previousBuildKind || 'build', reason: 'edit previous build' };
   }
   let kind = 'chat';
-  if (/\b3d\b/.test(lower) && !/\b(website|web ?app|dashboard|map|globe|game|snake|tetris|flappy|racing)\b/.test(lower)) kind = 'object3d';
+  if (/\bcube\b/.test(lower) && /\bgame\b/.test(lower)) kind = 'game';
+  else if (/\bcube\b/.test(lower) && /\b(website|web ?page|landing page)\b/.test(lower)) kind = 'website';
+  else if (/\b3d\b/.test(lower) && !/\b(website|web ?app|dashboard|map|globe|game|snake|tetris|flappy|racing)\b/.test(lower)) kind = 'object3d';
   else   if (/\b(website|web ?app|app|dashboard)\b/.test(lower) && /\b(flights?|hotels?|travel|payments?)\b/.test(lower)) kind = 'website';
   else if (/\b(map|globe|airports?|world map|route map)\b/.test(lower) && (visualNoun || buildVerb)) kind = 'map3d';
   else if (/\b(game|snake|tetris|flappy|racing)\b/.test(lower)) kind = 'game';
@@ -452,6 +454,18 @@ export function assessBuildQuality(code = '', task = {}, prompt = '') {
     if (/car|vehicle|drive/i.test(prompt) && !/(wheel|drive|forward|arrow)/i.test(html)) fail('movable car asked but no wheels/drive controls', 25, true);
   }
   if (kind === 'game' && !/(score|restart|game over|play)/i.test(html)) fail('game missing score/play/restart', 25, true);
+  // v118 exact subject: cube game/website/cube never generic/snake
+  if (/\bcube\b/i.test(prompt) && /\bgame\b/i.test(prompt)) {
+    if (!/cube/i.test(html)) fail('cube game asked but no cube in build', 45, true);
+    if (/snake/i.test(html)) fail('cube game asked but Snake returned', 45, true);
+    if (!/(score|timer|level)/i.test(html) || !/(play|restart)/i.test(html)) fail('cube game missing score/play/restart', 30, true);
+  }
+  if (/\bcube\b/i.test(prompt) && /\b(website|web ?page|landing page)\b/i.test(prompt)) {
+    if (!/cube/i.test(html)) fail('cube website asked but no cube in build', 45, true);
+    if (!/(<nav|<header)/i.test(html) || !/hero/i.test(html) || !/footer/i.test(html)) fail('cube website missing nav/hero/footer', 30, true);
+    if (!/<canvas/i.test(html) || !/(pointerdown|drag|rotate)/i.test(html)) fail('cube website missing interactive cube canvas', 30, true);
+  }
+  if (/\bcube\b/i.test(prompt) && kind === 'object3d' && !/(<title>[^<]*cube|3d cube)/i.test(html)) fail('3D cube asked but generic object returned', 40, true);
   if (kind === 'tool' && !/(display|result|input)/i.test(html)) fail('tool missing display/result', 20, true);
   if (kind === 'chart' && !/(canvas|svg)/i.test(html)) fail('chart missing canvas/svg', 25, true);
   if (kind === 'dashboard' && !/(<table|kpi|card)/i.test(html)) fail('dashboard missing KPI/table', 20, true);
@@ -528,10 +542,82 @@ export function assessAnswerQuality(text = '', task = {}, sourceCount = 0) {
   return { ok: score >= 85 && hard.length === 0, score, issues, hard };
 }
 
+
+// v118 exact cube builds: light canvas pseudo-3D, mobile touch, no Snake/generic.
+function cubeCanvasScript(mode) {
+  return `
+var cv=document.getElementById('cube'),ctx=cv.getContext('2d'),yaw=.65,pitch=.45,spin=true,drag=null,last=0,hue=258;
+var V=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+var F=[[0,1,2,3,'Front'],[5,4,7,6,'Back'],[4,0,3,7,'Left'],[1,5,6,2,'Right'],[3,2,6,7,'Top'],[4,5,1,0,'Bottom']];
+function resize(){var d=Math.min(devicePixelRatio||1,1.5);cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;}
+addEventListener('resize',resize);
+function rot(p){var cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);var x=p[0]*cy+p[2]*sy,z=-p[0]*sy+p[2]*cy;return[x,p[1]*cp-z*sp,p[1]*sp+z*cp];}
+function proj(p){var r=rot(p),s=Math.min(cv.width,cv.height)*.30,f=7/(7+r[2]);return[cv.width/2+r[0]*s*f,cv.height/2-r[1]*s*f,r[2]];}
+var target=4,score=0,timeLeft=30,playing=false,timer=null;
+function draw(){ctx.clearRect(0,0,cv.width,cv.height);var g=ctx.createLinearGradient(0,0,0,cv.height);g.addColorStop(0,'#e0f2fe');g.addColorStop(1,'#fef9c3');ctx.fillStyle=g;ctx.fillRect(0,0,cv.width,cv.height);
+var faces=F.map(function(f,i){var pts=f.slice(0,4).map(function(j){return proj(V[j]);});var z=pts.reduce(function(a,v){return a+v[2];},0)/4;return{pts:pts,z:z,name:f[4],i:i};});
+faces.sort(function(a,b){return b.z-a.z;});
+faces.forEach(function(f){ctx.beginPath();f.pts.forEach(function(v,i){i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]);});ctx.closePath();
+var glow='${mode}'==='game'&&playing&&f.i===target;
+ctx.fillStyle=glow?'#facc15':'hsl('+(hue+f.i*28)+' 82% '+(58-f.z*7)+'%)';ctx.fill();ctx.strokeStyle='#312e81';ctx.lineWidth=3;ctx.stroke();
+var cx=f.pts.reduce(function(a,v){return a+v[0];},0)/4,cy=f.pts.reduce(function(a,v){return a+v[1];},0)/4;
+ctx.fillStyle='#111827';ctx.font='800 '+Math.max(15,cv.width*.035)+'px system-ui';ctx.textAlign='center';ctx.fillText(glow?'★ TAP':f.name,cx,cy);});
+ctx.fillStyle='#312e81';ctx.font='700 15px system-ui';ctx.fillText('Drag to rotate the cube',cv.width/2,cv.height-18);}
+function frame(t){requestAnimationFrame(frame);if(document.hidden||t-last<30)return;last=t;if(spin&&!drag)yaw+=.01;draw();}
+cv.addEventListener('pointerdown',function(e){drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId);
+if('${mode}'==='game'&&playing){var r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*(cv.width/r.width),y=(e.clientY-r.top)*(cv.height/r.height);
+var faces=F.map(function(f,i){var pts=f.slice(0,4).map(function(j){return proj(V[j]);});return{pts:pts,i:i,z:pts.reduce(function(a,v){return a+v[2];},0)/4};}).sort(function(a,b){return a.z-b.z;});
+for(var k=0;k<faces.length;k++){var pts=faces[k].pts,inside=true;for(var j=0;j<4;j++){var a=pts[j],b=pts[(j+1)%4];if((b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0])<0)inside=false;}
+if(inside){if(faces[k].i===target){score+=10;target=Math.floor(Math.random()*6);document.getElementById('msg').textContent='✅ +10 — tap the glowing cube face';}else{score=Math.max(0,score-2);document.getElementById('msg').textContent='That was '+F[faces[k].i][4]+' — find ★ TAP';}
+document.getElementById('score').textContent=score;break;}}}});
+cv.addEventListener('pointermove',function(e){if(!drag)return;yaw+=(e.clientX-drag[0])*.01;pitch=Math.max(-1.2,Math.min(1.2,pitch+(e.clientY-drag[1])*.008));drag=[e.clientX,e.clientY];});
+cv.addEventListener('pointerup',function(){drag=null;});cv.addEventListener('pointercancel',function(){drag=null;});
+function bind(id,fn){var el=document.getElementById(id);if(el)el.addEventListener('click',fn);}
+bind('spin',function(e){spin=!spin;e.target.textContent=spin?'Pause spin':'Spin cube';});
+bind('colour',function(){hue=(hue+55)%360;draw();});
+bind('reset',function(){yaw=.65;pitch=.45;draw();});
+bind('play',function(){score=0;timeLeft=30;playing=true;target=Math.floor(Math.random()*6);document.getElementById('score').textContent=0;document.getElementById('time').textContent=30;document.getElementById('msg').textContent='Tap the glowing ★ cube face. Drag to rotate.';
+clearInterval(timer);timer=setInterval(function(){timeLeft--;document.getElementById('time').textContent=timeLeft;if(timeLeft<=0){clearInterval(timer);playing=false;document.getElementById('msg').textContent='🏁 Game over — final score '+score+'. Tap Play again.';document.getElementById('play').textContent='Play again';}},1000);});
+bind('restart',function(){document.getElementById('play').click();});
+resize();requestAnimationFrame(frame);
+`;
+}
+export function cubeGameHtml() {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>3D Cube Game</title>
+<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:linear-gradient(#e0f2fe,#fef9c3);color:#312e81;text-align:center;overflow-x:hidden}header{padding:14px 12px 6px}h1{margin:0;font-size:27px}.stats{display:flex;gap:10px;justify-content:center;font-weight:900;font-size:18px;padding:8px}.stats span{background:#fff;border-radius:999px;padding:8px 16px;box-shadow:0 6px 18px rgba(49,46,129,.14)}#cube{display:block;width:min(94vw,520px);height:min(58dvh,520px);margin:auto;border-radius:24px;touch-action:none;box-shadow:0 18px 44px rgba(49,46,129,.20)}.bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:12px}button{min-height:50px;border:0;border-radius:999px;background:#4f46e5;color:#fff;padding:10px 20px;font-weight:900;font-size:16px}button:active{background:#3730a3}#msg{font-weight:800;min-height:24px;padding:0 16px 18px}</style></head>
+<body><header><h1>🧊 3D Cube Game</h1><p>Drag to rotate. Tap the glowing ★ face before time runs out.</p></header>
+<div class="stats"><span>Score <b id="score">0</b></span><span>Time <b id="time">30</b>s</span><span>Level 1</span></div>
+<canvas id="cube" aria-label="Interactive 3D cube game"></canvas>
+<div class="bar"><button id="play">▶ Play</button><button id="restart">Restart</button><button id="spin">Pause spin</button><button id="colour">Change colour</button><button id="reset">Reset view</button></div>
+<p id="msg" role="status">Tap Play, then tap the glowing cube face. Wrong face −2, correct face +10.</p>
+<script>${cubeCanvasScript('game')}</script></body></html>`;
+}
+export function cubeWebsiteHtml() {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>3D Cube Website</title>
+<style>*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:system-ui;background:#f8fafc;color:#172554;overflow-x:hidden}nav{position:sticky;top:0;z-index:3;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;background:rgba(255,255,255,.94);box-shadow:0 4px 20px rgba(23,37,84,.10)}nav b{font-size:20px}nav a{color:#4338ca;font-weight:800;text-decoration:none;padding:10px}.hero{text-align:center;padding:26px 16px 8px;background:linear-gradient(#e0f2fe,#fef9c3)}.hero h1{font-size:clamp(32px,9vw,54px);margin:0 0 10px}.hero p{max-width:620px;margin:auto;color:#475569;font-size:17px}#cube{display:block;width:min(94vw,560px);height:min(56dvh,520px);margin:14px auto;border-radius:26px;touch-action:none;box-shadow:0 20px 48px rgba(49,46,129,.22)}.bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:6px 12px 22px}button,.cta{min-height:50px;border:0;border-radius:999px;background:#4f46e5;color:#fff;padding:12px 22px;font-weight:900;font-size:16px;text-decoration:none;display:inline-flex;align-items:center}section{max-width:980px;margin:auto;padding:28px 16px}section h2{font-size:27px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.card{background:#fff;border-radius:20px;padding:20px;box-shadow:0 10px 28px rgba(23,37,84,.09)}.price{font-size:30px;font-weight:900;color:#4338ca}footer{text-align:center;padding:30px 16px;background:#172554;color:#fff}</style></head>
+<body><nav><b>🧊 CubeLab</b><span><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></span></nav>
+<header class="hero"><h1>3D Cube Website</h1><p>An exact interactive cube experience — drag the cube, change its colours, and explore every labelled face on your phone.</p>
+<canvas id="cube" aria-label="Interactive 3D cube"></canvas>
+<div class="bar"><button id="spin">Pause spin</button><button id="colour">Change colour</button><button id="reset">Reset view</button><a class="cta" href="#pricing">See plans</a></div></header>
+<main><section id="features"><h2>Cube features</h2><div class="cards">
+<article class="card"><h3>🧊 Six labelled faces</h3><p>Front, Back, Left, Right, Top and Bottom stay readable while the cube rotates.</p></article>
+<article class="card"><h3>👆 Touch first</h3><p>Drag with a finger or mouse. Large buttons work comfortably on iPhone and Android.</p></article>
+<article class="card"><h3>⚡ Light and fast</h3><p>Canvas rendering with no heavy library, no black screen and no sideways scrolling.</p></article></div></section>
+<section id="pricing"><h2>Cube plans</h2><div class="cards">
+<article class="card"><h3>Starter Cube</h3><p class="price">Free</p><p>Interactive cube, colour change and reset view.</p><a class="cta" href="#faq">Start free</a></article>
+<article class="card"><h3>Pro Cube</h3><p class="price">₹499</p><p>Custom colours, labels, sections and your brand name.</p><a class="cta" href="#faq">Choose Pro</a></article></div></section>
+<section id="faq"><h2>FAQ</h2><div class="cards"><article class="card"><h3>Does it work on mobile?</h3><p>Yes — it is designed phone-first with touch rotation and large tap targets.</p></article>
+<article class="card"><h3>Can Memo change it?</h3><p>Ask Memo to change colours, prices, brand or sections and it rebuilds this cube website.</p></article></div></section></main>
+<footer><b>CubeLab — 3D Cube Website</b><br>Built by Memo Ai · Drag the cube to explore</footer>
+<script>${cubeCanvasScript('website')}</script></body></html>`;
+}
+
 // Deterministic known-good fallbacks: if free models fail the gate after
 // repairs, Mukthar gets a working build for known kinds, not scrap.
 export function fallbackBuild(task = {}, prompt = '') {
   const kind = task.kind || 'build';
+  if (/\bcube\b/i.test(prompt) && /\bgame\b/i.test(prompt)) return { title: '3D Cube Game', html: cubeGameHtml() };
+  if (/\bcube\b/i.test(prompt) && /\b(website|web ?page|landing page)\b/i.test(prompt)) return { title: '3D Cube Website', html: cubeWebsiteHtml() };
   const title = String(prompt || 'Memo Ai build').replace(/[<>&"]/g, '').slice(0, 60) || 'Memo Ai build';
   if (kind === 'map3d') {
     return { title: 'India Map with Car', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>India Map with Car</title>
@@ -667,10 +753,10 @@ render();
       : /rocket|spaceship/.test(String(prompt).toLowerCase()) ? 'rocket'
       : /house|home|building/.test(String(prompt).toLowerCase()) ? 'house'
       : /globe|earth|planet|world/.test(String(prompt).toLowerCase()) ? 'globe' : 'cube';
-    const name = { plane: 'Aeroplane', car: 'Car', rocket: 'Rocket', house: 'House', globe: 'Globe', cube: '3D Object' }[subj];
+    const name = { plane: 'Aeroplane', car: 'Car', rocket: 'Rocket', house: 'House', globe: 'Globe', cube: 'Cube' }[subj];
     return { title: '3D ' + name, html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>3D ${name}</title>
 <style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:linear-gradient(#7dd3fc,#e0f2fe 55%,#fef9c3);overflow:hidden;color:#0c4a6e}header{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 16px 8px;font-weight:800;font-size:21px;z-index:2;text-align:center}header small{display:block;font-size:13px;font-weight:600;opacity:.75}.bar{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:8px;right:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;z-index:2}button{min-height:48px;min-width:52px;border:0;border-radius:999px;background:#0c4a6e;color:#fff;padding:10px 16px;font-weight:800;font-size:15px;touch-action:manipulation}button:active{background:#0369a1}canvas{display:block;width:100dvw;height:100dvh;touch-action:none}</style></head>
-<body><header>✈️ 3D ${name}<small>Drag to rotate · pinch to zoom</small></header>
+<body><header>${subj==='cube'?'🧊':subj==='plane'?'✈️':subj==='car'?'🚗':subj==='rocket'?'🚀':subj==='house'?'🏠':'🌍'} 3D ${name}<small>Drag to rotate · pinch to zoom</small></header>
 <canvas id="c" aria-label="Interactive light 3D ${name}"></canvas>
 <div class="bar"><button id="zin">Zoom +</button><button id="zout">Zoom −</button><button id="spin">Pause</button><button id="labels">Labels</button><button id="reset">Reset</button></div>
 <script>

@@ -1,4 +1,4 @@
-/* Memo Ai v117 world-data hub: free, no-key live tools, mobile-first.
+/* Memo Ai v118 world-data hub: free, no-key live tools, mobile-first.
    Weather Open-Meteo, currency ExchangeRate-API (single source, same as web-tools), country REST Countries,
    news GDELT, time Intl, airports local. Every live answer carries sources. */
 (function(root){"use strict";
@@ -82,6 +82,33 @@ function repairNumberedLiveAnswer(content,live){let out=String(content||"");if(!
   if(lineRe.test(out))out=out.replace(lineRe,part.number+") "+compact);
   else out=out.trimEnd()+"\n"+part.number+") "+compact;}
  return out;}
-const api={detect,answer,numberedParts,answerNumberedLive,repairNumberedLiveAnswer,compactLive,AIRPORTS,TZ,version:"117"};
+
+// v118 exact numbered: capital/arithmetic/airport/time/currency/weather
+// answered deterministically in exact numbering, no model guessing.
+const CAPITALS={france:"Paris",japan:"Tokyo",india:"New Delhi",china:"Beijing",russia:"Moscow","united states":"Washington, D.C.",usa:"Washington, D.C.",america:"Washington, D.C.","united kingdom":"London",uk:"London",england:"London",germany:"Berlin",italy:"Rome",spain:"Madrid",portugal:"Lisbon",netherlands:"Amsterdam",belgium:"Brussels",switzerland:"Bern",austria:"Vienna",poland:"Warsaw",sweden:"Stockholm",norway:"Oslo",denmark:"Copenhagen",finland:"Helsinki",ireland:"Dublin",greece:"Athens",turkey:"Ankara",egypt:"Cairo",nigeria:"Abuja",kenya:"Nairobi","south africa":"Pretoria",morocco:"Rabat",algeria:"Algiers",ethiopia:"Addis Ababa",ghana:"Accra",pakistan:"Islamabad",bangladesh:"Dhaka","sri lanka":"Sri Jayawardenepura Kotte",nepal:"Kathmandu",bhutan:"Thimphu",myanmar:"Naypyidaw",thailand:"Bangkok",vietnam:"Hanoi",malaysia:"Kuala Lumpur",singapore:"Singapore",indonesia:"Jakarta",philippines:"Manila",cambodia:"Phnom Penh",laos:"Vientiane","south korea":"Seoul",korea:"Seoul","north korea":"Pyongyang",mongolia:"Ulaanbaatar",taiwan:"Taipei","hong kong":"Hong Kong",uae:"Abu Dhabi","united arab emirates":"Abu Dhabi",qatar:"Doha","saudi arabia":"Riyadh",kuwait:"Kuwait City",oman:"Muscat",bahrain:"Manama",iran:"Tehran",iraq:"Baghdad",israel:"Jerusalem",jordan:"Amman",lebanon:"Beirut",syria:"Damascus",yemen:"Sanaa",afghanistan:"Kabul",kazakhstan:"Astana",uzbekistan:"Tashkent",canada:"Ottawa",mexico:"Mexico City",brazil:"Brasília",argentina:"Buenos Aires",chile:"Santiago",peru:"Lima",colombia:"Bogotá",venezuela:"Caracas",australia:"Canberra","new zealand":"Wellington",fiji:"Suva",maldives:"Malé",mauritius:"Port Louis",seychelles:"Victoria",iceland:"Reykjavík",hungary:"Budapest","czech republic":"Prague",czechia:"Prague",slovakia:"Bratislava",romania:"Bucharest",bulgaria:"Sofia",croatia:"Zagreb",serbia:"Belgrade",ukraine:"Kyiv"};
+function capitalOf(text){const m=String(text||"").match(/\bcapital\s+(?:city\s+)?of\s+([a-zA-Z .'-]{2,40}?)(?:\?|$)/i);if(!m)return null;const name=clean(m[1]).toLowerCase().replace(/^the\s+/,"");return CAPITALS[name]?{country:title(name),capital:CAPITALS[name]}:null;}
+function arithmetic(text){let t=clean(text).replace(/^(?:what is|calculate|compute|solve)\s+/i,"").replace(/\?$/,"").replace(/×/g,"*").replace(/(\d)\s*x\s*(\d)/gi,"$1*$2").replace(/\bx\b/gi,"*").replace(/÷/g,"/").replace(/−/g,"-").replace(/,/g,"");
+ if(!/^[\d\s+\-*/().%]+$/.test(t)||!/\d/.test(t)||!/[+\-*/%]/.test(t))return null;
+ // safe recursive descent, no eval
+ let i=0;const peek=()=>t[i],eat=c=>{while(t[i]===" ")i++;if(t[i]===c){i++;return true;}return false;};
+ function expr(){let v=term();for(;;){if(eat("+"))v+=term();else if(eat("-"))v-=term();else return v;}}
+ function term(){let v=factor();for(;;){if(eat("*"))v*=factor();else if(eat("/"))v/=factor();else if(eat("%"))v%=factor();else return v;}}
+ function factor(){while(t[i]===" ")i++;if(eat("(")){const v=expr();if(!eat(")"))throw 0;return v;}if(eat("-"))return -factor();if(eat("+"))return factor();const m=t.slice(i).match(/^\d+(?:\.\d+)?/);if(!m)throw 0;i+=m[0].length;return Number(m[0]);}
+ try{const v=expr();while(t[i]===" ")i++;if(i!==t.length||!Number.isFinite(v))return null;return Math.round(v*1e10)/1e10;}catch(e){return null;}}
+async function exactPart(seg,opts){const cap=capitalOf(seg.text);if(cap)return{number:seg.number,kind:"capital",content:cap.capital};
+ const math=arithmetic(seg.text);if(math!==null)return{number:seg.number,kind:"math",content:String(math)};
+ const d=detect(seg.text);if(!d)return null;
+ if(d.kind==="country"){try{const hit=await answer(seg.text,opts);const m=hit?.content?.match(/\*\*Capital:\*\*\s*([^\n]+)/);if(m)return{number:seg.number,kind:"capital",content:clean(m[1]),sources:hit.sources||[]};}catch(e){if(opts.signal?.aborted)throw e;}return null;}
+ if(!["weather","currency","time","airport"].includes(d.kind))return null;
+ try{const hit=await answer(seg.text,opts);if(!hit?.content)return null;
+  let c=compactLive(hit.content);
+  if(d.kind==="weather"){const temp=c.match(/-?\d+\s*°C[^.]*?(?:humidity|km\/h)?/);c=c.replace(/\s*Live from Open-Meteo.*$/,"");}
+  return{number:seg.number,kind:d.kind,content:c,sources:hit.sources||[]};}catch(e){if(opts.signal?.aborted)throw e;return null;}}
+async function answerNumberedExact(text,opts={}){const segs=numberedParts(text);if(!segs.length)return null;
+ const parts=[],sources=[];
+ for(const seg of segs){const hit=await exactPart(seg,opts);if(!hit)return null;parts.push(hit);sources.push(...(hit.sources||[]));}
+ return{parts,sources,content:parts.map(p=>p.number+") "+p.content).join("\n")};}
+
+const api={detect,answer,numberedParts,answerNumberedLive,answerNumberedExact,capitalOf,arithmetic,repairNumberedLiveAnswer,compactLive,AIRPORTS,TZ,CAPITALS,version:"118"};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;root.MemoWorld=api;
 })(typeof window!=="undefined"?window:globalThis);
