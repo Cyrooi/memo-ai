@@ -1,10 +1,16 @@
-// Memo Ai v72 quality system: task-aware free-model routing, strict
+// Memo Ai v73 quality system: task-aware free-model routing, strict
 // build/answer gates, scaffolds, deterministic fallbacks.
 // Rule (Mukthar, 2027-01-01): one more scrap result presented as done is
 // not acceptable. Weak/fast models are for trivial chat only; a failed
 // gate is repaired with a different model, replaced by a known-good
 // fallback, or shown as FAILED — never as finished.
 //
+// v73 catalog-verified 2027-01-01: OpenRouter live /models (489) free giants =
+// GLM-5.3:free, ~glm-latest:free, Nemotron-Ultra-550B:free, Particle-1:free,
+// Flint:free, Intellect-4:free. DeepSeek V3/R1 and Llama-405B have NO :free
+// variant and NVIDIA /models (33) lists no DeepSeek/405B/Qwen-large — excluded,
+// never fake IDs. NVIDIA free: Kimi-K3.1-Pro, Nemotron-Ultra-550B, GLM-5.3-Flash,
+// Qwen4-35B, MiniMax-M3.1-Flash. Groq free: gpt-oss-120b, qwen3.8-27b.
 // Quota logic (verified 2026-12-31/2027-01-01): NVIDIA free endpoint is
 // the abundant workhorse (~40/min); Groq free is per-model buckets
 // (100/day/model); OpenRouter :free is 50/day shared; Gemini free is
@@ -21,8 +27,8 @@ export const TASK_LADDERS = {
     ['groq', 'openai/gpt-oss-120b'],
     ['google', 'gemini-flash-latest'],
     ['openrouter', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
-    ['cerebras', 'llama-3.3-70b'],
-    ['cohere', 'command-a-plus-05-2026']
+    ['nvidia', 'qwen/qwen4-35b-a3b'],
+    ['openrouter', '~z-ai/glm-latest:free']
   ],
   code: [
     ['openrouter', 'recursive/flint-v1.1:free'],
@@ -40,12 +46,15 @@ export const TASK_LADDERS = {
     ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
     ['groq', 'openai/gpt-oss-120b'],
     ['google', 'gemini-flash-latest'],
-    ['cerebras', 'llama-3.3-70b']
+    ['nvidia', 'z-ai/glm-5.3-flash'],
+    ['openrouter', '~z-ai/glm-latest:free'],
+    ['nvidia', 'qwen/qwen4-35b-a3b']
   ],
   browse: [
     ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
     ['openrouter', 'z-ai/glm-5.3:free'],
     ['groq', 'openai/gpt-oss-120b'],
+    ['nvidia', 'qwen/qwen4-35b-a3b'],
     ['google', 'gemini-flash-latest']
   ],
   vision: [
@@ -222,7 +231,7 @@ export function modelsForTask(providerId, task, userOverride = '', defaultModel 
   if (override && (tier === 'trivial' || !isWeakModel(override))) push(override);
   if (defaultModel && isKnownFreeModel(providerId, defaultModel) && (tier==='trivial'||!isWeakModel(defaultModel))) push(defaultModel);
   if (!out.length && defaultModel) push(defaultModel);
-  const cap = tier === 'build' ? 4 : tier === 'complex' ? 3 : tier === 'standard' ? 3 : 1;
+  const cap = tier === 'build' ? 4 : tier === 'complex' ? 4 : tier === 'standard' ? 3 : 1;
   return out.slice(0, cap);
 }
 
