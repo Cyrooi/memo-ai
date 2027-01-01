@@ -1,4 +1,4 @@
-// Memo Ai v129 Antigravity plugin: swap/fallback handoff, NO login/token scraping.
+// Memo Ai v130 Antigravity plugin: swap/fallback handoff, NO login/token scraping.
 // Never touches your Google login or session tokens — copy/open handoff only, zero account risk.
 // Plan details follow https://antigravity.google/docs/plans/ (checked Jan 2027).
 (function () {
@@ -85,5 +85,5 @@
     return '\n\n🔁 **Swap option:** Memo free models failed' + (errorText ? ' (' + scrub(errorText).slice(0, 120) + ')' : '') +
       '. Say **swap to antigravity: ' + scrub(task).slice(0, 120) + '** to get a clean handoff prompt for your Antigravity account (Free or Pro).';
   }
-  window.MemoAntigravity = { command: command, taskFrom: taskFrom, scrub: scrub, handoffPrompt: handoffPrompt, panel: panel, swapAnswer: swapAnswer, backAnswer: backAnswer, continueTask: continueTask, continueHeader: continueHeader, isFailureOnly: isFailureOnly, failureOffer: failureOffer, OPEN_URL: OPEN_URL, QUOTA_URL: QUOTA_URL, PRICING_URL: PRICING_URL, PLAN_URL: PLAN_URL, MEMO_SMOOTH_PROMPT: MEMO_SMOOTH_PROMPT, KICKOFF_PROMPT: KICKOFF_PROMPT, version: 'v129' };
+  window.MemoAntigravity = { command: command, taskFrom: taskFrom, scrub: scrub, handoffPrompt: handoffPrompt, panel: panel, swapAnswer: swapAnswer, backAnswer: backAnswer, continueTask: continueTask, continueHeader: continueHeader, isFailureOnly: isFailureOnly, failureOffer: failureOffer, OPEN_URL: OPEN_URL, QUOTA_URL: QUOTA_URL, PRICING_URL: PRICING_URL, PLAN_URL: PLAN_URL, MEMO_SMOOTH_PROMPT: MEMO_SMOOTH_PROMPT, KICKOFF_PROMPT: KICKOFF_PROMPT, version: 'v130' };
 })();
