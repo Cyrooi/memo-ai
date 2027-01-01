@@ -3152,47 +3152,8 @@ button{min-width:44px}
 #animModal .anim-grid,#animModal .anim-fields,#animModal .anim-actions{padding-left:16px;padding-right:16px}
 #animModal .anim-note{margin-left:16px;margin-right:16px}
 
-/* v148 Ultron voice orb */
-.ultron-orb-btn{min-width:48px;min-height:48px}
-.ultron-orb-mini{display:block;width:20px;height:20px;border-radius:50%;margin:auto;background:radial-gradient(circle at 35% 32%,#fff 0%,#7dd3fc 28%,#2563eb 62%,#1e1b4b 100%);box-shadow:0 0 0 3px rgba(37,99,235,.18),0 4px 14px rgba(37,99,235,.45)}
-.ultron-card{overflow-y:auto;-webkit-overflow-scrolling:touch}
-.ultron-stage{display:grid;justify-items:center;gap:12px;padding:18px 20px 6px;text-align:center}
-.ultron-orb{width:148px;height:148px;border-radius:50%;border:0;cursor:pointer;touch-action:manipulation;display:grid;place-items:center;background:radial-gradient(circle at 50% 50%,rgba(37,99,235,.14),transparent 68%);transition:transform .25s ease}
-.ultron-orb:active{transform:scale(.97)}
-.ultron-orb-core{display:block;width:104px;height:104px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0%,#7dd3fc 30%,#2563eb 64%,#1e1b4b 100%);box-shadow:0 18px 44px rgba(37,99,235,.45),inset 0 -14px 28px rgba(30,27,75,.55)}
-.ultron-orb[data-state="listening"] .ultron-orb-core{animation:ultronPulse 1.1s ease-in-out infinite}
-.ultron-orb[data-state="thinking"] .ultron-orb-core{animation:ultronSpin 2.4s linear infinite;filter:hue-rotate(38deg)}
-.ultron-orb[data-state="speaking"] .ultron-orb-core{animation:ultronPulse .62s ease-in-out infinite;filter:hue-rotate(-24deg)}
-@keyframes ultronPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
-@keyframes ultronSpin{0%{transform:rotate(0) scale(1)}50%{transform:rotate(180deg) scale(1.05)}100%{transform:rotate(360deg) scale(1)}}
-@media (prefers-reduced-motion:reduce){.ultron-orb-core{animation:none!important}}
-.ultron-status{font-weight:700;font-size:16px;margin:0;color:var(--ink)}
-.ultron-heard{margin:0;color:var(--ink-muted);font-size:14px;min-height:20px}
-.ultron-answer{margin:0;color:var(--ink);font-size:15px;line-height:1.5;max-width:34ch}
-.ultron-handsfree{display:flex;gap:10px;align-items:center;margin:16px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;font-size:14px;font-weight:600;min-height:52px;cursor:pointer}
-.ultron-handsfree input{width:22px;height:22px;flex:none}
-#ultronModal .anim-actions{padding-left:16px;padding-right:16px}
-#ultronModal .anim-note{margin-left:16px;margin-right:16px}
 
-/* v151 Ultron voice customise */
-.ultron-voice{margin:0 16px 16px;padding:14px;border:1px solid var(--border);border-radius:14px;display:grid;gap:12px}
-.ultron-voice-title{margin:0;font-weight:700;font-size:15px;color:var(--ink)}
-.ultron-voice-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.ultron-voice-btn{min-height:52px;border-radius:14px;border:1px solid var(--border);background:var(--surface,#fff);color:var(--ink);font-weight:700;font-size:14px;padding:10px;cursor:pointer;touch-action:manipulation}
-.ultron-voice-btn.selected{border-color:var(--accent,#7c6cf0);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,#7c6cf0) 35%,transparent)}
-.ultron-slider{display:grid;gap:6px;font-size:13px;font-weight:600;color:var(--ink)}
-.ultron-slider input{width:100%;min-height:48px;accent-color:var(--accent,#7c6cf0);touch-action:pan-y}
-.ultron-test-btn{min-height:52px;border-radius:14px;font-weight:700;width:100%}
-.ultron-voice-note{margin:0}
-@media (max-width:380px){.ultron-voice-grid{grid-template-columns:1fr 1fr}}
 
-/* v154 wake word */
-.ultron-wake-note{margin-top:0}
-.ultron-wake-pill{display:block;margin:0 auto 8px;min-height:40px;padding:8px 16px;border-radius:999px;border:1px solid var(--border);background:var(--surface,#fff);color:var(--ink);font-weight:700;font-size:14px;cursor:pointer;touch-action:manipulation}
-.ultron-wake-pill[hidden]{display:none}
-.ultron-orb-btn[data-wake="wake-listening"] .ultron-orb-mini,.ultron-orb-btn[data-wake="listening"] .ultron-orb-mini{animation:ultronPulse 1.1s ease-in-out infinite}
-.ultron-orb-btn[data-wake="thinking"] .ultron-orb-mini{animation:ultronSpin 2.4s linear infinite}
-@media (prefers-reduced-motion:reduce){.ultron-orb-btn .ultron-orb-mini{animation:none!important}}
 
 /* ===== v157 touch smooth: 60fps scroll/tap on iPhone PWA =====
    Audit: remaining backdrop-blur on drawer/modal/toast/sheets repainted
@@ -3246,12 +3207,6 @@ body{background:radial-gradient(720px 420px at 50% -8%,rgba(139,92,246,.20),tran
 h1,h2,.topbar-title,.empty-title{font-family:var(--font-display);letter-spacing:-.02em}
 .send-btn,.btn-primary{background:var(--accent-gradient)!important;color:#fff!important;border:1px solid rgba(255,255,255,.18)}
 .empty-state{display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:7dvh}
-.signature-orb{width:132px;height:132px;border-radius:50%;display:grid;place-items:center;touch-action:manipulation;transition:transform .18s ease}
-.signature-orb:active{transform:scale(.96)}
-.signature-orb-core{width:96px;height:96px;border-radius:50%;background:radial-gradient(circle at 34% 28%,#fff 0,#C4B5FD 18%,#8B5CF6 46%,#06B6D4 78%,#082F49 100%);box-shadow:0 18px 54px rgba(139,92,246,.45),0 0 42px rgba(34,211,238,.28),inset 0 -18px 30px rgba(3,7,18,.45);} /* v163: idle orb static (no infinite repaint); pulse/swirl only listening/thinking */
-.signature-orb[data-state="listening"] .signature-orb-core,.ultron-orb[data-state="listening"] .ultron-orb-core{animation:orbPulse 1.05s ease-in-out infinite}
-.signature-orb[data-state="thinking"] .signature-orb-core,.ultron-orb[data-state="thinking"] .ultron-orb-core{animation:orbSwirl 1.7s linear infinite}
-.ultron-orb-core,.ultron-orb-mini{background:radial-gradient(circle at 34% 28%,#fff 0,#C4B5FD 20%,#8B5CF6 50%,#06B6D4 82%,#082F49 100%)!important;box-shadow:0 14px 42px rgba(139,92,246,.45),0 0 34px rgba(34,211,238,.26)}
 @keyframes orbPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
 @keyframes orbSwirl{0%{transform:rotate(0) scale(1)}50%{transform:rotate(180deg) scale(1.05)}100%{transform:rotate(360deg) scale(1)}}
 @keyframes orbSettle{0%,100%{transform:scale(1)}50%{transform:scale(1.025)}}
@@ -3269,11 +3224,8 @@ button:active{transform:scale(.97)}
 .rich-card{border:1px solid var(--border);border-radius:20px;padding:16px 18px;background:linear-gradient(145deg,rgba(139,92,246,.13),rgba(34,211,238,.07)),var(--surface);box-shadow:var(--shadow-sm)}
 .rich-card-label{font-family:var(--font-display);font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-bottom:8px}
 .rich-weather{font-size:1.05em}.rich-countdown{text-align:left}.rich-expenses,.rich-tasks{line-height:1.55}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}.signature-orb-core,.ultron-orb-core{animation:none!important}}
 
 /* v163 flicker stabilisers */
-.signature-orb-core,.ultron-orb-core,.ultron-orb-mini{transform:translateZ(0)}
-.signature-orb[data-state="listening"] .signature-orb-core,.signature-orb[data-state="thinking"] .signature-orb-core{will-change:transform}
 .msg{contain:layout style}
 .chat-scroll{scroll-behavior:auto}
 html,body{background-color:#050914}
@@ -3304,12 +3256,6 @@ html[data-theme="light"],html[data-theme="light"] body{background-color:#fff}
     transition:transform .14s ease,opacity .14s ease!important}
   .send-btn{box-shadow:none}
   /* orb: shadow lives on the static parent ring, core rotates shadow-free */
-  .signature-orb{box-shadow:0 18px 44px rgba(139,92,246,.35);border-radius:50%}
-  .signature-orb-core{box-shadow:inset 0 -18px 30px rgba(3,7,18,.45);backface-visibility:hidden}
-  .ultron-orb-core{box-shadow:inset 0 -14px 28px rgba(30,27,75,.55);backface-visibility:hidden}
-  .ultron-orb-mini{box-shadow:0 0 0 3px rgba(37,99,235,.18)}
-  .ultron-orb[data-state="thinking"] .ultron-orb-core,
-  .ultron-orb[data-state="speaking"] .ultron-orb-core{filter:none}
   /* drawer star logo: no infinite animation on phone */
   .star-main,.star-core,.star-glint,.star-spark{animation:none!important}
   /* messages/cards: flat, no shadow repaint while scrolling */
@@ -3322,19 +3268,11 @@ html[data-theme="light"],html[data-theme="light"] body{background-color:#fff}
 }
 @keyframes cardUp165{from{opacity:.4;transform:translateY(6px)}to{opacity:1;transform:none}}
 /* pause every animation when tab/app hidden (already memo-hidden; belt+braces) */
-html.memo-hidden .signature-orb-core,html.memo-hidden .ultron-orb-core,
-html.memo-hidden .ultron-orb-mini,html.memo-hidden .typing-dots span{animation:none!important}
 
-/* v167 Ultron self-test line */
-.ultron-diag{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted,#9fb3c8);text-align:center;overflow-wrap:anywhere}
 
 /* v169 live orb: gradient core + rings + particles + waveform.
    Transform/opacity only (no blur/filter/shadow animation) so it
    stays smooth and light on iPhone; paused when hidden/reduced. */
-.signature-orb,.ultron-orb{position:relative;background:transparent}
-.signature-orb-core,.ultron-orb-core{position:relative;z-index:2;overflow:hidden;isolation:isolate}
-.signature-orb-core::before,.ultron-orb-core::before{content:"";position:absolute;inset:-45%;border-radius:50%;background:conic-gradient(from 0deg,rgba(255,255,255,.0) 0deg,rgba(255,255,255,.55) 55deg,rgba(34,211,238,.0) 130deg,rgba(167,139,250,.65) 215deg,rgba(255,255,255,0) 300deg);animation:orbCoreFlow 7s linear infinite;pointer-events:none}
-.signature-orb-core::after,.ultron-orb-core::after{content:"";position:absolute;left:16%;top:10%;width:38%;height:26%;border-radius:50%;background:radial-gradient(ellipse at center,rgba(255,255,255,.95),rgba(255,255,255,0) 70%);transform:rotate(-18deg);pointer-events:none}
 .orb-ring{position:absolute;inset:5%;border-radius:50%;border:1.5px solid rgba(167,139,250,.28);border-top-color:rgba(34,211,238,.95);border-right-color:rgba(139,92,246,.75);animation:orbRingSpin 14s linear infinite;pointer-events:none;z-index:1}
 .orb-ring-2{inset:0;border-style:dashed;border-color:rgba(34,211,238,.22);border-bottom-color:rgba(167,139,250,.8);animation:orbRingSpinRev 22s linear infinite}
 .orb-particles{position:absolute;inset:2%;border-radius:50%;animation:orbRingSpin 18s linear infinite;pointer-events:none;z-index:3}
@@ -3344,23 +3282,8 @@ html.memo-hidden .ultron-orb-mini,html.memo-hidden .typing-dots span{animation:n
 .orb-particles i:nth-child(3){left:6%;bottom:10%;width:5px;height:5px;background:#fff}
 .orb-wave{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);display:flex;align-items:center;gap:3px;height:22px;opacity:0;transition:opacity .25s ease;pointer-events:none;z-index:4}
 .orb-wave i{display:block;width:3.5px;height:16px;border-radius:99px;background:linear-gradient(180deg,#fff,#22D3EE);transform:scaleY(.35);transform-origin:center}
-.signature-orb[data-state="idle"] .signature-orb-core,.ultron-orb[data-state="idle"] .ultron-orb-core{animation:orbBreathe 4.5s ease-in-out infinite}
-.signature-orb[data-state="listening"] .orb-wave,.signature-orb[data-state="speaking"] .orb-wave,
-.ultron-orb[data-state="listening"] .orb-wave,.ultron-orb[data-state="speaking"] .orb-wave,
-.ultron-orb[data-state="wake-listening"] .orb-wave{opacity:1}
-.signature-orb[data-state="listening"] .orb-wave i,.ultron-orb[data-state="listening"] .orb-wave i,
-.ultron-orb[data-state="wake-listening"] .orb-wave i{animation:orbWave .9s ease-in-out infinite}
-.signature-orb[data-state="speaking"] .orb-wave i,.ultron-orb[data-state="speaking"] .orb-wave i{animation:orbWave .55s ease-in-out infinite}
 .orb-wave i:nth-child(2){animation-delay:.12s!important}.orb-wave i:nth-child(3){animation-delay:.24s!important}
 .orb-wave i:nth-child(4){animation-delay:.36s!important}.orb-wave i:nth-child(5){animation-delay:.48s!important}
-.signature-orb[data-state="listening"] .orb-ring,.ultron-orb[data-state="listening"] .orb-ring,
-.ultron-orb[data-state="wake-listening"] .orb-ring{animation:orbRingPulse 1.4s ease-out infinite}
-.signature-orb[data-state="thinking"] .orb-ring,.ultron-orb[data-state="thinking"] .orb-ring{animation:orbRingSpin 1.6s linear infinite}
-.signature-orb[data-state="thinking"] .orb-particles,.ultron-orb[data-state="thinking"] .orb-particles{animation-duration:3.2s}
-.signature-orb[data-state="speaking"] .signature-orb-core,.ultron-orb[data-state="speaking"] .ultron-orb-core{animation:orbPulse .62s ease-in-out infinite}
-.signature-orb[data-state="listening"] .signature-orb-core,.signature-orb[data-state="thinking"] .signature-orb-core,
-.signature-orb[data-state="speaking"] .signature-orb-core,.ultron-orb[data-state="listening"] .ultron-orb-core,
-.ultron-orb[data-state="thinking"] .ultron-orb-core,.ultron-orb[data-state="speaking"] .ultron-orb-core{will-change:transform}
 @keyframes orbBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
 @keyframes orbCoreFlow{to{transform:rotate(360deg)}}
 @keyframes orbRingSpin{to{transform:rotate(360deg)}}
@@ -3368,7 +3291,3 @@ html.memo-hidden .ultron-orb-mini,html.memo-hidden .typing-dots span{animation:n
 @keyframes orbRingPulse{0%{transform:scale(.94);opacity:.95}70%{transform:scale(1.08);opacity:.25}100%{transform:scale(1.1);opacity:0}}
 @keyframes orbWave{0%,100%{transform:scaleY(.3)}50%{transform:scaleY(1)}}
 html.memo-hidden .orb-ring,html.memo-hidden .orb-particles,html.memo-hidden .orb-wave i,
-html.memo-hidden .signature-orb-core::before,html.memo-hidden .ultron-orb-core::before{animation:none!important}
-@media (prefers-reduced-motion:reduce){.orb-ring,.orb-particles,.orb-wave i,.signature-orb-core,.ultron-orb-core,.signature-orb-core::before,.ultron-orb-core::before{animation:none!important}.orb-wave{transition:none}}
-.ultron-mic-recheck{min-height:48px;border-radius:14px;font-weight:700;padding:0 18px}
-.ultron-mic-recheck[hidden]{display:none}

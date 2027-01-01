@@ -3,7 +3,7 @@
    scraping, no external code auto-run, approval before external changes).
    Superpowers + GSD (plan/checkpoint), FreeLLMAPI/OmniRoute-style routing,
    27-point security checklist (lite scanner), pro-design skills, OpenJarvis/
-   OpenUltron briefing, Free-for-Dev directory, PDF token-saver, meeting
+   briefing, Free-for-Dev directory, PDF token-saver, meeting
    follow-up, AI film director (HyperFrames/nightfall/storytime), GitHub map,
    BLA protect-app checklist. Heavy/paid/DM-gated tools stay catalogue-only. */
 (function (root) {
@@ -17,7 +17,7 @@
     { id: "router", name: "FreeLLMAPI / OmniRoute routing", status: "installed", cmd: "router status", does: "Different model family on error, infinity fallback, Antigravity last" },
     { id: "security", name: "27-point Security Checklist", status: "installed", cmd: "security check", does: "Scan builds/text for keys, eval, unsafe HTML, weak auth notes" },
     { id: "design", name: "Pro Design Skills", status: "installed", cmd: "design check: <thing>", does: "One accent, spacing/type scale, 44px touch, mobile-first result" },
-    { id: "jarvis", name: "OpenJarvis / OpenUltron briefing", status: "installed", cmd: "briefing", does: "Morning briefing card: plan, GK, weather/task prompts" },
+    { id: "jarvis", name: "OpenJarvis / briefing", status: "installed", cmd: "briefing", does: "Morning briefing card: plan, GK, weather/task prompts" },
     { id: "freefordev", name: "Free-for-Dev", status: "installed", cmd: "free tools <need>", does: "Curated free hosting/API/tools directory, no paid traps" },
     { id: "reach", name: "Agent-Reach + XKit + Scout + Learn", status: "installed", cmd: "reach: <topic>", does: "Multi-platform research, live social, vetted skills, methods" },
     { id: "youtube", name: "YouTube AI/Tech batch (82)", status: "installed", cmd: "youtube claude", does: "Searchable saved batch, nothing removed" },

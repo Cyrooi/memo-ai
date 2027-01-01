@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=170';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=171';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=170';
+} from './web-tools.js?v=171';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=170';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=170';
+} from './agent-tools.js?v=171';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=171';
 
-const APP_VERSION = 'v170';
+const APP_VERSION = 'v171';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -502,7 +502,6 @@ const DEFAULT_SETTINGS = {
   directModels: {},
   fallbackToInstant: true,
   agentMode: false,
-  voiceOutput: false,
   themeLock: 'auto'
 };
 
@@ -747,7 +746,6 @@ const remindersListEl = el('remindersList');
 const remindersEmptyEl = el('remindersEmpty');
 const notifyPermBtn = el('notifyPermBtn');
 const agentModeSettingBtn = el('agentModeSettingBtn');
-const voiceOutputSettingBtn = el('voiceOutputSettingBtn');
 const dailyBriefingEl = el('dailyBriefing');
 const refreshBriefingBtn = el('refreshBriefingBtn');
 const calendarListEl = el('calendarList');
@@ -1562,7 +1560,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=170' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=171' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2233,7 +2231,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=170' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=171' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2448,94 +2446,6 @@ async function publishBuildHtml(code, btn) {
   } finally { if (btn) btn.disabled = false; }
 }
 // v60: voice note record + free transcription (Groq Whisper, Gemini fallback).
-// v148 Ultron hooks: local commands instant; general/news go through
-// normal Memo chat routing (Antigravity first, free fallback) and the
-// final chat answer is spoken. Keys/settings untouched.
-function ultronAsk(text, displayText) {
-  return new Promise((resolve) => {
-    const before = getActiveChat();
-    const beforeIds = new Set((before?.messages || []).map((m) => m.id));
-    let settled = false;
-    const finish = (v) => { if (!settled) { settled = true; clearInterval(poll); resolve(v); } };
-    const started = Date.now();
-    const poll = setInterval(() => {
-      const chat = getActiveChat();
-      const msg = [...(chat?.messages || [])].reverse()
-        .find((m) => m.role === 'assistant' && !beforeIds.has(m.id));
-      if (!msg) { if (Date.now() - started > 15000) finish(''); return; }
-      const bridgeDone = !msg.bridgeJobId || ['done', 'failed', 'expired'].includes(msg.bridgeStatus);
-      if (!msg.pending && bridgeDone && msg.content) {
-        finish(window.MemoUltron.stripForSpeech(msg.content));
-      } else if (msg.bridgeJobId && Date.now() - started > 25000) {
-        finish('Antigravity is working on it inside Memo. The result will appear in your chat — ask me something else meanwhile.');
-      } else if (Date.now() - started > 90000) {
-        finish('Still working — the result will appear in your chat.');
-      }
-    }, 700);
-    sendMessage(text, { displayText: displayText || text }).catch(() => finish(''));
-  });
-}
-function ultronHooks() {
-  return {
-    ask: ultronAsk,
-    weather: async (city) => {
-      try {
-        const hard = await window.MemoHard?.handle('weather in ' + city);
-        return hard?.content ? window.MemoUltron.stripForSpeech(hard.content) : '';
-      } catch { return ''; }
-    },
-    savedCity: () => { try { return localStorage.getItem(window.MemoUltron.CITY_KEY) || ''; } catch { return ''; } },
-    saveCity: (city) => { try { localStorage.setItem(window.MemoUltron.CITY_KEY, city); } catch {} },
-    addReminder: (text, dueAt) => {
-      reminders.unshift({ id: uid('rem'), text, dueAt, fired: false, createdAt: Date.now(), updatedAt: Date.now() });
-      reminders = reminders.slice(0, 100);
-      persistReminders();
-      ensureNotificationPermission();
-    },
-    addNote: (text) => {
-      memos.unshift({ id: uid('memo'), title: text.slice(0, 60), body: text, tags: ['ultron-note'], pinned: false, updatedAt: Date.now() });
-      persistMemos();
-      if (activeView === 'memos') renderMemos();
-    },
-    setTimer: (ms, label) => {
-      const dueAt = Date.now() + ms;
-      reminders.unshift({ id: uid('rem'), text: '⏰ ' + label, dueAt, fired: false, createdAt: Date.now(), updatedAt: Date.now() });
-      reminders = reminders.slice(0, 100);
-      persistReminders();
-      ensureNotificationPermission();
-      setTimeout(() => {
-        showToast('⏰ Timer done: ' + label);
-        if (window.MemoUltron?.speakText) window.MemoUltron.speakText('Timer done. ' + label);
-      }, ms);
-    },
-    openCamera: () => {
-      const input = document.createElement('input');
-      input.type = 'file';
-      input.accept = 'image/*';
-      input.setAttribute('capture', 'environment');
-      input.addEventListener('change', async () => {
-        await handleAttachFiles(input.files);
-        if (pendingFiles.length) showToast('Photo attached — ask Ultron about it, or type your question');
-      });
-      input.click();
-    },
-    describePhoto: async () => {
-      if (!pendingFiles.some((f) => f.imageDataUrl || f.kind === 'Image')) return '';
-      return ultronAsk('Describe this photo in detail and read any text in it.', 'Describe this photo');
-    },
-    ttsKeys: () => ({ gemini: getProviderKeys('google'), groq: getProviderKeys('groq') }),
-    transcribeBlob: async (blob) => {
-      const sherpa = window.MemoSherpaVoice;
-      if (sherpa?.status?.().status === 'ready') {
-        const text = sherpa.transcribeSamples(await sherpa.blobToSamples(blob));
-        if (text) return text;
-      }
-      const MP = window.MemoPlus || null;
-      if (!MP?.transcribeVoice) throw new Error('No transcription available — add a free Groq or Gemini key in Settings, or enable sherpa voice.');
-      return MP.transcribeVoice(blob, { groqKey: getProviderKeys('groq')[0] || '', geminiKey: getProviderKeys('google')[0] || '', language: 'en' });
-    }
-  };
-}
 let activeVoiceNote = null;
 async function toggleVoiceNote(btn) {
   const MP = window.MemoPlus || null;
@@ -2914,28 +2824,6 @@ function buildFileContext(attached, query='') {
   for(const c of chunks){ if(used+c.text.length>12000) break; out+=`Attached file: ${c.name}\n---\n${c.text}\n---\n\n`; used+=c.text.length; }
   return out.trim();
 }
-let speakingMsgId = null;
-function toggleSpeakMessage(msg, btn) {
-  if (!window.MemoUltron?.speakText) { showToast('Voice output not supported in this browser'); return; }
-  if (speakingMsgId === msg.id) {
-    window.MemoUltron.cancelSpeech?.();
-    speakingMsgId = null;
-    if (btn) btn.textContent = 'Listen';
-    return;
-  }
-  const text = stripForSpeech(msg.content);
-  if (!text) { showToast('Nothing to read aloud'); return; }
-  speakingMsgId = msg.id;
-  if (btn) btn.textContent = 'Stop';
-  try { theme()?.applyMood('voice'); } catch {}
-  // v169: same fixed Ultron voice (best natural voice, chunked,
-  // watchdog) instead of the robotic en-IN default queue.
-  window.MemoUltron.unlockAudio?.(true);
-  window.MemoUltron.speakText(text).finally(() => {
-    if (speakingMsgId === msg.id) speakingMsgId = null;
-    if (btn) btn.textContent = 'Listen';
-  });
-}
 function renderAgentModeUi() {
   const on = Boolean(settings.agentMode);
   if (agentModeBtn) {
@@ -2944,7 +2832,6 @@ function renderAgentModeUi() {
     agentModeBtn.title = on ? 'Agent mode ON: plan → tool → check' : 'Agent mode OFF';
   }
   if (agentModeSettingBtn) agentModeSettingBtn.textContent = on ? 'Agent mode: ON' : 'Agent mode: OFF';
-  if (voiceOutputSettingBtn) voiceOutputSettingBtn.textContent = settings.voiceOutput ? 'Speak replies: ON' : 'Speak replies: OFF';
 }
 
 function normalizeBaseUrl(url) {
@@ -5322,12 +5209,6 @@ function createMessageNode(msg) {
       }
     }
     if (!msg.error) {
-      const listenBtn = document.createElement('button');
-      listenBtn.type = 'button';
-      listenBtn.className = 'msg-action-btn';
-      listenBtn.textContent = speakingMsgId === msg.id ? 'Stop' : 'Listen';
-      listenBtn.addEventListener('click', () => toggleSpeakMessage(msg, listenBtn));
-      meta.appendChild(listenBtn);
       if (/```|<!doctype|<html[\s>]|<style[\s>]|<script[\s>]/i.test(msg.content)) {
         const zipBtn = document.createElement('button');
         zipBtn.type = 'button';
@@ -6140,30 +6021,6 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     // route Antigravity first, never external copy-paste instructions.
     const swapMatch = clean.match(/^\/?(?:swap to antigravity|send to antigravity|antigravity do|use antigravity)[:\s]+([\s\S]+)$/i);
     if (swapMatch && swapMatch[1].trim()) clean = swapMatch[1].trim();
-    // v148 Ultron typed: "ultron" opens orb; "ultron <command>" runs it
-    // here (local commands instant, rest Antigravity-first via ask hook).
-    const ultronMatch = !attached.length && clean.match(/^(?:hey\s+)?ultron\b[:\s]*([\s\S]*)$/i);
-    if (ultronMatch && window.MemoUltron) {
-      const rest = (ultronMatch[1] || '').trim();
-      if (!rest) {
-        assistantMsg.content = '🔮 **Ultron voice** — tap the orb in the composer or ⋯ Options → Ultron Voice, then speak. Weather, news, reminders, timers, notes, camera, or ask anything. Turn on the wake-word toggle and say “Hey Memo” hands-free while Memo is open; say “Memo sleep” or “Memo stop”.';
-        assistantMsg.pending = false;
-        setTimeout(() => window.MemoUltron.open?.(), 350);
-        return;
-      }
-      const ultronCmd = window.MemoUltron.parseCommand(rest);
-      if (ultronCmd.kind === 'general' || ultronCmd.kind === 'news') {
-        clean = rest; // normal routing: Antigravity first, free fallback
-      } else {
-      const out = await window.MemoUltron.execute(ultronCmd, ultronHooks());
-      assistantMsg.content = out.confirm
-        ? '🔮 ' + out.say + '\n\nReply **yes** in Ultron voice, or send it again here to review first — nothing sent/posted/deleted/spent yet.'
-        : '🔮 ' + out.say;
-      assistantMsg.provider = 'Ultron · on this device';
-      assistantMsg.pending = false;
-      return;
-      }
-    }
     // v142 Antigravity FIRST for all model work when backend configured.
     // Instant whitelist only: Tetris/currency/weather/impossible/numbered/pure greeting.
     const route = bridgeFallback ? {route:'fallback',kind:bridgeFallback.kind||'general'} : ((!attached.length && window.MemoBridge?.classifyRoute) ? window.MemoBridge.classifyRoute(clean) : {route:'antigravity',kind:'general'});
@@ -6856,7 +6713,6 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     connectionState = 'connected';
     updateConnectionUi();
     try { theme()?.taskDone(!assistantMsg.error); } catch {}
-    if (settings.voiceOutput && assistantMsg.content) toggleSpeakMessage(assistantMsg, null);
   } catch (err) {
     assistantMsg.pending = false;
     if (controller.signal.aborted) {
@@ -7738,13 +7594,6 @@ function bindEvents() {
     showToast(settings.agentMode ? 'Agent mode ON — plan → tool → check' : 'Agent mode OFF');
   });
   agentModeSettingBtn?.addEventListener('click', () => agentModeBtn?.click());
-  voiceOutputSettingBtn?.addEventListener('click', () => {
-    settings.voiceOutput = !settings.voiceOutput;
-    saveJson(STORAGE_KEYS.settings, settings);
-    renderAgentModeUi();
-    if (!settings.voiceOutput && 'speechSynthesis' in window) speechSynthesis.cancel();
-    showToast(settings.voiceOutput ? 'Replies will be spoken aloud' : 'Speak replies OFF');
-  });
   attachFileBtn?.addEventListener('click', () => attachFileInput?.click());
   attachFileInput?.addEventListener('change', async () => {
     await handleAttachFiles(attachFileInput.files);
@@ -8904,8 +8753,6 @@ function bindEvents() {
     el('studioBlenderBtn')?.addEventListener('click', () => studioGo('Blender scene'));
     el('studioFilmBtn')?.addEventListener('click', () => studioGo('Film style 8'));
   })();
-  // v148 Ultron voice assistant hooks (existing voice upgraded)
-  window.MemoUltron?.init(ultronHooks());
   skillsModal?.addEventListener('click', (e) => {
     if (e.target === skillsModal) closeSkillsModal();
   });
@@ -9012,7 +8859,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=170','./memo-world.js?v=170','./memo-plugins.js?v=170','./memo-next.js?v=170','./memo-max.js?v=170','./memo-brain.js?v=170','./memo-ops.js?v=170','./memo-plus.js?v=170','./memo-connect.js?v=170','./sherpa-voice.js?v=170'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=171','./memo-world.js?v=171','./memo-plugins.js?v=171','./memo-next.js?v=171','./memo-max.js?v=171','./memo-brain.js?v=171','./memo-ops.js?v=171','./memo-plus.js?v=171','./memo-connect.js?v=171','./sherpa-voice.js?v=171'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -9166,5 +9013,5 @@ init();
  var ex=$('exportDataBtn'); if(ex)ex.addEventListener('click',function(){localStorage.setItem('memo-ai:lastBackup',String(Date.now()));});
 }catch(e){}})();
 
-/* v162 signature orb: mirrors Ultron state, tap opens voice */
-(function(){const orb=el('homeOrb');if(!orb)return;orb.addEventListener('click',()=>el('ultronBtn')?.click());el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());const sync=()=>{const st=el('ultronOrb')?.dataset.state||el('ultronBtn')?.dataset.wake||'idle';const next=/speak/.test(st)?'speaking':/listen|wake/.test(st)?'listening':/think|work/.test(st)?'thinking':'idle';if(orb.dataset.state!==next)orb.dataset.state=next;};[el('ultronOrb'),el('ultronBtn')].forEach(n=>{if(n)new MutationObserver(sync).observe(n,{attributes:true,attributeFilter:['data-state','data-wake']});});sync(); /* v164 narrow observer */el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();
+/* v171: home chips + visible attach (Ultron voice removed) */
+(function(){el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();
