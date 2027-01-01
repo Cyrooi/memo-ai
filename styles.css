@@ -2970,3 +2970,7 @@ html,body{overflow-x:hidden;max-width:100%}
   .composer:has(.composer-input:focus){box-shadow:0 0 0 2px var(--accent-soft)}
   .composer-input{contain:content}
 }
+
+/* v84 preview: taller, scrollable, never clipped below tabs */
+.html-preview-frame{height:min(72dvh,620px);overflow:auto;-webkit-overflow-scrolling:touch}
+@media(max-width:640px){.html-preview-frame{height:min(74dvh,640px)}}

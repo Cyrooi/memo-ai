@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=83';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=84';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=83';
+} from './web-tools.js?v=84';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=83';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=83';
+} from './agent-tools.js?v=84';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=84';
 
-const APP_VERSION = 'v83';
+const APP_VERSION = 'v84';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -1151,7 +1151,7 @@ function memoNextState() {
   let keysReady = 0;
   try { keysReady = document.querySelectorAll('[data-provider-ready="1"]').length; } catch {}
   if (!keysReady) { try { const v = JSON.parse(localStorage.getItem('memo-ai:v1:keyVault') || '{}'); keysReady = Object.keys(v.providers || {}).length; } catch {} }
-  let storageOk = true; try { localStorage.setItem('memo-ai:v83:probe','1'); localStorage.removeItem('memo-ai:v83:probe'); } catch { storageOk = false; }
+  let storageOk = true; try { localStorage.setItem('memo-ai:v84:probe','1'); localStorage.removeItem('memo-ai:v84:probe'); } catch { storageOk = false; }
   let google = false; try { google = Boolean(localStorage.getItem(STORAGE_KEYS.googleClientId)); } catch {}
   const h = window.MemoOps?.summarizeHealth?.() || {};
   return { online: navigator.onLine, keysReady, storageOk,
@@ -1485,7 +1485,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=83' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=84' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2142,7 +2142,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=83' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=84' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2515,7 +2515,7 @@ function runJsInSandbox(code, outputEl, btn) {
   outputEl.textContent = 'Running in sandbox…';
   const token = uid('run');
   const iframe = document.createElement('iframe');
-  iframe.setAttribute('sandbox', 'allow-scripts');
+  iframe.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
   iframe.style.display = 'none';
   iframe.title = 'Memo Ai code sandbox';
   const safeCode = String(code || '').replace(/<\/script/gi, '<\\/script');
@@ -3643,7 +3643,7 @@ function getCompletionTargets(task = null) {
 const STREAM_TTFB_TIMEOUT_MS = 10000;
 const STREAM_FIRST_TOKEN_TIMEOUT_MS = 12000; // v49: slow first token -> auto-switch provider
 const STREAM_IDLE_TIMEOUT_MS = 30000;
-const HEDGE_DELAY_MS = 900; // v83 speed: race sooner, first token wins
+const HEDGE_DELAY_MS = 900; // v84 speed: race sooner, first token wins
 const MAX_RACE_ATTEMPTS = 3;
 
 async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
@@ -4211,7 +4211,15 @@ function renderProactiveHome() {
       ? `I remember ${memories.length} thing${memories.length === 1 ? '' : 's'} about you — ask anything, or tap a suggestion.`
       : 'Instant answers, clean writing, and saved memos right on your phone. Tip: say "remember that …" and I will keep it.';
   }
-  const chips = [{ label: 'Daily briefing', prompt: 'daily briefing' }];
+  const chips = [
+    { label: '🧩 Plugins help', prompt: 'plugins' },
+    { label: '🌐 reach: research', prompt: 'reach: best free LLM APIs' },
+    { label: '🕵️ scout: skills', prompt: 'scout: video editing' },
+    { label: '🔴 social: live', prompt: 'social: AI news' },
+    { label: '🧠 learn: my method', prompt: 'learn: always check airport code before fare search' },
+    { label: '⚡ 8020 mode', prompt: '/8020 learn Galileo ticketing' },
+    { label: 'Daily briefing', prompt: 'daily briefing' }
+  ];
   const recentChat = chats.find((c) => c.id !== activeChatId && !c.archived && c.messages?.length);
   if (recentChat?.title && recentChat.title !== 'New chat') {
     chips.push({ label: `Continue: ${recentChat.title.slice(0, 34)}`, prompt: `Continue helping me with: ${recentChat.title}` });
@@ -4228,7 +4236,7 @@ function renderProactiveHome() {
     { label: 'Draft a reply', prompt: 'Draft a short, polite follow-up message asking for an update on ' },
     { label: 'Brainstorm ideas', prompt: 'Brainstorm 5 practical ideas for ' }
   );
-  starterGrid.innerHTML = chips.slice(0, 5).map((c) =>
+  starterGrid.innerHTML = chips.slice(0, 9).map((c) =>
     `<button class="starter-chip" type="button" data-prompt="${escapeHtml(c.prompt)}"><span>${escapeHtml(c.label)}</span></button>`
   ).join('');
 }
@@ -4310,7 +4318,7 @@ function mountHtmlPreview(box, code) {
   const frame = document.createElement('iframe');
   frame.className = 'html-preview-frame';
   frame.title = 'Built preview (sandboxed)';
-  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
   setPreviewFrameSrc(frame, code || box._memoCode || '', false);
   box.innerHTML = '';
   box.appendChild(frame);
@@ -4322,6 +4330,12 @@ function mountHtmlPreview(box, code) {
     window.removeEventListener('message', onReady);
   };
   window.addEventListener('message', onReady);
+  const onHeight = (e) => {
+    if (e.source !== frame.contentWindow || e.data?.type !== 'memo-preview-height') return;
+    const h = Number(e.data.height) || 0;
+    if (h > 200) frame.style.height = `${Math.min(Math.max(h + 8, 420), Math.round(window.innerHeight * 0.78))}px`;
+  };
+  window.addEventListener('message', onHeight);
   setTimeout(() => {
     window.removeEventListener('message', onReady);
     if (previewReady || !box.isConnected || !frame.isConnected || box.dataset.srcdocRetried) return;
@@ -4354,7 +4368,7 @@ function mountHtmlPreview(box, code) {
   window.addEventListener('message', onProbe);
   setTimeout(() => {
     window.removeEventListener('message', onProbe);
-    if (box.isConnected && !box.querySelector('.preview-quality-banner') && !box.dataset.probeOk) {
+    if (box.isConnected && !box.querySelector('.preview-quality-banner') && !box.dataset.probeOk && !box.dataset.previewReady) {
       const banner = document.createElement('div');
       banner.className = 'preview-quality-banner';
       banner.textContent = '⚠️ Preview could not be verified (it may be blank or still loading). Tap Fix this build if it looks wrong.';
@@ -4562,7 +4576,7 @@ function createMessageNode(msg) {
         const frame = document.createElement('iframe');
         frame.className = 'html-preview-frame';
         frame.title = 'HTML preview (sandboxed)';
-        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
         frame.setAttribute('loading', 'lazy');
         setPreviewFrameSrc(frame, rendered.rawCodes[idx] || '', false);
         box.innerHTML = '';
@@ -5418,8 +5432,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
     // v75: airport codes answered locally, instant, never provider error.
     // v80 world-data hub: live weather/currency/country/time/news/airport
     // direct mobile answers with sources, free no-key APIs, model fallback.
-    // v83 plugins: live social / reach research / skill scout / active learning
-    // v83 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
+    // v84 plugins: live social / reach research / skill scout / active learning
+    // v84 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
     const nextCmd = !attached.length ? window.MemoNext?.command(clean) : '';
     if (nextCmd) {
       assistantMsg.agentSteps = window.MemoNext.planSteps(clean);
@@ -6783,7 +6797,7 @@ function bindEvents() {
       const frame = document.createElement('iframe');
       frame.className = 'html-preview-frame';
       frame.title = 'Artifact preview (sandboxed)';
-      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
       frame.setAttribute('loading', 'lazy');
       setPreviewFrameSrc(frame, a.code, false);
       box.innerHTML = '';
@@ -7911,7 +7925,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=83','./memo-ops.js?v=83','./memo-plus.js?v=83','./memo-connect.js?v=83','./sherpa-voice.js?v=83'];
+const LAZY_MODULES = ['./memo-brain.js?v=84','./memo-ops.js?v=84','./memo-plus.js?v=84','./memo-connect.js?v=84','./sherpa-voice.js?v=84'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

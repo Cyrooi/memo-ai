@@ -616,7 +616,7 @@ export function buildHtmlPreviewDoc(code = '') {
   } else {
     text = text.replace(/<meta[^>]*name\s*=\s*["']viewport["'][^>]*>/i, '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">');
   }
-  helpers.push(`<style id="memo-mobile-guard">*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}html,body{max-width:100%;overflow-x:hidden}body{margin:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}img,canvas,svg,video,iframe{max-width:100%}button,a,input,select,textarea{touch-action:manipulation}button,[role=button]{min-height:44px}input,select,textarea{font-size:16px}pre,table{max-width:100%;overflow-x:auto}@media(max-width:640px){body{font-size:16px}h1{font-size:clamp(22px,7vw,34px)}}</style>`);
+  helpers.push(`<style id="memo-mobile-guard">*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}html,body{max-width:100%;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch}body{margin:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}img,canvas,svg,video,iframe{max-width:100%}button,a,input,select,textarea{touch-action:manipulation}button,[role=button]{min-height:44px}input,select,textarea{font-size:16px}pre,table{max-width:100%;overflow-x:auto}@media(max-width:640px){body{font-size:16px}h1{font-size:clamp(22px,7vw,34px)}}</style>`);
   helpers.push(`<script>(function(){try{var orig=window.devicePixelRatio||1;var cap=window.innerWidth<=640?1.5:2;if(orig>cap){Object.defineProperty(window,'devicePixelRatio',{get:function(){return cap;}});}}catch(_){}
 var raf=window.requestAnimationFrame&&window.requestAnimationFrame.bind(window);if(raf){var last=0;window.requestAnimationFrame=function(cb){return raf(function(t){if(document.hidden){return raf(function(t2){window.requestAnimationFrame(cb);});}if(window.innerWidth<=640&&t-last<33){return raf(function(){window.requestAnimationFrame(cb);});}last=t;cb(t);});};}
 window.__memoMobile={dprCap:window.innerWidth<=640?1.5:2,touch:('ontouchstart' in window)||(typeof navigator!=='undefined'&&navigator.maxTouchPoints>0)};})();<\/script>`);
@@ -648,7 +648,7 @@ setTimeout(function(){check(false);},900);setTimeout(function(){check(false);},2
   // v79: ready signal LAST in body — parent knows preview JS truly ran.
   // If it never arrives, parent remounts via srcdoc fallback instead of
   // leaving inert controls with no error.
-  const ready = `<script>try{parent.postMessage({type:'memo-preview-ready'},'*');}catch(_){}<\/script>`;
+  const ready = `<script>(function(){function h(){try{parent.postMessage({type:'memo-preview-height',height:Math.max(document.documentElement.scrollHeight,document.body?document.body.scrollHeight:0)},'*');}catch(_){}}try{parent.postMessage({type:'memo-preview-ready'},'*');}catch(_){}window.addEventListener('load',h);window.addEventListener('resize',h);document.addEventListener('click',function(){setTimeout(h,60);setTimeout(h,350);},true);setTimeout(h,120);setTimeout(h,700);})();<\/script>`;
   if (/<\/body>/i.test(text)) text = text.replace(/<\/body>/i, `${ready}</body>`);
   else text += ready;
   if (/<head[^>]*>/i.test(text)) return text.replace(/<head[^>]*>/i, (m) => `${m}\n${inject}`);
