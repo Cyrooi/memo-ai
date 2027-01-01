@@ -1,4 +1,10 @@
-// Memo v153 Ultron voice assistant — upgrade of existing voice.
+// Memo v154 Ultron voice assistant — upgrade of existing voice.
+// v154: hands-free wake word — toggle on, say "Memo" / "Hey Memo"
+// (+ command, or alone then command) while Memo is open and visible;
+// spoken Aria reply, work through Memo routing (Antigravity first).
+// "Memo sleep" sleeps, "Memo stop" turns hands-free off. iOS stops
+// the mic when the app is closed/background/locked — a web app cannot
+// listen in the background, and Ultron says so honestly.
 // v153: Aria warm young girl default (pitch 1.05, rate 0.95, female en);
 // v152 presets kept, pitch/rate sliders,
 // Test voice button; choice persists on device.
@@ -16,6 +22,7 @@
   var HANDSFREE_KEY = 'memo-ai:v1:ultronHandsFree';
   var CITY_KEY = 'memo-ai:v1:ultronCity';
   var VOICE_KEY = 'memo-ai:v1:ultronVoice';
+  var WAKE_KEY = 'memo-ai:v1:ultronWake';
 
   // Voice presets. pitch/rate always apply; the named system voice is
   // picked best-effort from voices the phone actually has (iOS/Android
@@ -203,7 +210,8 @@
   function helpText() {
     return 'Say things like: weather in Chennai, latest news, remind me to call home in 30 minutes, ' +
       'set a timer for 5 minutes, note buy milk, open camera, or ask me anything. ' +
-      'I ask yes or no before send, post, delete or spend. Say stop anytime.';
+      'With the wake-word toggle on, say Hey Memo then your command. ' +
+      'I ask yes or no before send, post, delete or spend. Say Memo sleep or Memo stop anytime.';
   }
   function stripForSpeech(text) {
     return String(text || '')
@@ -302,6 +310,156 @@
     return { say: a || 'Okay, cancelled nothing — it is in your chat to review first.' };
   }
 
+
+  // Wake word: utterance must START with Memo / Hey Memo (optional
+  // hi/hello/ok, optional "Ai") so background talk and words like
+  // "memory" never wake it. Returns {woke, command, action} where
+  // action is 'wake' | 'sleep' | 'stop' | 'none'.
+  function parseWake(raw) {
+    var s = clean(raw).replace(/^[.!?,;:\s]+/, '');
+    var m = s.match(/^(?:hey|hi|hello|ok|okay)?[,\s]*memo(?:\s+ai)?\b[,:]?\s*(.*)$/i);
+    if (!m) return { woke: false, command: '', action: 'none' };
+    var command = clean(m[1] || '').replace(/^[,:]\s*/, '');
+    var low = command.toLowerCase().replace(/[?.!]+$/, '');
+    if (/^(sleep|go to sleep|sleep now|that'?s all|goodbye|bye)$/.test(low)) {
+      return { woke: true, command: command, action: 'sleep' };
+    }
+    if (/^(stop|stop listening|turn off|hands[- ]?free off|shut up)$/.test(low)) {
+      return { woke: true, command: command, action: 'stop' };
+    }
+    return { woke: true, command: command, action: 'wake' };
+  }
+  function isSleepPhrase(s) {
+    return /^(sleep|go to sleep|sleep now|that'?s all|goodbye|bye)$/i.test(clean(s).replace(/[?.!]+$/, ''));
+  }
+  function isStopPhrase(s) {
+    return /^(stop|stop listening|turn off|hands[- ]?free off|shut up|quiet|cancel)$/i.test(clean(s).replace(/[?.!]+$/, ''));
+  }
+
+  // Hands-free wake session: listen loop, ignore everything until the
+  // wake word, then run one command (same turn or next utterance),
+  // speak the reply (Aria preset via io.speak), back to wake listening.
+  // Yes/no confirm answers need no wake word. io injected for tests:
+  // listen(), speak(text), onState(state, detail), onStop(reason),
+  // isVisible() optional, delay(ms) optional.
+  function createWakeSession(io, hooks) {
+    var session = { state: 'idle', running: false, pendingConfirm: null, lastSay: '', stopReason: '' };
+    var delay = io.delay || function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    function set(state, detail) {
+      session.state = state;
+      if (io.onState) io.onState(state, detail || {});
+    }
+    async function say(text) {
+      session.lastSay = text;
+      set('speaking', { say: text });
+      await io.speak(text);
+    }
+    // Run one awake command. Returns 'wake' (keep listening for wake
+    // word), 'confirm' (await yes/no), or 'stop' (hands-free off).
+    async function runCommand(command) {
+      if (isSleepPhrase(command)) { await say('Okay, sleeping. Say Hey Memo to wake me.'); return 'wake'; }
+      if (isStopPhrase(command)) { await say('Okay, hands-free off.'); return 'stop'; }
+      var cmd = parseCommand(command);
+      if (cmd.kind === 'stop') { await say('Okay, sleeping. Say Hey Memo to wake me.'); return 'wake'; }
+      if (cmd.kind === 'empty') { await say('I didn\'t hear a command. Say Hey Memo and tell me.'); return 'wake'; }
+      set('thinking', { heard: command });
+      var out = await execute(cmd, hooks);
+      if (!session.running) return 'stop';
+      if (out.confirm) { session.pendingConfirm = out.confirm; await say(out.say); return 'confirm'; }
+      await say(out.say);
+      return 'wake';
+    }
+    session.start = async function () {
+      if (session.running) return;
+      session.running = true;
+      session.stopReason = '';
+      var awaiting = null; // null = wake word, 'command', 'confirm'
+      var errors = 0;
+      try {
+        while (session.running) {
+          if (io.isVisible && !io.isVisible()) { session.stopReason = 'hidden'; break; }
+          set(awaiting ? 'listening' : 'wake-listening');
+          var heard;
+          try {
+            heard = clean(await io.listen());
+            errors = 0;
+          } catch (err) {
+            if (!session.running) break;
+            var msg = err && err.message ? err.message : '';
+            if (/permission denied/i.test(msg)) {
+              session.stopReason = 'mic-denied';
+              set('error', { say: msg + ' Hands-free wake word needs the microphone while Memo is open.' });
+              break;
+            }
+            if (++errors >= 3) {
+              session.stopReason = 'error';
+              set('error', { say: msg || 'Voice hit a problem — tap the orb to try again.' });
+              break;
+            }
+            await delay(600 * errors);
+            continue;
+          }
+          if (!session.running) break;
+          if (!heard) { await delay(250); continue; }
+          if (awaiting === 'confirm') {
+            var pending = session.pendingConfirm;
+            session.pendingConfirm = null;
+            awaiting = null;
+            var c = parseCommand(heard);
+            if (c.kind === 'yes' && pending) {
+              set('thinking', { heard: heard });
+              var done = await executeConfirmed(pending, hooks);
+              if (session.running) await say(done.say);
+            } else if (pending) {
+              var past = { send: 'sent', post: 'posted', publish: 'published', delete: 'deleted', remove: 'removed', spend: 'spent', pay: 'paid', buy: 'bought', purchase: 'purchased', order: 'ordered', book: 'booked', transfer: 'transferred', share: 'shared' };
+              await say('Cancelled. Nothing was ' + (past[pending.verb] || pending.verb + 'ed') + '.');
+            }
+            continue;
+          }
+          var command = null;
+          if (awaiting === 'command') {
+            awaiting = null;
+            // A fresh wake word here is fine too ("Memo, weather…").
+            var again = parseWake(heard);
+            command = again.woke ? again.command : heard;
+            if (again.woke && again.action === 'sleep') { await say('Okay, sleeping. Say Hey Memo to wake me.'); continue; }
+            if (again.woke && again.action === 'stop') { session.stopReason = 'voice-stop'; await say('Okay, hands-free off.'); break; }
+            if (!command) { await say('Yes?'); awaiting = 'command'; continue; }
+          } else {
+            var w = parseWake(heard);
+            if (!w.woke) continue; // background talk: ignored, never run
+            set('thinking', { heard: heard });
+            if (w.action === 'sleep') { await say('Okay, sleeping. Say Hey Memo to wake me.'); continue; }
+            if (w.action === 'stop') { session.stopReason = 'voice-stop'; await say('Okay, hands-free off.'); break; }
+            if (!w.command) { await say('Yes?'); awaiting = 'command'; continue; }
+            command = w.command;
+          }
+          var next = await runCommand(command);
+          if (!session.running || next === 'stop') {
+            if (next === 'stop' && !session.stopReason) session.stopReason = 'voice-stop';
+            break;
+          }
+          awaiting = next === 'confirm' ? 'confirm' : null;
+        }
+      } finally {
+        var wasRunning = session.running;
+        session.running = false;
+        session.pendingConfirm = null;
+        if (session.state !== 'error') set('idle', { reason: session.stopReason });
+        if (wasRunning && io.onStop) io.onStop(session.stopReason || 'stopped');
+      }
+    };
+    session.stop = function (reason) {
+      session.stopReason = reason || 'stopped';
+      session.running = false;
+      session.pendingConfirm = null;
+      if (io.cancelSpeak) io.cancelSpeak();
+      if (io.cancelListen) io.cancelListen();
+      set('idle', { reason: session.stopReason });
+    };
+    return session;
+  }
+
   // Hands-free session state machine, io injected for tests + browser.
   // io: listen()->Promise<string>, speak(text)->Promise, onState(state, detail)
   function createSession(io, hooks) {
@@ -374,16 +532,20 @@
     parseCommand: parseCommand, parseWhen: parseWhen, parseDurationMs: parseDurationMs,
     execute: execute, executeConfirmed: executeConfirmed, createSession: createSession,
     stripForSpeech: stripForSpeech, chunkSpeech: chunkSpeech, phoneAlternative: phoneAlternative,
-    helpText: helpText, HANDSFREE_KEY: HANDSFREE_KEY, CITY_KEY: CITY_KEY,
+    helpText: helpText, HANDSFREE_KEY: HANDSFREE_KEY, CITY_KEY: CITY_KEY, WAKE_KEY: WAKE_KEY,
+    parseWake: parseWake, createWakeSession: createWakeSession,
     VOICE_KEY: VOICE_KEY, VOICE_PRESETS: VOICE_PRESETS,
     defaultVoiceSettings: defaultVoiceSettings, normalizeVoiceSettings: normalizeVoiceSettings,
-    presetSettings: presetSettings, pickVoice: pickVoice, version: 'v153'
+    presetSettings: presetSettings, pickVoice: pickVoice, version: 'v154'
   };
 
   // ---------- Browser UI (skipped in Node tests) ----------
   if (typeof document === 'undefined' || !document.getElementById) return;
   var hooks = null;
   var session = null;
+  var wakeSession = null;
+  var wakeWanted = false; // toggle preference; mic only runs visible+open
+  var wakeAutoResume = false;
   var activeRecognition = null;
   var activeRecorder = null;
 
@@ -434,10 +596,38 @@
   function setUi(state, detail) {
     var orb = el('ultronOrb'), status = el('ultronStatus'), heard = el('ultronHeard'), answer = el('ultronAnswer');
     if (orb) { orb.dataset.state = state; orb.setAttribute('aria-label', 'Ultron voice — ' + state); }
-    var labels = { idle: 'Tap the orb and speak', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking — say stop or tap Stop' };
+    var labels = { idle: 'Tap the orb and speak', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking — say stop or tap Stop',
+      'wake-listening': 'Hands-free on — say “Hey Memo”', error: 'Voice problem — see below' };
     if (status) status.textContent = labels[state] || state;
     if (detail && detail.heard && heard) heard.textContent = '“' + detail.heard + '”';
     if (detail && detail.say && answer) answer.textContent = detail.say;
+    syncWakePill(state);
+  }
+  function syncWakePill(state) {
+    var pill = el('ultronWakePill'), btn = el('ultronBtn');
+    var on = !!(wakeSession && wakeSession.running);
+    if (pill) {
+      pill.hidden = !on;
+      if (on) pill.textContent = state === 'wake-listening' ? '🎙 Say “Hey Memo”'
+        : state === 'listening' ? '🎙 Listening…'
+        : state === 'thinking' ? '🎙 Memo is working…'
+        : state === 'speaking' ? '🎙 Memo is speaking…'
+        : '🎙 Hands-free on';
+    }
+    if (btn) {
+      btn.dataset.wake = on ? (state || 'on') : '';
+      btn.setAttribute('aria-label', on ? 'Ultron hands-free on — say Hey Memo' : 'Ultron voice assistant');
+      btn.title = on ? 'Hands-free on — say Hey Memo' : 'Ultron voice assistant';
+    }
+  }
+  function syncWakeToggle() {
+    var t = el('ultronWakeToggle');
+    if (t) t.checked = wakeWanted;
+  }
+  function setWakeWanted(on) {
+    wakeWanted = !!on;
+    try { localStorage.setItem(WAKE_KEY, wakeWanted ? 'on' : 'off'); } catch (e) {}
+    syncWakeToggle();
   }
   function speakBrowser(text) {
     return new Promise(function (resolve) {
@@ -569,24 +759,84 @@
     }, hooks || {});
     return session;
   }
+  function ensureWakeSession() {
+    if (wakeSession) return wakeSession;
+    wakeSession = createWakeSession({
+      listen: listenBrowser,
+      speak: speakBrowser,
+      onState: setUi,
+      isVisible: function () { return !document.hidden; },
+      cancelSpeak: function () { if ('speechSynthesis' in root) speechSynthesis.cancel(); },
+      cancelListen: function () {
+        try { if (activeRecognition) activeRecognition.stop(); } catch (e) {}
+        try { if (activeRecorder && activeRecorder.state === 'recording') activeRecorder.stop(); } catch (e) {}
+        activeRecognition = null; activeRecorder = null;
+      },
+      onStop: function (reason) {
+        syncWakePill('idle');
+        if (reason === 'voice-stop') { setWakeWanted(false); setUi('idle'); }
+        else if (reason === 'mic-denied' || reason === 'error') {
+          if (wakeAutoResume) {
+            // iOS may demand a tap after background — keep the toggle
+            // on and say so, instead of silently turning hands-free off.
+            var st = el('ultronStatus');
+            if (st) st.textContent = 'Wake word is on — tap the orb to resume listening.';
+          } else setWakeWanted(false);
+        } else if (reason === 'hidden') {
+          var status = el('ultronStatus');
+          if (status) status.textContent = 'Hands-free paused — Memo was hidden. iPhone stops the mic in the background; reopen Memo to resume.';
+        }
+      }
+    }, hooks || {});
+    return wakeSession;
+  }
+  function startWake(autoResume) {
+    wakeAutoResume = !!autoResume;
+    if (session && session.running) session.stop();
+    // Prime TTS inside the tap gesture (iOS requirement).
+    if ('speechSynthesis' in root) {
+      try { var u = new SpeechSynthesisUtterance(''); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
+    }
+    setWakeWanted(true);
+    ensureWakeSession().start();
+    syncWakePill('wake-listening');
+  }
+  function stopWake(reason) {
+    if (wakeSession && wakeSession.running) wakeSession.stop(reason || 'stopped');
+    syncWakePill('idle');
+  }
+  root.MemoUltron.startWake = startWake;
+  root.MemoUltron.stopWake = stopWake;
+  root.MemoUltron.wakeRunning = function () { return !!(wakeSession && wakeSession.running); };
   function open() {
     var modal = el('ultronModal');
     if (!modal) return;
     var t = el('ultronHandsFree');
     if (t) { try { t.checked = localStorage.getItem(HANDSFREE_KEY) === 'on'; } catch (e) {} }
+    try { wakeWanted = localStorage.getItem(WAKE_KEY) === 'on'; } catch (e) {}
+    syncWakeToggle();
     refreshVoices();
     syncVoiceUi();
-    setUi('idle');
+    if (wakeSession && wakeSession.running) setUi(wakeSession.state);
+    else if (wakeWanted) {
+      setUi('idle');
+      var status = el('ultronStatus');
+      if (status) status.textContent = 'Wake word is on — tap the orb to start listening (mic needs your tap).';
+    } else setUi('idle');
     if (typeof modal.showModal === 'function' && !modal.open) modal.showModal();
     else modal.hidden = false;
   }
   function close() {
+    // Wake-word hands-free keeps listening in the main app while Memo
+    // stays open and visible; only the normal orb session stops here.
     if (session) session.stop();
     var modal = el('ultronModal');
     if (modal && modal.open && modal.close) modal.close();
     else if (modal) modal.hidden = true;
   }
   function toggle() {
+    if (wakeSession && wakeSession.running) { setWakeWanted(false); stopWake('stopped'); setUi('idle'); return; }
+    if (wakeWanted) { startWake(); return; }
     var s = ensureSession();
     if (s.running) { s.stop(); return; }
     // Prime TTS inside the tap gesture (iOS requirement).
@@ -600,6 +850,9 @@
   root.MemoUltron.init = function (appHooks) {
     hooks = appHooks || {};
     session = null;
+    wakeSession = null;
+    try { wakeWanted = localStorage.getItem(WAKE_KEY) === 'on'; } catch (e) {}
+    syncWakeToggle(); syncWakePill('idle');
     var orbBtn = el('ultronBtn');
     if (orbBtn && !orbBtn.dataset.ultronBound) {
       orbBtn.dataset.ultronBound = '1';
@@ -621,7 +874,7 @@
     var stopBtn = el('ultronStopBtn');
     if (stopBtn && !stopBtn.dataset.ultronBound) {
       stopBtn.dataset.ultronBound = '1';
-      stopBtn.addEventListener('click', function () { if (session) session.stop(); setUi('idle'); });
+      stopBtn.addEventListener('click', function () { if (session) session.stop(); setWakeWanted(false); stopWake('stopped'); setUi('idle'); });
     }
     var closeBtn = el('closeUltronBtn');
     if (closeBtn && !closeBtn.dataset.ultronBound) {
@@ -632,7 +885,7 @@
     if (modal && !modal.dataset.ultronBound) {
       modal.dataset.ultronBound = '1';
       modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
-      modal.addEventListener('close', function () { if (session) session.stop(); });
+      modal.addEventListener('close', function () { if (session) session.stop(); }); // wake keeps running while app visible
     }
     var t = el('ultronHandsFree');
     if (t && !t.dataset.ultronBound) {
@@ -641,6 +894,19 @@
         try { localStorage.setItem(HANDSFREE_KEY, t.checked ? 'on' : 'off'); } catch (e) {}
         if (session && session.running) session.handsFree = t.checked;
       });
+    }
+    var wakeToggle = el('ultronWakeToggle');
+    if (wakeToggle && !wakeToggle.dataset.ultronBound) {
+      wakeToggle.dataset.ultronBound = '1';
+      wakeToggle.addEventListener('change', function () {
+        if (wakeToggle.checked) startWake();
+        else { setWakeWanted(false); stopWake('stopped'); setUi('idle'); }
+      });
+    }
+    var pill = el('ultronWakePill');
+    if (pill && !pill.dataset.ultronBound) {
+      pill.dataset.ultronBound = '1';
+      pill.addEventListener('click', open);
     }
     // v153 voice customise: preset buttons + pitch/rate sliders + test.
     refreshVoices();
@@ -672,8 +938,17 @@
       testBtn.addEventListener('click', function () { root.MemoUltron.testVoice(); });
     }
     document.addEventListener('visibilitychange', function () {
-      // Hands-free only while the page is open and visible — honest limit.
-      if (document.hidden && session && session.running) session.stop();
+      // Hands-free only while the page is open and visible — honest
+      // iOS limit: background/locked/closed stops the mic for web apps.
+      if (document.hidden) {
+        if (session && session.running) session.stop();
+        stopWake('hidden');
+      } else if (wakeWanted && !(wakeSession && wakeSession.running)) {
+        // Back on screen: try to resume; if iOS wants a tap, the
+        // error/status says so and the orb restarts it.
+        startWake(true);
+      }
     });
+    root.addEventListener('pagehide', function () { stopWake('hidden'); });
   };
 })(typeof window !== 'undefined' ? window : globalThis);

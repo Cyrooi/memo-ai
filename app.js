@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=142';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=142';
 
-const APP_VERSION = 'v153';
+const APP_VERSION = 'v154';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -6006,7 +6006,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     if (ultronMatch && window.MemoUltron) {
       const rest = (ultronMatch[1] || '').trim();
       if (!rest) {
-        assistantMsg.content = '🔮 **Ultron voice** — tap the orb in the composer or ⋯ Options → Ultron Voice, then speak. Weather, news, reminders, timers, notes, camera, or ask anything. Hands-free loop works while Memo is open; say “stop” to end.';
+        assistantMsg.content = '🔮 **Ultron voice** — tap the orb in the composer or ⋯ Options → Ultron Voice, then speak. Weather, news, reminders, timers, notes, camera, or ask anything. Turn on the wake-word toggle and say “Hey Memo” hands-free while Memo is open; say “Memo sleep” or “Memo stop”.';
         assistantMsg.pending = false;
         setTimeout(() => window.MemoUltron.open?.(), 350);
         return;

@@ -31,7 +31,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
   <script>try{var t=localStorage.getItem("memo-ai:v1:theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-  <link rel="stylesheet" href="./styles.css?v=152">
+  <link rel="stylesheet" href="./styles.css?v=154">
   <link rel="modulepreload" href="./quality.js?v=142">
   <link rel="modulepreload" href="./agent-tools.js?v=142">
   <link rel="modulepreload" href="./web-tools.js?v=142">
@@ -43,7 +43,7 @@
   <script src="./memo-hard.js?v=146"></script>
   <script src="./memo-anim.js?v=146"></script>
   <script src="./memo-studio.js?v=146"></script>
-  <script src="./memo-ultron.js?v=152"></script>
+  <script src="./memo-ultron.js?v=154"></script>
   <script src="./memo-infinity.js?v=142"></script>
   <script src="./memo-worst.js?v=142"></script>
   <script src="./memo-batch.js?v=142"></script>
@@ -337,6 +337,7 @@
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
               </button>
               </div>
+              <button class="ultron-wake-pill" id="ultronWakePill" type="button" role="status" aria-live="polite" hidden>🎙 Say “Hey Memo”</button>
               <div class="composer-row">
               <button class="composer-icon-btn composer-plus" id="composerToolsBtn" type="button" aria-label="More tools" aria-expanded="false" title="Skills, agent, attach, web, prompts">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -955,14 +956,14 @@
     </div>
   </dialog>
 
-  <!-- Ultron Voice Sheet v148, voice customise v153 -->
+  <!-- Ultron Voice Sheet v148, voice customise v153, wake word v154 -->
   <dialog class="modal sheet-modal" id="ultronModal" aria-labelledby="ultronTitle">
     <div class="modal-card sheet-card ultron-card">
       <div class="sheet-grabber" aria-hidden="true"></div>
       <div class="modal-header">
         <div>
           <h2 id="ultronTitle">Ultron</h2>
-          <p class="sheet-sub">Voice assistant — Antigravity first, free fallback. Works while Memo is open.</p>
+          <p class="sheet-sub">Voice assistant — Antigravity first, free fallback. Say “Hey Memo” hands-free while Memo is open.</p>
         </div>
         <button class="icon-btn" id="closeUltronBtn" type="button" aria-label="Close">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -976,6 +977,11 @@
         <p class="ultron-heard" id="ultronHeard"></p>
         <p class="ultron-answer" id="ultronAnswer">Try: “weather in Chennai”, “remind me to call home in 30 minutes”, “latest news”, or ask anything.</p>
       </div>
+      <label class="ultron-handsfree" for="ultronWakeToggle">
+        <input id="ultronWakeToggle" type="checkbox">
+        <span>🎙 Wake word — say “Memo” or “Hey Memo”, then your command</span>
+      </label>
+      <p class="anim-note ultron-wake-note">Turn it on once and allow the microphone. Works hands-free while Memo is open on screen — close the sheet and keep using Memo. Say “Memo sleep” to sleep, “Memo stop” to turn it off. Honest iPhone limit: iOS stops the mic when Memo is closed, in the background or the phone is locked, so no web app can listen then — reopen Memo and it resumes. If your phone has no built-in speech recognition, Memo transcribes with sherpa/free keys, so background talk can use a little free quota.</p>
       <label class="ultron-handsfree" for="ultronHandsFree">
         <input id="ultronHandsFree" type="checkbox">
         <span>Hands-free loop while this page is open — say “stop” to end</span>
@@ -1067,6 +1073,6 @@
   },5000);
   </script>
   <script src="./memo-theme.js?v=142"></script>
-  <script type="module" src="./app.js?v=152"></script>
+  <script type="module" src="./app.js?v=154"></script>
 </body>
 </html>
