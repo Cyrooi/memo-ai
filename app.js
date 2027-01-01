@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=110';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=111';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=110';
+} from './web-tools.js?v=111';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=110';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=110';
+} from './agent-tools.js?v=111';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=111';
 
-const APP_VERSION = 'v110';
+const APP_VERSION = 'v111';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1521,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=110' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=111' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=110' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=111' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2291,7 +2291,7 @@ async function runSelfRepair(clean, assistantMsg) {
   if (R.command(clean) === 'rollback') {
     try {
       const snap = JSON.parse(localStorage.getItem('memo-ai:repair-rollback') || 'null');
-      if (!snap?.file || !snap?.content) return 'No repair rollback snapshot saved on this device.';
+      if (!snap?.file || !snap?.content || !R.isAllowedFile(snap.file)) return 'No repair rollback snapshot saved on this device.';
       if (!getGithubToken()) return 'Rollback snapshot for ' + snap.file + ' is saved, but no GitHub token is connected (Settings → GitHub write), so nothing was published.';
       assistantMsg.content = '↩️ Rollback ready for **' + snap.file + '** (saved before the repair commit). Approve in the popup to publish the rollback — nothing happens without your tap.';
       setTimeout(() => openGithubApproval({ repo: 'Cyrooi/memo-ai', branch: 'main', path: snap.file, message: 'Memo repair rollback: ' + snap.file, content: snap.content }), 350);
@@ -2306,7 +2306,7 @@ async function runSelfRepair(clean, assistantMsg) {
   const file = R.guessFile(errorText);
   assistantMsg.provider = 'Memo Repair · diagnosing with best free model…';
   let original = '';
-  try { const res = await fetch('./' + file + '?v=' + APP_VERSION.slice(1), { cache: 'no-store' }); original = await res.text(); } catch {}
+  try { const res = await fetch('./' + file + '?v=' + APP_VERSION.slice(1), { cache: 'no-store' }); if (!res.ok) return 'Could not read ' + file + ' (HTTP ' + res.status + '). Nothing was changed.'; original = await res.text(); } catch {}
   if (!original) return 'Could not read ' + file + ' to diagnose. Nothing was changed.';
   let diagText = '';
   try {
@@ -2314,6 +2314,7 @@ async function runSelfRepair(clean, assistantMsg) {
   } catch (e) { return 'Diagnosis model failed (' + String(e?.message || e).slice(0, 120) + '). Nothing was changed. Try again — Memo will switch free models.'; }
   const patch = R.parseDiagnosis(diagText);
   if (!patch) return 'The free model did not return a usable patch. Nothing was changed or published.';
+  if (patch.file !== file) return 'Patch refused: model named ' + patch.file + ' but diagnosis read ' + file + '. Nothing was changed.';
   const tests = R.runTests(original, patch);
   const diff = R.makeDiff(patch);
   const head = '🔧 **Self-repair proposal**\nError: ' + errorText.slice(0, 200) + '\nFile: **' + patch.file + '**\n' + patch.explanation + '\n\n```diff\n' + diff.slice(0, 3000) + '\n```\nIn-app tests: **' + tests.passed + '/' + tests.total + '**' + (tests.ok ? ' ✅' : ' ❌ ' + tests.issues.join('; '));
@@ -2622,7 +2623,7 @@ function runJsInSandbox(code, outputEl, btn) {
   outputEl.textContent = 'Running in sandbox…';
   const token = uid('run');
   const iframe = document.createElement('iframe');
-  iframe.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
+  iframe.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('scrolling', 'yes');
   iframe.style.display = 'none';
   iframe.title = 'Memo Ai code sandbox';
   const safeCode = String(code || '').replace(/<\/script/gi, '<\\/script');
@@ -4100,7 +4101,9 @@ async function streamChatCompletion(opts) {
     try { return await streamOnce(wrapped); }
     catch (err) {
       lastErr = err;
-      if (opts.signal?.aborted || emitted || !INF.shouldRetry(round, false, emitted)) throw err;
+      const nonRetry=/\b(401|403|400|no api key|no capable model|invalid api key)\b/i.test(err?.message||'');
+      if (opts.signal?.aborted || emitted || nonRetry) throw err;
+      if (!INF.shouldRetry(round, false, emitted)) break;
       const fam = INF.familyOf('', err?.message || '');
       if (fam && !families.includes(fam)) families.push(fam);
       if (opts.onSwitch) opts.onSwitch(INF.progress(round + 1, families));
@@ -4492,7 +4495,7 @@ function mountHtmlPreview(box, code) {
   const frame = document.createElement('iframe');
   frame.className = 'html-preview-frame';
   frame.title = 'Built preview (sandboxed)';
-  frame.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
+  frame.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('scrolling', 'yes');
   setPreviewFrameSrc(frame, code || box._memoCode || '', false);
   box.innerHTML = '';
   box.appendChild(frame);
@@ -4752,7 +4755,7 @@ function createMessageNode(msg) {
         const frame = document.createElement('iframe');
         frame.className = 'html-preview-frame';
         frame.title = 'HTML preview (sandboxed)';
-        frame.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
+        frame.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('scrolling', 'yes');
         frame.setAttribute('loading', 'lazy');
         setPreviewFrameSrc(frame, rendered.rawCodes[idx] || '', false);
         box.innerHTML = '';
@@ -5602,7 +5605,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.provider = 'Worst-task engine · scripts + 3-checker verify';
       assistantMsg.notice = 'Worst-task protocol: plan, script, run, verify 3/3';
     }
-    if (!attached.length && window.MemoMobile?.command(clean)) {
+    if (!attached.length && window.MemoMega?.command(clean)) { assistantMsg.content=window.MemoMega.panel({online:navigator.onLine,standalone:window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone}); assistantMsg.provider='Memo Mega · on-device'; assistantMsg.pending=false; }
+    else if (!attached.length && window.MemoMobile?.command(clean)) {
       assistantMsg.content = window.MemoMobile.mobilePanel(navigator.userAgent, {
         serviceWorker: 'serviceWorker' in navigator,
         speech: Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
@@ -5643,6 +5647,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       if (agCmd !== 'back') { assistantMsg.pending = false; return; }
     }
 
+    if (assistantMsg.content && !assistantMsg.pending) return; // local panel handled — no model call
     // Slash commands (v30): /help and missing-arg usage answer on-device;
     // the rest expand into the normal tool/AI path below.
     if (slash?.reply) {
@@ -5654,7 +5659,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (slash?.text) clean = slash.text;
 
     // Agent local tools first: tasks/reminders answered instantly on-device
-    if (!window.MemoNext && /year plan|12[ -]?month plan|undo (last )?(agent|action)/i.test(clean)) { try { await Promise.race([loadLazyModules(), new Promise((res)=>setTimeout(res,3000))]); } catch {} }
+    if (!window.MemoNext && /year plan|12[ -]?month plan|undo (last )?(agent|action)/i.test(clean)) { try { await Promise.race([loadLazyModules(), new Promise((res)=>setTimeout(res,700))]); } catch {} }
     const agentCmd = parseAgentCommand(clean);
     if (agentCmd?.reply) {
       assistantMsg.provider = `${agentCmd.tool} · on this device`;
@@ -5750,7 +5755,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     // direct mobile answers with sources, free no-key APIs, model fallback.
     // v85 plugins: live social / reach research / skill scout / active learning
     // v85 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
-    if (!window.MemoWorld || !window.MemoKnowledge) { try { await Promise.race([loadLazyModules(), new Promise((res)=>setTimeout(res,3000))]); } catch {} }
+    if (!window.MemoWorld || !window.MemoKnowledge) { try { await Promise.race([loadLazyModules(), new Promise((res)=>setTimeout(res,700))]); } catch {} }
     if (!attached.length && /^\/?(phone|iphone|android) checklist( please)?[.!?]?$/i.test(clean)) { assistantMsg.provider='Memo · phone · on this device'; assistantMsg.content=phoneChecklistText(); assistantMsg.pending=false; return; }
     if (!attached.length && window.MemoRepair?.command(clean)) {
       assistantMsg.provider = 'Memo Repair · on this device + best free model';
@@ -5805,7 +5810,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     const multiParts = !attached.length && !isWorstTask ? (window.MemoNext?.splitMultiAsk(clean) || []) : []; // v108 worst never multi-splits
     if (multiParts.length > 1) {
       const toolParts = multiParts.filter((p) => window.MemoWorld?.detect(p) || window.MemoPlugins?.detect(p) || ['local','memory','world'].includes(window.MemoNext.classify(p)) || lookupAirportCode(p)); // classify only: parsing here would create tasks twice
-      // v110: multi-tool only when EVERY part is tool-handled. Mixed or
+      // v111: multi-tool only when EVERY part is tool-handled. Mixed or
       // numbered/batch prompts fall through whole to the model — never
       // split, never "Ask this separately".
       if (toolParts.length >= 2 && toolParts.length === multiParts.length) {
@@ -6216,6 +6221,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (assistantMsg.autoContinueHeader && assistantMsg.content && !assistantMsg.content.startsWith('🔁 **Antigravity failed')) {
       assistantMsg.content = assistantMsg.autoContinueHeader + assistantMsg.content;
     }
+    try{if(assistantMsg.content&&!assistantMsg.showCode)assistantMsg.content=window.MemoMega?.cleanResult(assistantMsg.content,clean)||assistantMsg.content;window.MemoMega?.score(assistantMsg.provider,!assistantMsg.error,performance.now()-sendStartedAt)}catch{}
     assistantMsg.elapsedMs = Math.round(performance.now() - sendStartedAt);
     if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
     if (renderRaf) { cancelAnimationFrame(renderRaf); renderRaf = 0; }
@@ -7147,7 +7153,7 @@ function bindEvents() {
       const frame = document.createElement('iframe');
       frame.className = 'html-preview-frame';
       frame.title = 'Artifact preview (sandboxed)';
-      frame.setAttribute('sandbox', 'allow-scripts'); frame.setAttribute('scrolling', 'yes');
+      frame.setAttribute('sandbox', 'allow-scripts'); iframe.setAttribute('scrolling', 'yes');
       frame.setAttribute('loading', 'lazy');
       setPreviewFrameSrc(frame, a.code, false);
       box.innerHTML = '';
@@ -8277,21 +8283,19 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=110','./memo-world.js?v=110','./memo-plugins.js?v=110','./memo-next.js?v=110','./memo-max.js?v=110','./memo-brain.js?v=110','./memo-ops.js?v=110','./memo-plus.js?v=110','./memo-connect.js?v=110','./sherpa-voice.js?v=110'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=111','./memo-world.js?v=111','./memo-plugins.js?v=111','./memo-next.js?v=111','./memo-max.js?v=111','./memo-brain.js?v=111','./memo-ops.js?v=111','./memo-plus.js?v=111','./memo-connect.js?v=111','./sherpa-voice.js?v=111'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
   lazyModulesPromise = (async () => {
-    for (const src of LAZY_MODULES) {
-      await new Promise((resolve) => {
+    await Promise.allSettled(LAZY_MODULES.map((src) => new Promise((resolve) => {
         const s = document.createElement('script');
         s.src = src; s.async = true; // v108 parallel lazy
         let done=false; const fin=()=>{if(!done){done=true;resolve();}};
         s.onload = fin; s.onerror = () => { lazyModulesPromise = null; fin(); };
         setTimeout(fin, 8000); // hung module never blocks the rest
         document.head.appendChild(s);
-      });
-    }
+      })));
     try { handleGoogleRedirect(); } catch {}
     try { renderHealthPanel(); renderPendingMemories(); renderNextPanel(); } catch {}
   })();
@@ -8300,6 +8304,7 @@ function loadLazyModules() {
 
 // Init
 function init() {
+  window.__memoSend = (txt) => sendMessage(txt);
   invalidateStaleCaches();
   // v70 instant chat: bind + render messages first, mark ready, defer the rest.
   try {

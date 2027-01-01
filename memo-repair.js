@@ -4,7 +4,7 @@
 // This module NEVER publishes anything by itself. Pure logic, testable.
 (function () {
   'use strict';
-  var ALLOWED = ['app.js','index.html','styles.css','sw.js','memo-heal.js','memo-repair.js','memo-theme.js','memo-next.js','memo-max.js','memo-world.js','memo-knowledge.js','memo-plugins.js','agent-tools.js','web-tools.js','quality.js','manifest.webmanifest'];
+  var ALLOWED = ['app.js','index.html','styles.css','sw.js','memo-heal.js','memo-repair.js','memo-theme.js','memo-next.js','memo-max.js','memo-world.js','memo-knowledge.js','memo-plugins.js','agent-tools.js','web-tools.js','quality.js','manifest.webmanifest','memo-mobile.js','memo-fresh.js','memo-batch.js','memo-worst.js','memo-infinity.js','memo-antigravity.js','memo-mega.js'];
   var SECRET_RE = /(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/;
   var DANGER_RE = /(localStorage\.clear\s*\(|indexedDB\.deleteDatabase|eval\s*\(|new Function\s*\(|document\.write\s*\()/;
   function command(text) {

@@ -3000,8 +3000,7 @@ body,:root[data-theme="dark"] body{background:var(--bg)}
 
 /* v94 iOS/Android smooth */
 html.keyboard-open{--safe-bottom:0px}
-.messages{content-visibility:auto;contain-intrinsic-size:auto 600px}
-.message{content-visibility:auto;contain-intrinsic-size:auto 120px}
+.msg{content-visibility:auto;contain-intrinsic-size:auto 120px}
 @media(max-width:640px){.composer{padding-bottom:max(env(safe-area-inset-bottom,0px),8px)}html.keyboard-open .composer{padding-bottom:8px}}
 
 /* v96 weightless: floating composer + menu, soft, one accent, transform/opacity only */
@@ -3059,7 +3058,7 @@ button:active,.nav-item:active{transform:scale(.98)}
 }
 @media(pointer:coarse){.code-copy-btn,.result-secondary,.result-primary{min-height:48px}}
 
-/* v110 fresh open: rotating phrase + one general-knowledge card, clean home */
+/* v111 fresh open: rotating phrase + one general-knowledge card, clean home */
 .empty-state{padding-top:clamp(24px,8dvh,72px)}
 .empty-title{max-width:620px;text-wrap:balance}
 .fresh-gk-slot{width:min(100%,560px);margin:22px auto 0;text-align:left}
@@ -3075,3 +3074,8 @@ button:active,.nav-item:active{transform:scale(.98)}
 .fresh-gk-next{color:var(--accent-one,#6D4AFF)}
 @media(max-width:640px){.fresh-gk-slot{margin-top:18px}.fresh-gk-card{border-radius:20px;padding:15px}.fresh-gk-actions .fresh-gk-btn{flex:1 1 auto}}
 @media(max-height:700px){.empty-state{padding-top:18px}.fresh-gk-slot{margin-top:14px}.fresh-gk-card{padding:13px}}
+/* v111 mega mobile */
+button,a,input,textarea,select{min-height:44px}img,video,iframe{max-width:100%}body{overflow-x:hidden}*{scrollbar-width:thin}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+button{min-width:44px}

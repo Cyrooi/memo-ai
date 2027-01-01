@@ -1,5 +1,5 @@
 // Memo Ai v102 Antigravity plugin: swap/fallback handoff, NO login/token scraping.
-// Tested 2027-01-01: Google AI Pro, 100% 5h / 98% weekly, Gemini Helium/Hydrogen,
+// Tested 2027-01-01: Google AI Pro, 100% 5h / 98% weekly when last checked 1 Jan, Gemini Helium/Hydrogen,
 // browser subagent, automations, remote agents. Memo never touches his Google
 // login — handoff is copy/open only, so zero account risk.
 (function () {
@@ -77,7 +77,7 @@
   }
   function failureOffer(task, errorText) {
     return '\n\n🔁 **Swap option:** Memo free models failed' + (errorText ? ' (' + scrub(errorText).slice(0, 120) + ')' : '') +
-      '. Say **swap to antigravity: ' + scrub(task).slice(0, 120) + '** and Memo prepares the handoff task for your Antigravity AI Pro (100% 5h / 98% weekly when tested).';
+      '. Say **swap to antigravity: ' + scrub(task).slice(0, 120) + '** and Memo prepares the handoff task for your Antigravity AI Pro (100% 5h / 98% weekly when last checked 1 Jan when tested).';
   }
   window.MemoAntigravity = { command: command, taskFrom: taskFrom, scrub: scrub, handoffPrompt: handoffPrompt, panel: panel, swapAnswer: swapAnswer, backAnswer: backAnswer, continueTask: continueTask, continueHeader: continueHeader, isFailureOnly: isFailureOnly, failureOffer: failureOffer, OPEN_URL: OPEN_URL, QUOTA_URL: QUOTA_URL, PRICING_URL: PRICING_URL, version: 'v102' };
 })();

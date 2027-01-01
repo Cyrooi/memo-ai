@@ -6,7 +6,7 @@
   var LOG_KEY = 'memo-ai:heal-log';
   var GUARD_KEY = 'memo-ai:heal-guard';
   var MAX_LOG = 30;
-  var DISPOSABLE = [/^memo-ai:answer-cache/, /^memo-ai:cache:/, /^memo-ai:heal-log$/, /^memo-ai:last-error$/, /^memo-ai:ops-log/, /^memo-ai:health-log/, /:probe$/];
+  var DISPOSABLE = [/^memo-ai:.*answerCache/, /^memo-ai:answer-cache/, /^memo-ai:cache:/, /^memo-ai:heal-log$/, /^memo-ai:last-error$/, /^memo-ai:ops-log/, /^memo-ai:health-log/, /:probe$/];
   var PROTECTED = /(chat|key|vault|task|memor|memo-ai:v1:|settings|reminder|goal|checklist)/i;
 
   function now() { return Date.now(); }
@@ -133,7 +133,7 @@
   function clearShellCachesOldOnly() {
     if (!window.caches) return Promise.resolve(0);
     return caches.keys().then(function (ks) {
-      var current = ks.filter(function (k) { return /^memo-shell-/.test(k); }).sort().pop();
+      var current = ks.filter(function (k) { return /^memo-shell-/.test(k); }).sort(function(a,b){return (parseInt((a.match(/v(\d+)/)||[])[1]||0)-parseInt((b.match(/v(\d+)/)||[])[1]||0))}).pop();
       var old = ks.filter(function (k) { return /^memo-shell-/.test(k) && k !== current; });
       return Promise.all(old.map(function (k) { return caches.delete(k); })).then(function () { return old.length; });
     }).catch(function () { return 0; });
