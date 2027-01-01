@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=142';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=142';
 
-const APP_VERSION = 'v148';
+const APP_VERSION = 'v149';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -2553,48 +2553,63 @@ async function workerPairRedeem(code) {
   const d = await res.json().catch(() => ({})); if (!res.ok || !d.backendKey) throw new Error(d.error || 'Code wrong or expired');
   saveJson(STORAGE_KEYS.worker, { url: d.workerUrl || w.url, key: d.backendKey }); persistKeyVault(); renderWorkerStatus('Paired — backend key Saved ✓ on this device.'); return d;
 }
-// v147 Connect Antigravity: device requests short code, bridge approves in
-// armed window, key returns once over HTTPS and saves to vault/local.
-function renderAntigravityStatus(msg = '') {
-  const elx = document.getElementById('antigravityStatus'); const btn = document.getElementById('connectAntigravityBtn');
-  const w = getWorkerConfig();
-  if (elx) elx.textContent = msg || (w.key ? 'Connected ✓ — Antigravity works inside Memo' : 'Not connected on this device');
-  if (btn) btn.textContent = w.key ? 'Reconnect Antigravity' : 'Connect Antigravity';
+// v149 Connect Antigravity: pending pairing persists across reopen; poll
+// retries 429/network/5xx instead of dying (v148 bug: pair rate limit
+// 10/min vs 3s poll -> 429 at ~30s, UI stuck "Waiting for approval").
+const PAIR_PENDING_KEY='memo-ai:antigravityPairPending';
+function loadPairPending(){try{const p=JSON.parse(localStorage.getItem(PAIR_PENDING_KEY)||'null');if(p&&p.id&&p.token&&p.expiresAt>Date.now())return p;}catch{}localStorage.removeItem(PAIR_PENDING_KEY);return null;}
+function savePairPending(p){try{localStorage.setItem(PAIR_PENDING_KEY,JSON.stringify(p));}catch{}}
+function clearPairPending(){try{localStorage.removeItem(PAIR_PENDING_KEY);}catch{}}
+function renderAntigravityStatus(msg=''){
+  const elx=document.getElementById('antigravityStatus'),btn=document.getElementById('connectAntigravityBtn'),retry=document.getElementById('retryAntigravityBtn'),codeEl=document.getElementById('antigravityCode');
+  const w=getWorkerConfig(),p=loadPairPending();
+  if(elx)elx.textContent=msg||(w.key?'Connected ✓ — Antigravity works inside Memo':p?'Waiting for approval…':'Not connected on this device');
+  if(btn)btn.textContent=w.key?'Reconnect Antigravity':p?'Restart pairing':'Connect Antigravity';
+  if(retry)retry.hidden=!(p&&!w.key);
+  if(codeEl){if(p&&!w.key){codeEl.hidden=false;codeEl.textContent=`Pairing code ${p.code||''} — waiting for approval… keep Memo open or reopen, it resumes. Expires ${new Date(p.expiresAt).toLocaleTimeString()}.`;}else codeEl.hidden=true;}
 }
-let antigravityPairing = false;
-async function connectAntigravity() {
-  if (antigravityPairing) return;
-  antigravityPairing = true;
-  const codeEl = document.getElementById('antigravityCode');
-  try {
-    renderAntigravityStatus('Requesting pairing code…');
-    const w = getWorkerConfig();
-    const res = await fetch(`${w.url}/pair/request`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok || !d.id || !d.token) throw new Error(d.error || `Pairing request failed (${res.status})`);
-    if (codeEl) { codeEl.hidden = false; codeEl.textContent = `Pairing code ${d.code} — waiting for approval… keep Memo open. Expires in 10 minutes.`; }
-    renderAntigravityStatus('Waiting for approval…');
-    const deadline = Date.now() + 10 * 60000;
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 3000));
-      const sr = await fetch(`${w.url}/pair/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, token: d.token }) });
-      const sd = await sr.json().catch(() => ({}));
-      if (sr.status === 410) throw new Error(sd.error || 'Pairing expired — tap Connect again');
-      if (!sr.ok) throw new Error(sd.error || `Pairing check failed (${sr.status})`);
-      if (sd.status === 'approved' && sd.backendKey) {
-        saveJson(STORAGE_KEYS.worker, { url: sd.workerUrl || w.url, key: sd.backendKey });
-        persistKeyVault(); renderWorkerStatus(); renderAntigravityStatus('Connected ✓ — Antigravity works inside Memo');
-        if (codeEl) codeEl.hidden = true;
-        showToast('Antigravity connected ✓');
-        return;
+let antigravityPairing=false;
+async function pollAntigravityPairing(p){
+  if(antigravityPairing)return; antigravityPairing=true;
+  let delay=2000;
+  try{
+    while(Date.now()<p.expiresAt){
+      let sr,sd={};
+      try{
+        sr=await fetch(`${p.url}/pair/status`,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:p.id,token:p.token})});
+        sd=await sr.json().catch(()=>({}));
+      }catch{ renderAntigravityStatus('Waiting for approval… (network retry)'); await new Promise(r=>setTimeout(r,delay)); delay=Math.min(15000,delay*1.5); continue; }
+      if(sr.status===410||sr.status===401){clearPairPending();renderAntigravityStatus('Pairing expired — tap Connect Antigravity again');return;}
+      if(sr.status===429||sr.status>=500){
+        const wait=Math.max(5,Number(sd.retryAfterSeconds||sr.headers.get('Retry-After')||10))*1000;
+        renderAntigravityStatus('Waiting for approval… (checking again shortly)');
+        await new Promise(r=>setTimeout(r,Math.min(wait,20000))); continue;
       }
+      if(!sr.ok){renderAntigravityStatus('Waiting for approval… (retrying)');await new Promise(r=>setTimeout(r,delay));delay=Math.min(15000,delay*1.5);continue;}
+      if(sd.status==='approved'&&sd.backendKey){
+        saveJson(STORAGE_KEYS.worker,{url:sd.workerUrl||p.url,key:sd.backendKey});
+        clearPairPending();persistKeyVault();renderWorkerStatus();renderAntigravityStatus('Connected ✓ — Antigravity works inside Memo');showToast('Antigravity connected ✓');return;
+      }
+      renderAntigravityStatus('Waiting for approval…');
+      await new Promise(r=>setTimeout(r,5000));
     }
-    throw new Error('Approval timed out — tap Connect Antigravity again');
-  } catch (err) {
-    renderAntigravityStatus(err.message || 'Connect failed — try again');
-    showToast(err.message || 'Connect failed');
-  } finally { antigravityPairing = false; }
+    clearPairPending();renderAntigravityStatus('Pairing expired — tap Connect Antigravity again');
+  }finally{antigravityPairing=false;renderAntigravityStatus();}
 }
+async function connectAntigravity(){
+  if(antigravityPairing)return;
+  try{
+    renderAntigravityStatus('Requesting pairing code…');
+    const w=getWorkerConfig();
+    const res=await fetch(`${w.url}/pair/request`,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:'{}'});
+    const d=await res.json().catch(()=>({}));
+    if(!res.ok||!d.id||!d.token)throw new Error(d.error||`Pairing request failed (${res.status})`);
+    const p={id:d.id,token:d.token,code:d.code,url:w.url,expiresAt:Date.now()+(Number(d.expiresInSeconds||600)*1000)};
+    savePairPending(p);renderAntigravityStatus('Waiting for approval…');
+    await pollAntigravityPairing(p);
+  }catch(err){renderAntigravityStatus((err.message||'Connect failed')+' — tap Connect Antigravity to retry');showToast(err.message||'Connect failed');}
+}
+function resumeAntigravityPairing(){renderAntigravityStatus();const p=loadPairPending();if(p&&!getWorkerConfig().key)pollAntigravityPairing(p);}
 function urlBase64ToUint8Array(s) { const pad = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); }
 async function enablePushNotifications() {
   const w = getWorkerConfig(); if (!w.key) throw new Error('Backend key needed only for sync/publish/push — save it in Settings first');
@@ -8271,7 +8286,9 @@ function bindEvents() {
       .catch(() => showToast('sherpa paused — voice still works, tap Enable to resume'));
   });
   $id('connectAntigravityBtn')?.addEventListener('click', () => connectAntigravity());
-  renderAntigravityStatus();
+  $id('retryAntigravityBtn')?.addEventListener('click', () => resumeAntigravityPairing());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeAntigravityPairing(); });
+  resumeAntigravityPairing();
   $id('pairCreateBtn')?.addEventListener('click', async () => {
     try { const d = await workerPairCreate(); const s = $id('pairStatus'); if (s) s.textContent = `Code ${d.code} — valid 10 min, use once on other device. Treat like a password.`; }
     catch (err) { showToast(err.message || 'Pair failed'); }
