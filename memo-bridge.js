@@ -1,6 +1,7 @@
-// Memo v142 Antigravity inside Memo bridge.
-// Rule: big work -> Antigravity alone (queued to user's Muse PC agy CLI).
-// Small work -> existing free-model path, unchanged. Exact-local builds
+// Memo v150 Antigravity inside Memo bridge.
+// Rule: Antigravity first always for model work. Other/free models only
+// after failure, explicit offline, queue timeout, or slow threshold:
+// small queued/working >90s, big queued/working >5min. Exact-local builds
 // (Tetris etc.) run before this in app.js and stay instant on-device.
 // No secrets here: pairing uses the existing Worker backend key already
 // saved on the phone; the laptop holds its own copy in a local config.
@@ -60,6 +61,46 @@
     var big=classifyBigWork(s);
     return {route:'antigravity',kind:big.kind||'general'};
   }
+
+  var BIG_KINDS = { house:1, video:1, website:1, app:1, game:1, design:1, code:1, long:1, airline:1 };
+  function isBigKind(kind, task) {
+    return Boolean(BIG_KINDS[kind] || String(task || '').length > 900);
+  }
+  function slowThresholdMs(kind, task) {
+    return isBigKind(kind, task) ? 5 * 60 * 1000 : 90 * 1000;
+  }
+  // Pure routing decision, unit-tested with mock jobs. Antigravity stays
+  // first: no fallback while it is queued/working inside the threshold.
+  function fallbackDecision(opts) {
+    opts = opts || {};
+    var job = opts.job || {};
+    var status = opts.status || job.status || 'queued';
+    var startedAt = Number(opts.startedAt || job.startedAt || job.createdAt || 0);
+    var now = Number(opts.now || Date.now());
+    var thresholdMs = slowThresholdMs(opts.kind || job.kind, opts.task);
+    var elapsedMs = startedAt ? Math.max(0, now - startedAt) : 0;
+    if (opts.fallbackStarted) return { fallback:false, reason:'already-started', thresholdMs:thresholdMs, elapsedMs:elapsedMs };
+    if (status === 'done') return { fallback:false, reason:'done', thresholdMs:thresholdMs, elapsedMs:elapsedMs };
+    if (status === 'failed' || status === 'expired') return { fallback:true, reason:'failed', thresholdMs:thresholdMs, elapsedMs:elapsedMs };
+    if (status === 'queued' && (opts.offline === true || job.laptopOnline === false)) {
+      return { fallback:true, reason:'offline', thresholdMs:thresholdMs, elapsedMs:elapsedMs };
+    }
+    if (opts.pollError && startedAt && elapsedMs > thresholdMs) {
+      return { fallback:true, reason:'timeout', thresholdMs:thresholdMs, elapsedMs:elapsedMs };
+    }
+    if ((status === 'queued' || status === 'running') && startedAt && elapsedMs > thresholdMs) {
+      return { fallback:true, reason:'slow', thresholdMs:thresholdMs, elapsedMs:elapsedMs };
+    }
+    return { fallback:false, reason:'waiting', thresholdMs:thresholdMs, elapsedMs:elapsedMs };
+  }
+  function fallbackNotice(decision, kind, task) {
+    var big = isBigKind(kind, task);
+    var why = decision && decision.reason === 'failed' ? 'Antigravity failed'
+      : decision && decision.reason === 'offline' ? 'Antigravity is offline'
+      : decision && decision.reason === 'timeout' ? 'Antigravity timed out'
+      : 'Antigravity is slow (' + (big ? '>5 min' : '>90s') + ')';
+    return why + ' — using free fallback models now. If Antigravity finishes later, its result will be added here.';
+  }
   function jobPrompt(task, kind) {
     return 'You are Antigravity doing ONE big task for Memo Ai mobile. Do the work fully, test it, then reply with ONLY the final result for the phone chat (no process, no code dump unless the result is a web page).\n' +
       'If the result is visual/interactive (house layout, website, game, design), write ONE self-contained mobile-first HTML file named result.html in the current folder (inline CSS/JS, no external requests, touch-friendly, labels never clipped, works at 390px width) and keep your text reply to a short plain summary.\n' +
@@ -118,5 +159,5 @@
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge poll failed (' + res.status + ')'));
     return data.job;
   }
-  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, PENDING_KEY: PENDING_KEY, version: 'v148' };
+  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, isBigKind: isBigKind, slowThresholdMs: slowThresholdMs, fallbackDecision: fallbackDecision, fallbackNotice: fallbackNotice, PENDING_KEY: PENDING_KEY, version: 'v150' };
 })(typeof window !== 'undefined' ? window : globalThis);

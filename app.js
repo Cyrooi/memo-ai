@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=142';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=142';
 
-const APP_VERSION = 'v149';
+const APP_VERSION = 'v150';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -5727,42 +5727,149 @@ ${fb.html}
 }
 
 
-// v136 Antigravity laptop bridge: big work queued to laptop agy, never free models.
+// v150 Antigravity first always. Free/other models only on failure,
+// explicit offline, queue/poll timeout, or slow threshold (small >90s,
+// big >5min). A slow job is NOT cancelled: polling continues and a late
+// Antigravity result is appended to the fallback answer.
 const bridgePollers = new Set();
+function bridgeMsg(chatId, msgId) {
+  const chat = chats.find((c) => c.id === chatId);
+  return { chat, msg: chat?.messages.find((m) => m.id === msgId) };
+}
+function bridgeTaskFor(chat, msg) {
+  if (msg?.bridgeTask) return msg.bridgeTask;
+  if (!chat || !msg) return '';
+  const idx = chat.messages.findIndex((m) => m.id === msg.id);
+  for (let i = idx - 1; i >= 0; i--) {
+    if (chat.messages[i].role === 'user') return String(chat.messages[i].content || '').replace(/\n📎[\s\S]*$/, '');
+  }
+  return '';
+}
+function bridgeAppendLateResult(msg) {
+  if (!msg?.bridgeLateResult || msg.bridgeLateAppended) return;
+  const late = '\n\n---\n🚀 **Antigravity finished later**\n' + msg.bridgeLateResult;
+  if (!String(msg.content || '').includes('Antigravity finished later')) msg.content = String(msg.content || '') + late;
+  msg.bridgeLateAppended = true;
+}
 function bridgeApplyJob(chatId, msgId, job) {
-  const chat = chats.find((c) => c.id === chatId); if (!chat) return;
-  const msg = chat.messages.find((m) => m.id === msgId); if (!msg) return;
-  msg.bridgeJobId = job.id; msg.bridgeStatus = job.status; msg.pending = false; msg.provider = '';
-  if (job.status === 'done') { msg.content = window.MemoBridge.resultContent(job); window.MemoBridge.forget(localStorage, job.id); }
-  else if (job.status === 'failed' || job.status === 'expired') { msg.content = window.MemoBridge.statusText(job); window.MemoBridge.forget(localStorage, job.id); }
-  else msg.content = window.MemoBridge.statusText(job) + (msg.bridgeKind==='airline' ? '\n\nHonest limits: Antigravity can build the app/demo, but real ticket booking, payments and Gmail login need real provider accounts, approvals and payment setup — no fake booking or fake payment will be shown.' : '');
+  const { chat, msg } = bridgeMsg(chatId, msgId);
+  if (!chat || !msg) return;
+  msg.bridgeJobId = job.id; msg.bridgeStatus = job.status;
+  if (job.status === 'done') {
+    window.MemoBridge.forget(localStorage, job.id);
+    if (msg.bridgeFallbackStarted) {
+      // Keep both: fallback answer stays, late Antigravity result is added.
+      msg.bridgeLateResult = window.MemoBridge.resultContent(job);
+      if (msg.bridgeFallbackState !== 'running') bridgeAppendLateResult(msg);
+      msg.notice = 'Antigravity finished later — result added below the free fallback answer.';
+    } else {
+      msg.content = window.MemoBridge.resultContent(job); msg.pending = false; msg.provider = '';
+    }
+  } else if (job.status === 'failed' || job.status === 'expired') {
+    window.MemoBridge.forget(localStorage, job.id);
+    if (!msg.bridgeFallbackStarted) {
+      // Handled by bridgeMaybeFallback in the poll loop; keep status visible
+      // until fallback starts (same tick in normal flow).
+      msg.content = window.MemoBridge.statusText(job); msg.pending = false; msg.provider = '';
+    }
+  } else if (!msg.bridgeFallbackStarted) {
+    msg.pending = false; msg.provider = '';
+    msg.content = window.MemoBridge.statusText(job) + (msg.bridgeKind==='airline' ? '\n\nHonest limits: Antigravity can build the app/demo, but real ticket booking, payments and Gmail login need real provider accounts, approvals and payment setup — no fake booking or fake payment will be shown.' : '');
+  }
   chat.updatedAt = Date.now(); persistChats();
   if (activeChatId === chatId) renderMessages();
+}
+async function bridgeStartFallback(chatId, msgId, decision) {
+  const { chat, msg } = bridgeMsg(chatId, msgId);
+  if (!chat || !msg || msg.bridgeFallbackStarted) return false;
+  const task = bridgeTaskFor(chat, msg);
+  if (!task) return false;
+  if (activeAbortController) {
+    // Another reply is streaming; retry shortly instead of dropping fallback.
+    if (!msg.bridgeFallbackQueued) {
+      msg.bridgeFallbackQueued = true;
+      setTimeout(() => { msg.bridgeFallbackQueued = false; bridgeStartFallback(chatId, msgId, decision); }, 15000);
+    }
+    return false;
+  }
+  msg.bridgeFallbackStarted = true;
+  msg.bridgeFallbackState = 'running';
+  msg.bridgeFallbackReason = decision?.reason || 'slow';
+  msg.bridgeTask = task;
+  msg.notice = window.MemoBridge.fallbackNotice(decision, msg.bridgeKind, task);
+  msg.provider = 'Free fallback models';
+  msg.pending = true;
+  persistChats();
+  if (activeChatId === chatId) renderMessages();
+  try {
+    await sendMessage(task, { bridgeFallback: { chatId, msgId, jobId: msg.bridgeJobId, reason: msg.bridgeFallbackReason, kind: msg.bridgeKind } });
+  } finally {
+    const again = bridgeMsg(chatId, msgId).msg;
+    if (again) {
+      again.bridgeFallbackState = 'done';
+      again.bridgeFallbackContent = again.content;
+      bridgeAppendLateResult(again);
+      persistChats();
+      if (activeChatId === chatId) renderMessages();
+    }
+  }
+  return true;
+}
+function bridgeMaybeFallback(chatId, msgId, job, opts = {}) {
+  const { chat, msg } = bridgeMsg(chatId, msgId);
+  if (!chat || !msg || !window.MemoBridge?.fallbackDecision) return false;
+  const task = bridgeTaskFor(chat, msg);
+  const decision = window.MemoBridge.fallbackDecision({
+    job, status: opts.status || job?.status, kind: msg.bridgeKind || job?.kind, task,
+    startedAt: msg.bridgeStartedAt || opts.startedAt || job?.createdAt,
+    fallbackStarted: Boolean(msg.bridgeFallbackStarted), pollError: Boolean(opts.pollError),
+    offline: opts.offline,
+  });
+  if (decision.fallback) { bridgeStartFallback(chatId, msgId, decision); return true; }
+  return false;
 }
 async function bridgePoll(chatId, msgId, jobId) {
   if (bridgePollers.has(jobId)) return; bridgePollers.add(jobId);
   try {
     let delay = 10000;
-    for (let i = 0; i < 240; i++) { // adaptive KV-saving poll; reload resumes
+    for (let i = 0; i < 720; i++) { // adaptive KV-saving poll; reload resumes
       const w = getWorkerConfig(); if (!w.key) return;
+      const { chat, msg } = bridgeMsg(chatId, msgId);
+      if (!chat || !msg) return;
+      if (!msg.bridgeStartedAt) {
+        const entry = window.MemoBridge.loadPending(localStorage).find((e) => e.jobId === jobId);
+        msg.bridgeStartedAt = entry?.at || Date.now();
+        if (entry?.kind) msg.bridgeKind = entry.kind;
+        if (entry?.task) msg.bridgeTask = entry.task;
+      }
       let job;
       try { job = await window.MemoBridge.pollJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key, jobId }); }
-      catch { await new Promise((r) => setTimeout(r, 60000)); continue; }
+      catch {
+        // Poll timeout/offline only falls back after the slow threshold.
+        bridgeMaybeFallback(chatId, msgId, { id: jobId, status: msg.bridgeStatus || 'queued', kind: msg.bridgeKind }, { pollError: true });
+        await new Promise((r) => setTimeout(r, 30000)); continue;
+      }
       bridgeApplyJob(chatId, msgId, job);
-      if (['done','failed','expired'].includes(job.status)) return;
-      await new Promise((r) => setTimeout(r, document.hidden ? 60000 : delay));
+      if (job.status === 'done') return;
+      if (job.status === 'failed' || job.status === 'expired') {
+        bridgeMaybeFallback(chatId, msgId, job);
+        return;
+      }
+      bridgeMaybeFallback(chatId, msgId, job);
+      // Wake at the slow threshold so fallback starts on time, while
+      // otherwise keeping the KV-saving adaptive poll.
+      const threshold = window.MemoBridge.slowThresholdMs(msg.bridgeKind, bridgeTaskFor(chat, msg));
+      const untilSlow = msg.bridgeFallbackStarted ? 60000 : Math.max(1000, (msg.bridgeStartedAt + threshold + 250) - Date.now());
+      await new Promise((r) => setTimeout(r, document.hidden ? Math.min(60000, untilSlow) : Math.min(delay, untilSlow)));
       delay = Math.min(60000, delay * 2);
     }
   } finally { bridgePollers.delete(jobId); }
 }
 function bridgeResume() {
   if (!window.MemoBridge) return;
-  for (const e of window.MemoBridge.loadPending(localStorage)) {
-    if (e.jobId && e.chatId && e.msgId) bridgePoll(e.chatId, e.msgId, e.jobId);
-  }
+  bridgeResumeOnce();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) bridgeResumeOnce(); });
 }
-let bridgeResumeBound = false;
 function bridgeResumeOnce() {
   if (!window.MemoBridge) return;
   for (const e of window.MemoBridge.loadPending(localStorage)) {
@@ -5770,7 +5877,7 @@ function bridgeResumeOnce() {
   }
 }
 
-async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
+async function sendMessage(text, { allowStop = false, displayText = '', bridgeFallback = null } = {}) {
   if (activeAbortController) {
     if (allowStop) {
       activeAbortController.abort();
@@ -5778,7 +5885,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     return;
   }
 
-  const attached = pendingFiles.slice();
+  const attached = bridgeFallback ? [] : pendingFiles.slice();
   const apiClean = text.trim();
   const displayClean = (displayText || apiClean) || (attached.length ? 'Summarize the attached file(s) and list key points.' : '');
   if (!displayClean) return;
@@ -5786,46 +5893,62 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
   let slash = attached.length ? null : expandSlashCommand(displayClean, savedPrompts); // v102: cleared on Antigravity auto-continue
   let clean = apiClean || displayClean;
 
-  let chat = getActiveChat();
-  const wasNewChat = !chat;
-  if (!chat) {
+  let chat = bridgeFallback ? chats.find((c) => c.id === bridgeFallback.chatId) : getActiveChat();
+  const wasNewChat = !chat && !bridgeFallback;
+  if (!chat && !bridgeFallback) {
     chat = createNewChat(displayClean.slice(0, 42));
-  } else if (chat.messages.length === 0) {
+  } else if (chat && !bridgeFallback && chat.messages.length === 0) {
     chat.title = displayClean.slice(0, 42);
   }
+  if (!chat) return;
   if (chat.archived) { chat.archived = false; showArchivedChats = false; }
   const targetChatId = chat.id;
 
   const userMsg = { id: uid('m'), role: 'user', content: attached.length ? `${displayClean}\n📎 ${attached.map((f) => f.name).join(', ')}` : displayClean, createdAt: Date.now() };
-  const assistantMsg = {
-    id: uid('m'),
-    role: 'assistant',
-    content: '',
-    provider: '',
-    sources: [],
-    pending: true,
-    error: false,
-    stopped: false,
-    showCode: false,
-    loopSteps: window.MemoLoop?.start(displayClean, { hasFiles: attached.length > 0 }) || [],
-    createdAt: Date.now()
-  };
-
-  queueMemoryCandidates(clean);
-  chat.messages.push(userMsg, assistantMsg);
+  const assistantMsg = bridgeFallback
+    ? chat.messages.find((m) => m.id === bridgeFallback.msgId)
+    : {
+        id: uid('m'),
+        role: 'assistant',
+        content: '',
+        provider: '',
+        sources: [],
+        pending: true,
+        error: false,
+        stopped: false,
+        showCode: false,
+        loopSteps: window.MemoLoop?.start(displayClean, { hasFiles: attached.length > 0 }) || [],
+        createdAt: Date.now()
+      };
+  if (!assistantMsg) return;
+  if (bridgeFallback) {
+    // Reuse the Antigravity message: free-model answer replaces the queued
+    // status, late Antigravity result is appended afterwards if it arrives.
+    assistantMsg.content = '';
+    assistantMsg.sources = [];
+    assistantMsg.pending = true;
+    assistantMsg.error = false;
+    assistantMsg.stopped = false;
+    assistantMsg.provider = 'Free fallback models';
+  } else {
+    queueMemoryCandidates(clean);
+    chat.messages.push(userMsg, assistantMsg);
+  }
   chat.updatedAt = Date.now();
   persistChats();
   renderChatList();
   shouldAutoScroll = true;
   renderMessages();
 
-  messageInput.value = '';
-  clearComposerDraft(targetChatId);
-  if (wasNewChat) clearComposerDraft('new');
-  hideSlashMenu();
-  hidePromptLibrary();
-  pendingFiles = [];
-  renderAttachmentBar();
+  if (!bridgeFallback) {
+    messageInput.value = '';
+    clearComposerDraft(targetChatId);
+    if (wasNewChat) clearComposerDraft('new');
+    hideSlashMenu();
+    hidePromptLibrary();
+    pendingFiles = [];
+    renderAttachmentBar();
+  }
   autoSizeComposer();
   sendBtn.classList.add('streaming');
   sendBtn.dataset.empty = 'false';
@@ -5903,7 +6026,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     }
     // v142 Antigravity FIRST for all model work when backend configured.
     // Instant whitelist only: Tetris/currency/weather/impossible/numbered/pure greeting.
-    const route = (!attached.length && window.MemoBridge?.classifyRoute) ? window.MemoBridge.classifyRoute(clean) : {route:'antigravity',kind:'general'};
+    const route = bridgeFallback ? {route:'fallback',kind:bridgeFallback.kind||'general'} : ((!attached.length && window.MemoBridge?.classifyRoute) ? window.MemoBridge.classifyRoute(clean) : {route:'antigravity',kind:'general'});
     if (!attached.length && route.kind === 'studio' && window.MemoStudio) {
       assistantMsg.content = window.MemoStudio.result(clean); assistantMsg.pending = false; return;
     }
@@ -5921,21 +6044,21 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
         assistantMsg.provider=''; assistantMsg.qualityState='passed'; assistantMsg.pending=false; return;
       }
     }
-    if (!attached.length && route.route === 'antigravity' && window.MemoBridge) {
+    if (!bridgeFallback && !attached.length && route.route === 'antigravity' && window.MemoBridge) {
       let w = getWorkerConfig();
       if (!w.key) { try { await restoreKeysFromIdb(); } catch {} w = getWorkerConfig(); }
       if (!w.key) {
         assistantMsg.notice = swapMatch ? 'Antigravity not connected yet — Settings → Connect Antigravity (top), then send again. Free fallback used this time.' : 'Antigravity not connected on this device — Settings → Connect Antigravity. Using free fallback (incl. Cohere)';
       } else {
         assistantMsg.content = '🚀 **Queued for Antigravity**\nWorking inside Memo. Result will appear here in this chat.';
-        assistantMsg.bridgeStatus='queued'; assistantMsg.pending=false; persistChats();
+        assistantMsg.bridgeStatus='queued'; assistantMsg.bridgeKind=route.kind; assistantMsg.bridgeTask=clean; assistantMsg.bridgeStartedAt=Date.now(); assistantMsg.pending=false; persistChats();
         if (activeChatId === targetChatId) renderMessages();
         try {
           const ctl = new AbortController(); const timer=setTimeout(()=>ctl.abort(),12000);
           let job;
           try { job = await window.MemoBridge.createJob({fetchImpl:fetch,workerUrl:w.url,key:w.key,task:clean,kind:route.kind,idempotencyKey:assistantMsg.id,signal:ctl.signal}); }
           finally { clearTimeout(timer); }
-          window.MemoBridge.remember(localStorage,{jobId:job.id,chatId:targetChatId,msgId:assistantMsg.id,at:Date.now()});
+          window.MemoBridge.remember(localStorage,{jobId:job.id,chatId:targetChatId,msgId:assistantMsg.id,at:assistantMsg.bridgeStartedAt,kind:route.kind,task:clean});
           assistantMsg.bridgeJobId=job.id; assistantMsg.bridgeKind=route.kind; assistantMsg.bridgeStatus=job.status;
           assistantMsg.content = window.MemoBridge.statusText(job) + (route.kind==='airline' ? '\n\nHonest limits: real booking/payments/Gmail need provider accounts and approvals — no fake booking.' : '');
           assistantMsg.pending=false; persistChats(); bridgePoll(targetChatId,assistantMsg.id,job.id);
@@ -5949,7 +6072,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     // Local commands/panels and free fallback continue below. Exact builders
     // other than Tetris must not hijack Antigravity-first work when backend
     // is configured; they remain fallback when queue unavailable/no backend.
-    if (!attached.length && route.route !== 'antigravity') {
+    if (!bridgeFallback && !attached.length && route.route !== 'antigravity') {
       const exactLocal = exactLocalBuild(clean);
       if (exactLocal) { assistantMsg.content=`Built ${exactLocal.title}.\n\n\`\`\`html\n${exactLocal.html}\n\`\`\``; assistantMsg.pending=false; return; }
     }
@@ -6620,6 +6743,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       });
       if (fin) assistantMsg.loopSteps = fin.steps;
     } catch {}
+    if (bridgeFallback) bridgeAppendLateResult(assistantMsg);
     assistantMsg.elapsedMs = Math.round(performance.now() - sendStartedAt);
     if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
     if (renderRaf) { cancelAnimationFrame(renderRaf); renderRaf = 0; }
