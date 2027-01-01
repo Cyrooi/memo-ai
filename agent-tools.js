@@ -851,12 +851,25 @@ export const SLASH_COMMANDS = [
   { name: 'split', hint: 'Split a bill', usage: '/split 1200 among 4', needsArg: true },
   { name: 'emi', hint: 'EMI calculator', usage: '/emi 500000 9 60', needsArg: true },
   { name: 'password', hint: 'Generate a strong password', usage: '/password 16', needsArg: false },
+  { name: 'social', hint: 'Live social chatter / read X post link', usage: '/social AI news', needsArg: true },
+  { name: 'reach', hint: 'Research across GitHub/HN/Wikipedia/news', usage: '/reach free LLM APIs', needsArg: true },
+  { name: 'scout', hint: 'Find vetted skills, never auto-install', usage: '/scout video editing', needsArg: true },
+  { name: 'learn', hint: 'Teach Memo a method to recall later', usage: '/learn always check code first', needsArg: true },
+  { name: 'methods', hint: 'Methods Memo learned on this phone', usage: '/methods', needsArg: false },
+  { name: 'plugins', hint: 'Memo plugin pack help', usage: '/plugins', needsArg: false },
+  { name: '8020', hint: '80/20: vital few actions first', usage: '/8020 learn Galileo', needsArg: true },
+  { name: 'socrates', hint: 'Socratic questions before answers', usage: '/socrates should I switch jobs', needsArg: true },
+  { name: 'mindmap', hint: 'Mind map outline of a topic', usage: '/mindmap airline ticketing', needsArg: true },
+  { name: 'lock', hint: 'Lock a rule Memo must follow', usage: '/lock replies short, no Tamil', needsArg: true },
+  { name: 'audit', hint: 'Deep audit: risks, gaps, fixes', usage: '/audit my website plan', needsArg: true },
+  { name: 'brief', hint: 'Morning brief workflow', usage: '/brief', needsArg: false },
+  { name: 'inbox', hint: 'Inbox triage workflow (asks before sending)', usage: '/inbox', needsArg: false },
   { name: 'pick', hint: 'Pick one at random', usage: '/pick tea, coffee, juice', needsArg: true }
 ];
 
 // Menu matches while typing "/ta" (no space yet). Returns [] otherwise.
 export function matchSlashCommands(input = '') {
-  const m = String(input || '').match(/^\/([a-z-]*)$/i);
+  const m = String(input || '').match(/^\/([a-z0-9-]*)$/i);
   if (!m) return [];
   const q = m[1].toLowerCase();
   return SLASH_COMMANDS.filter((c) => c.name.startsWith(q));
@@ -871,7 +884,7 @@ export function slashHelpText() {
 // Returns { text } to run through the normal path, { reply } to answer
 // on-device, or null when it is not a known slash command (sent as-is).
 export function expandSlashCommand(input = '', savedPrompts = []) {
-  const m = String(input || '').trim().match(/^\/([a-z-]+)(?:\s+([\s\S]+))?$/i);
+  const m = String(input || '').trim().match(/^\/([a-z0-9-]+)(?:\s+([\s\S]+))?$/i);
   if (!m) return null;
   const name = m[1].toLowerCase();
   const arg = (m[2] || '').trim();
@@ -934,6 +947,19 @@ export function expandSlashCommand(input = '', savedPrompts = []) {
     case 'split': return { text: `split ${arg}` };
     case 'emi': return { text: `emi ${arg}` };
     case 'password': return { text: `generate password ${arg}` };
+    case 'social': return { text: `social: ${arg}` };
+    case 'reach': return { text: `reach: ${arg}` };
+    case 'scout': return { text: `scout: ${arg}` };
+    case 'learn': return { text: `learn: ${arg}` };
+    case 'methods': return { text: 'my methods' };
+    case 'plugins': return { text: '/plugins' };
+    case '8020': return { text: `Apply the 80/20 rule to: ${arg}. Give the vital 20% of actions that create 80% of results, ranked, each with why it matters and the first small step today. Cut the rest explicitly. Short, mobile-readable.` };
+    case 'socrates': return { text: `Use the Socratic method on: ${arg}. Ask me one sharp question at a time to expose my assumptions; do not give the answer yet. Start with the single most important question.` };
+    case 'mindmap': return { text: `Make a mind map of: ${arg}. Use a clear indented tree (centre, 5-7 branches, sub-branches), then 3 connections between branches most people miss. Mobile-readable.` };
+    case 'lock': return { text: `learn: RULE LOCK — ${arg}` };
+    case 'audit': return { text: `Deep audit: ${arg}. Check correctness, risks, security, cost, missing pieces and weak assumptions. Rank findings by severity, give the fix for each, and end with what to do first. Be blunt, no filler.` };
+    case 'brief': return { text: 'daily briefing' };
+    case 'inbox': return { text: 'Inbox triage workflow: summarise what needs action, group by urgent / reply / ignore, draft replies for my approval. Never send anything without my explicit approval. Start by asking me to paste or connect the inbox items if you cannot see them.' };
     case 'pick': return { text: `pick one: ${arg}` };
     case 'image': return { text: `Generate an image of ${arg.replace(/^of\s+/i, '')}` };
     case 'search': return { text: `Search the web for: ${arg}` };
