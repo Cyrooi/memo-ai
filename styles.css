@@ -3328,7 +3328,7 @@ html.memo-hidden .ultron-orb-mini,html.memo-hidden .typing-dots span{animation:n
 /* v167 Ultron self-test line */
 .ultron-diag{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted,#9fb3c8);text-align:center;overflow-wrap:anywhere}
 
-/* v168 live orb: gradient core + rings + particles + waveform.
+/* v169 live orb: gradient core + rings + particles + waveform.
    Transform/opacity only (no blur/filter/shadow animation) so it
    stays smooth and light on iPhone; paused when hidden/reduced. */
 .signature-orb,.ultron-orb{position:relative;background:transparent}

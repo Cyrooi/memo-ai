@@ -1,5 +1,9 @@
-// Memo v168 Ultron voice — Aria hard-excludes Albert/novelty/male
-// voices (device diag showed Albert en-US); mic recheck button.
+// Memo v169 natural voice — Gemini free-key TTS first (Aoede), Groq
+// Orpheus second, fixed phone voice last. Full script spoken, chunked
+// with human pauses, prefetched, cached; stop interrupts instantly.
+// Sherpa/Kokoro WASM rejected: 60-100MB+ model, CSP script-src blocks
+// CDN glue, slow first load on iPhone. Unofficial Edge/Google TTS
+// endpoints rejected: terms/CORS/reliability risk.
 // v167: gesture unlock, no cancel-before-
 // speak (iOS drops it), voiceschanged wait, compact-voice rejection,
 // natural pitch/rate, chunk watchdog + resume, recognition-service
@@ -96,7 +100,7 @@
     var esc = String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp('(^|[^a-z])' + esc + '([^a-z]|$)').test(name);
   }
-  // Hard exclusion (v168): for Aria/female presets a novelty, robotic
+  // Hard exclusion (v169): for Aria/female presets a novelty, robotic
   // or male voice can NEVER win — device diag showed "Albert en-US"
   // because Albert was missing from the avoid list and scored as a
   // plain local en-US voice. Matching checks name AND voiceURI tokens.
@@ -334,14 +338,15 @@
       .replace(/\bi\.e\./gi, 'that is')
       .replace(/\betc\./gi, 'etcetera')
       .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}]/gu, ' ')
+      .replace(/\n\s*\n+/g, '\u0001')
       .replace(/\s+/g, ' ')
+      .replace(/\s*\u0001\s*/g, '\u0001')
       .replace(/\s+([,.!?;:])/g, '$1')
       .replace(/([.!?;:])([A-Za-z])/g, '$1 $2')
       .replace(/(,)([A-Za-z])/g, '$1 $2')
       .replace(/([.!?]){2,}/g, '$1')
       .trim();
-    if (t.length > 3000) t = t.slice(0, 3000).replace(/\s+\S*$/, '') + '. The full answer is in the chat.';
-    return t;
+    return t; // v169 full script: never truncate the spoken answer
   }
   // Sentence chunks capped by length: one giant utterance pauses or
   // truncates on iOS; clause splits keep pauses natural.
@@ -368,6 +373,77 @@
       if (rest) out.push(rest);
     });
     return out.filter(Boolean);
+  }
+
+  // ---- Natural TTS (v169) pure helpers ----
+  var NATURAL_VOICES = {
+    aria:{gemini:'Aoede',groq:'hannah',style:'warm, friendly young woman, natural conversational Indian-English pacing'},
+    cute:{gemini:'Leda',groq:'autumn',style:'bright, friendly young woman, natural conversational pacing'},
+    slowSoft:{gemini:'Aoede',groq:'hannah',style:'soft, calm young woman, slow natural pacing with gentle pauses'},
+    slowSweet:{gemini:'Leda',groq:'autumn',style:'sweet, warm young woman, slow natural pacing'},
+    slowIndian:{gemini:'Aoede',groq:'diana',style:'warm Indian-English young woman, slow clear natural pacing'},
+    slowCalm:{gemini:'Aoede',groq:'hannah',style:'calm, soothing young woman, slow natural pacing'},
+    soft:{gemini:'Aoede',groq:'hannah',style:'soft, warm woman, natural conversational pacing'},
+    deep:{gemini:'Charon',groq:'daniel',style:'deep, calm man, natural conversational pacing'},
+    indian:{gemini:'Charon',groq:'daniel',style:'warm Indian-English man, natural conversational pacing'},
+    robot:{gemini:'Puck',groq:'troy',style:'upbeat, clear voice, natural pacing'}
+  };
+  function naturalVoiceFor(presetId){ return NATURAL_VOICES[presetId]||NATURAL_VOICES.aria; }
+  // Full-script chunks with human pauses: paragraph 650ms, sentence
+  // 280ms, clause 140ms. Gemini cap ~450 chars, Groq Orpheus 190.
+  function chunkScript(text, maxLen){
+    var cap=Number(maxLen)>40?Number(maxLen):450;
+    var t=stripForSpeech(text); if(!t) return [];
+    var paras=t.split('\u0001').map(function(x){return x.trim();}).filter(Boolean);
+    var out=[];
+    paras.forEach(function(para,pi){
+      // Pack whole sentences up to cap: fewer API calls, natural flow.
+      var units=[];
+      chunkSpeech(para,cap).forEach(function(u){
+        var last=units[units.length-1];
+        if(last&&(last+' '+u).length<=cap)units[units.length-1]=last+' '+u; else units.push(u);
+      });
+      units.forEach(function(part,i){
+        var lastPara=pi===paras.length-1, lastPart=i===units.length-1;
+        var pause=lastPara&&lastPart?0:lastPart?650:/[.!?]$/.test(part)?280:140;
+        out.push({text:part,pauseMs:pause});
+      });
+    });
+    return out;
+  }
+  function geminiTtsRequest(text,presetId){
+    var v=naturalVoiceFor(presetId);
+    return { url:'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',
+      body:{ contents:[{parts:[{text:'Say this in a '+v.style+'. Speak the full text exactly, naturally, like a real conversation. Do not add or skip words:\n\n'+text}]}],
+        generationConfig:{ responseModalities:['AUDIO'],
+          speechConfig:{ voiceConfig:{ prebuiltVoiceConfig:{ voiceName:v.gemini } } } } } };
+  }
+  function groqTtsRequest(text,presetId){
+    var v=naturalVoiceFor(presetId);
+    return { url:'https://api.groq.com/openai/v1/audio/speech',
+      body:{ model:'canopylabs/orpheus-v1-english', voice:v.groq, input:text, response_format:'mp3' } };
+  }
+  function extractGeminiAudio(json){
+    try{ var part=json.candidates[0].content.parts.find(function(x){return x.inlineData&&x.inlineData.data;});
+      return part?{data:part.inlineData.data,mime:part.inlineData.mimeType||''}:null; }catch(e){ return null; }
+  }
+  // Gemini returns raw PCM s16le 24kHz mono; wrap as WAV for iOS <audio>.
+  function pcmToWavBytes(pcm,sampleRate){
+    var rate=sampleRate||24000, buf=new ArrayBuffer(44+pcm.length), v=new DataView(buf), u=new Uint8Array(buf);
+    function wstr(o,str){for(var i=0;i<str.length;i++)v.setUint8(o+i,str.charCodeAt(i));}
+    wstr(0,'RIFF');v.setUint32(4,36+pcm.length,true);wstr(8,'WAVEfmt ');v.setUint32(16,16,true);
+    v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);
+    v.setUint16(32,2,true);v.setUint16(34,16,true);wstr(36,'data');v.setUint32(40,pcm.length,true);
+    u.set(pcm,44); return u;
+  }
+  function ttsCacheKey(provider,voice,text){
+    var h=5381,str=provider+'|'+voice+'|'+text;
+    for(var i=0;i<str.length;i++)h=((h<<5)+h+str.charCodeAt(i))>>>0;
+    return 'memo-tts/'+provider+'/'+h.toString(36)+'/'+text.length;
+  }
+  function ttsErrorAction(status){
+    if(status===429)return 'cooldown'; if(status===401||status===403)return 'bad-key';
+    if(status>=500)return 'retry'; return 'fallback';
   }
   function fmtWhen(ts) {
     try {
@@ -682,7 +758,10 @@
     presetSettings: presetSettings, pickVoice: pickVoice, scoreVoice: scoreVoice,
     isExcludedVoice: isExcludedVoice, hasUsableVoice: hasUsableVoice,
     mapRecognitionError: mapRecognitionError, mapMicError: mapMicError,
-    estimateSpeechMs: estimateSpeechMs, voiceTransition: voiceTransition, version: 'v168'
+    estimateSpeechMs: estimateSpeechMs, voiceTransition: voiceTransition, chunkScript: chunkScript,
+    naturalVoiceFor: naturalVoiceFor, geminiTtsRequest: geminiTtsRequest, groqTtsRequest: groqTtsRequest,
+    extractGeminiAudio: extractGeminiAudio, pcmToWavBytes: pcmToWavBytes, ttsCacheKey: ttsCacheKey,
+    ttsErrorAction: ttsErrorAction, version: 'v169'
   };
 
   // ---------- Browser UI (skipped in Node tests) ----------
@@ -748,7 +827,10 @@
     var voice = pickVoice(cachedVoices, s.preset);
     // Always the CURRENT pick: a stale last-spoken name (Albert from
     // v167) must never stay in the diag after the fix/preset change.
-    var voiceText = voice ? voice.name + ' (' + (voice.lang || '') + ')' :
+    var nat = (typeof naturalAvailable === 'function') ? naturalAvailable() : '';
+    var nv = naturalVoiceFor(s.preset);
+    var voiceText = nat ? ('Natural ' + (nat === 'gemini' ? 'Gemini ' + nv.gemini : 'Groq ' + nv.groq) + ' · full script') :
+      voice ? voice.name + ' (' + (voice.lang || '') + ')' :
       (cachedVoices.length ? 'phone default (no good ' + s.preset + ' voice found)' : 'loading phone voices…');
     var micText = micPermissionState === 'granted' ? 'mic allowed' :
       micPermissionState === 'denied' ? 'mic blocked — allow it in iPhone Settings, then tap Recheck microphone' : 'mic not asked yet';
@@ -920,6 +1002,7 @@
   root.MemoUltron.ensureVoices = ensureVoices;
   function cancelSpeech() {
     speechGeneration++;
+    if (typeof stopAudio === 'function') stopAudio();
     try { if ('speechSynthesis' in root) speechSynthesis.cancel(); } catch (e) {}
   }
   root.MemoUltron.cancelSpeech = cancelSpeech;
@@ -972,7 +1055,7 @@
       trySpeak();
     });
   }
-  async function speakBrowser(text) {
+  async function speakSystem(text) {
     var parts = chunkSpeech(text);
     if (!parts.length) return { ok: false, reason: 'empty', voiceName: '' };
     if (!('speechSynthesis' in root)) {
@@ -1003,6 +1086,124 @@
     }
     return { ok: okAny, reason: okAny ? '' : 'dropped', voiceName: lastSpokenVoice, chunks: parts.length };
   }
+
+  // ---- Natural voice playback (Gemini -> Groq -> phone) ----
+  var activeAudio=null, ttsCooldown={gemini:0,groq:0}, lastNaturalVoice='';
+  function ttsKeys(){ try{ return (hooks&&hooks.ttsKeys&&hooks.ttsKeys())||{}; }catch(e){ return {}; } }
+  function naturalAvailable(){
+    var k=ttsKeys(), now=Date.now();
+    if(k.gemini&&k.gemini.length&&now>ttsCooldown.gemini)return 'gemini';
+    if(k.groq&&k.groq.length&&now>ttsCooldown.groq)return 'groq';
+    return '';
+  }
+  function stopAudio(){
+    if(activeAudio){ try{activeAudio.pause();activeAudio.removeAttribute('src');activeAudio.load();}catch(e){} activeAudio=null; }
+  }
+  async function cacheGet(key){
+    try{ if(!root.caches)return null; var c=await caches.open('memo-tts-cache');
+      var r=await c.match(key); return r?await r.blob():null; }catch(e){return null;}
+  }
+  async function cachePut(key,blob){
+    try{ if(!root.caches)return; var c=await caches.open('memo-tts-cache');
+      await c.put(key,new Response(blob,{headers:{'Content-Type':blob.type||'audio/wav'}}));
+      var keys=await c.keys(); if(keys.length>60)await c.delete(keys[0]); }catch(e){}
+  }
+  function b64Bytes(b64){ var bin=atob(b64),u=new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i); return u; }
+  async function fetchTtsChunk(provider,text,presetId){
+    var keys=ttsKeys()[provider]||[], v=naturalVoiceFor(presetId);
+    var cacheKey=ttsCacheKey(provider,provider==='gemini'?v.gemini:v.groq,text);
+    var cached=await cacheGet(cacheKey); if(cached&&cached.size>200)return cached;
+    var lastErr=null;
+    for(var ki=0;ki<Math.min(keys.length,3);ki++){
+      var req=provider==='gemini'?geminiTtsRequest(text,presetId):groqTtsRequest(text,presetId);
+      var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+      var timer=ctrl?setTimeout(function(){ctrl.abort();},20000):null;
+      try{
+        var headers={'Content-Type':'application/json'};
+        if(provider==='gemini')headers['x-goog-api-key']=keys[ki];
+        else headers['Authorization']='Bearer '+keys[ki];
+        var res=await fetch(req.url,{method:'POST',headers:headers,body:JSON.stringify(req.body),signal:ctrl?ctrl.signal:undefined});
+        if(timer)clearTimeout(timer);
+        if(!res.ok){ var act=ttsErrorAction(res.status);
+          if(act==='cooldown')ttsCooldown[provider]=Date.now()+10*60*1000;
+          lastErr=new Error(provider+' tts '+res.status);
+          if(act==='bad-key'||act==='cooldown')continue; throw lastErr; }
+        var blob;
+        if(provider==='gemini'){
+          var audio=extractGeminiAudio(await res.json());
+          if(!audio)throw new Error('gemini tts empty');
+          var rate=24000,m=/rate=(\d+)/.exec(audio.mime||''); if(m)rate=Number(m[1]);
+          blob=/wav|mpeg|mp3/i.test(audio.mime)?new Blob([b64Bytes(audio.data)],{type:audio.mime}):
+            new Blob([pcmToWavBytes(b64Bytes(audio.data),rate)],{type:'audio/wav'});
+        } else blob=await res.blob();
+        if(!blob||blob.size<200)throw new Error(provider+' tts empty audio');
+        cachePut(cacheKey,blob); return blob;
+      }catch(e){ if(timer)clearTimeout(timer); lastErr=e;
+        if(e&&e.name==='AbortError')break; }
+    }
+    throw lastErr||new Error(provider+' tts unavailable');
+  }
+  function playBlob(blob,generation){
+    return new Promise(function(resolve){
+      if(generation!==speechGeneration){resolve(false);return;}
+      var url=URL.createObjectURL(blob), audio=new Audio(url); activeAudio=audio;
+      audio.preload='auto'; var done=false;
+      var finish=function(ok){ if(done)return; done=true;
+        if(activeAudio===audio)activeAudio=null;
+        try{URL.revokeObjectURL(url);}catch(e){} resolve(ok); };
+      audio.onended=function(){finish(true);};
+      audio.onerror=function(){finish(false);};
+      var pr=audio.play();
+      if(pr&&pr.catch)pr.catch(function(){finish(false);});
+      setTimeout(function(){ if(!done&&audio.paused&&audio.currentTime===0)finish(false); },4000);
+    });
+  }
+  async function speakNatural(text,provider){
+    var s=loadVoiceSettings(), v=naturalVoiceFor(s.preset);
+    var chunks=chunkScript(text,provider==='groq'?190:450);
+    if(!chunks.length)return {ok:false,reason:'empty',voiceName:''};
+    var generation=++speechGeneration;
+    stopAudio();
+    try{ if('speechSynthesis' in root)speechSynthesis.cancel(); }catch(e){}
+    var voiceName=(provider==='gemini'?'Natural Gemini ':'Natural Groq ')+(provider==='gemini'?v.gemini:v.groq);
+    // Fetch first chunk before claiming speaking; failure -> fallback
+    // with nothing half-spoken. Later chunks prefetch while playing.
+    var pending=fetchTtsChunk(provider,chunks[0].text,s.preset);
+    var first=await pending;
+    if(generation!==speechGeneration)return {ok:false,reason:'cancelled',voiceName:voiceName};
+    lastNaturalVoice=voiceName; lastSpokenVoice=voiceName; updateDiag();
+    var okAny=false;
+    for(var i=0;i<chunks.length;i++){
+      if(generation!==speechGeneration)break;
+      var blob=i===0?first:await pending;
+      if(i+1<chunks.length)pending=fetchTtsChunk(provider,chunks[i+1].text,s.preset).catch(function(){return null;});
+      if(!blob){ // mid-script provider failure: finish remainder on phone voice
+        var rest=chunks.slice(i).map(function(c){return c.text;}).join(' ');
+        var sys=await speakSystem(rest); return {ok:okAny||sys.ok,reason:'mixed-fallback',voiceName:voiceName+' + phone',chunks:chunks.length};
+      }
+      var ok=await playBlob(blob,generation); if(ok)okAny=true;
+      if(generation!==speechGeneration)break;
+      if(chunks[i].pauseMs)await delayMs(chunks[i].pauseMs);
+    }
+    if(generation!==speechGeneration)return {ok:false,reason:'cancelled',voiceName:voiceName,chunks:chunks.length};
+    return {ok:okAny,reason:okAny?'':'dropped',voiceName:voiceName,chunks:chunks.length};
+  }
+  async function speakBrowser(text){
+    var provider=naturalAvailable();
+    if(provider){
+      try{ var r=await speakNatural(text,provider); if(r.ok||r.reason==='cancelled')return r; }
+      catch(e){ /* fall through to next provider / phone */ }
+      var other=provider==='gemini'?'groq':'gemini';
+      var k=ttsKeys();
+      if(k[other]&&k[other].length&&Date.now()>ttsCooldown[other]){
+        try{ var r2=await speakNatural(text,other); if(r2.ok||r2.reason==='cancelled')return r2; }catch(e){}
+      }
+    }
+    return speakSystem(text);
+  }
+  root.MemoUltron.speakNatural=speakNatural;
+  root.MemoUltron.naturalAvailable=naturalAvailable;
   root.MemoUltron.speakText = speakBrowser;
   function recognitionCtor() { return root.SpeechRecognition || root.webkitSpeechRecognition || null; }
   function listenWebSpeech() {
