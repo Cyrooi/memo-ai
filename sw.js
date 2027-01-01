@@ -6,7 +6,7 @@
 // On activate it deletes every old app cache (sherpa voice engine kept).
 // It exists only for push notifications. Chats/keys in localStorage and
 // IndexedDB are never touched.
-const CACHE_VERSION = 'v97';
+const CACHE_VERSION = 'v98';
 const SHERPA_CACHE = 'memo-sherpa-engine'; // ~44MB voice engine: keep across updates
 
 self.addEventListener('install', () => {
@@ -18,7 +18,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       const keys = await caches.keys();
       await Promise.all(
-        keys.filter((key) => key !== SHERPA_CACHE && key !== 'memo-shell-v97').map((key) => caches.delete(key))
+        keys.filter((key) => key !== SHERPA_CACHE && key !== 'memo-shell-v98').map((key) => caches.delete(key))
       );
       await self.clients.claim();
     })()
@@ -69,8 +69,8 @@ self.addEventListener('notificationclick', (event) => {
 });
 // v89 offline shell: versioned precache, network-first navigation with
 // cache fallback (never stale online), cache-first versioned assets.
-const SHELL_CACHE = 'memo-shell-v97';
-const SHELL = ['./','./index.html','./styles.css?v=97','./app.js?v=97','./quality.js?v=97','./agent-tools.js?v=97','./web-tools.js?v=97','./skills-data.js?v=97','./memo-theme.js?v=97','./memo-knowledge.js?v=97','./memo-world.js?v=97','./memo-plugins.js?v=97','./memo-next.js?v=97','./memo-max.js?v=97','./manifest.webmanifest?v=97'];
+const SHELL_CACHE = 'memo-shell-v98';
+const SHELL = ['./','./index.html','./styles.css?v=98','./app.js?v=98','./quality.js?v=98','./agent-tools.js?v=98','./web-tools.js?v=98','./skills-data.js?v=98','./memo-theme.js?v=98','./memo-knowledge.js?v=98','./memo-world.js?v=98','./memo-plugins.js?v=98','./memo-next.js?v=98','./memo-max.js?v=98','./manifest.webmanifest?v=98'];
 self.addEventListener('install', (e)=>{ e.waitUntil(caches.open(SHELL_CACHE).then(c=>Promise.allSettled(SHELL.map(u=>c.add(u))))); });
 self.addEventListener('activate', (e)=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('memo-shell-')&&k!==SHELL_CACHE).map(k=>caches.delete(k))))); });
 self.addEventListener('fetch', (e)=>{

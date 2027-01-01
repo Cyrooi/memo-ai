@@ -773,7 +773,7 @@ export function branchChatFrom(chat, msgId = '', { newChatId = '', makeMsgId = n
 // Muse-style next-step chips under the latest reply. Built locally from the
 // shape of the reply (code / table / list / long / short) — no extra AI call,
 // no cost, nothing leaves the device until the user taps a chip.
-export function followUpSuggestions(content = '', { limit = 4 } = {}) {
+export function followUpSuggestions(content = '', { limit = 4, context = '' } = {}) {
   const text = String(content || '').trim();
   if (text.length < 40) return [];
   const max = Math.max(1, Math.min(4, Number(limit) || 4));
@@ -782,7 +782,26 @@ export function followUpSuggestions(content = '', { limit = 4 } = {}) {
   const hasTable = /^\|.*\|\s*$/m.test(text) && /^\|[\s:|-]+\|\s*$/m.test(text);
   const hasList = /^\s*(?:[-*+]|\d+[.)])\s+\S/m.test(text);
   const isLong = text.length > 1200;
+  const ctx = String(context || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const isPhoneChecklist = /phone checklist|iphone checklist|android checklist/i.test(ctx + ' ' + text.slice(0, 120));
+  const isChecklist = isPhoneChecklist || /checklist added|my checklists|☐|☑|- \[[ x]\]/i.test(text) || /checklist/i.test(ctx);
+  const title = (text.match(/\*\*([^*]{2,60})\*\*/)?.[1] || ctx || 'this checklist').trim();
   let out;
+  if (isPhoneChecklist) {
+    out = [
+      ['Show my checklists', 'my checklists'],
+      ['What is unsupported?', `On this phone, explain the unsupported items from this phone checklist and the exact fix for each:\n${text.slice(0, 900)}`],
+      ['Test keyboard + offline', 'phone checklist'],
+      ['Make a phone checklist', 'add checklist Phone test: keyboard, offline, voice, notifications']
+    ];
+  } else if (isChecklist) {
+    out = [
+      ['Show my checklists', 'my checklists'],
+      ['Tick first item', 'tick checklist 1 item 1'],
+      ['Add an item', `Add one useful item to my checklist "${title}" with these items:\n${text.slice(0, 900)}`],
+      ['What should I do next?', `Based on this checklist "${title}", what should I do next? Items:\n${text.slice(0, 900)}`]
+    ];
+  } else
   if (isHtmlCode) {
     out = [
       ['Make it look better', 'Improve the design of the HTML page in your last reply and give me the full updated HTML in one block.'],
@@ -826,6 +845,7 @@ export function followUpSuggestions(content = '', { limit = 4 } = {}) {
       ['What should I do next?', 'Based on your last reply, what should I do next? Give clear steps.']
     ];
   }
+  if (ctx && !isChecklist) out = out.map(([label, prompt]) => [label, `About my request "${ctx}": ${prompt}`]);
   const seen = new Set();
   return out
     .filter(([label]) => !seen.has(label) && seen.add(label))
