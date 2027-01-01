@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=102';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=102';
 
-const APP_VERSION = 'v102';
+const APP_VERSION = 'v103';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -3039,6 +3039,8 @@ function applyThemeSettings() {
 function initTheme() {
   try {
     theme()?.init({ onIdea: (idea) => {
+      // v103: ideas live in side menu — close it and return to chat.
+      setDrawerOpen(false); switchView('chat');
       if (idea.action === 'voice') { el('voiceInputBtn')?.click(); return; }
       if (idea.prompt) { messageInput.value = idea.prompt; messageInput.dispatchEvent(new Event('input')); messageInput.focus(); }
     }});
@@ -3069,6 +3071,7 @@ function toggleTheme() {
 // Navigation & Drawer
 function setDrawerOpen(open) {
   appShell.classList.toggle('drawer-open', open);
+  if (open) { try { renderProactiveHome(); } catch {} } // v103 side-menu chips stay fresh
 }
 
 function persistDraftInputs() {
@@ -4295,8 +4298,8 @@ function renderProactiveHome() {
   emptyTitle.textContent = name ? `${greet}, ${name}` : 'Ask Memo Ai anything';
   if (emptySubtitle) {
     emptySubtitle.textContent = memories.length
-      ? `I remember ${memories.length} thing${memories.length === 1 ? '' : 's'} about you — ask anything, or tap a suggestion.`
-      : 'Instant answers, clean writing, and saved memos right on your phone. Tip: say "remember that …" and I will keep it.';
+      ? `I remember ${memories.length} thing${memories.length === 1 ? '' : 's'} about you — ask anything.`
+      : 'Instant answers, clean writing, and saved memos right on your phone.';
   }
   const chips = [
     { label: '🧩 Plugins help', prompt: 'plugins' },
@@ -6742,6 +6745,7 @@ function bindEvents() {
   starterGrid?.addEventListener('click', (e) => {
     const btn = e.target.closest('.starter-chip');
     if (!btn) return;
+    setDrawerOpen(false); switchView('chat'); // v103 chips are in side menu
     const prompt = btn.dataset.prompt || '';
     if (prompt.endsWith(' ')) {
       messageInput.value = prompt;
