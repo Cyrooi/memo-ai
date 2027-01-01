@@ -16,6 +16,6 @@ ok(assessBuildQuality(html,{kind:'website'},'MakeMyTrip flights hotels').ok,'pas
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
 const sw=fs.readFileSync(new URL('../sw.js',import.meta.url),'utf8');
 const idx=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
-ok(app.includes("APP_VERSION = 'v85'") && sw.includes("CACHE_VERSION = 'v85'") && idx.includes('app.js?v=85'),'v85 consistent');
+ok(app.includes("APP_VERSION = 'v86'") && sw.includes("CACHE_VERSION = 'v86'") && idx.includes('app.js?v=86'),'v86 consistent');
 fs.writeFileSync('/tmp/skytrip-v85-preview.html', doc);
 console.log(`\nv85: ${n}/${n} pass`);
