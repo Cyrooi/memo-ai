@@ -70,10 +70,10 @@
   function list() {
     const inst = PLUGINS.filter((p) => p.status === "installed");
     const cat = PLUGINS.filter((p) => p.status !== "installed");
-    return hit("⚡ **Memo Power Plugins v114 — installed**\n\n" +
+    return hit("⚡ **Memo Power Plugins v121 — installed**\n\n" +
       inst.map((p) => `- ✅ **${p.name}** — ${p.does}\n  Try: \`${p.cmd}\``).join("\n") +
       "\n\n**Catalogue only (not installed, honest):**\n" + cat.map((p) => `- 📦 ${p.name} — ${p.does}`).join("\n") +
-      "\n\nEvery build now auto-uses Superpowers plan + GSD checkpoint + security + pro-design checks in the backend. Results in chat, code hidden unless you ask.");
+      "\n\nEvery build now auto-uses Superpowers plan + GSD checkpoint + security + pro-design checks in the backend. Results in chat, code never in chat.");
   }
   function detail(id) {
     const p = PLUGINS.find((x) => x.id === id || x.name.toLowerCase().includes(id));
@@ -187,7 +187,7 @@
       "PRO DESIGN — one accent, calm spacing, 44px touch, portrait mobile, safe-area, no horizontal scroll, heading never clipped.",
       "SECURITY — no secrets in output, sanitize inputs, approval before external change, no eval/unsafe HTML.",
       "VERIFY — result must be visible, non-blank, non-black, controls tappable; if weak, repair same turn or switch approach. Light canvas 3D only, never heavy WebGL/CDN 3D.",
-      "RESULT ONLY — plain result in chat, code hidden backend unless user explicitly asked for code.",
+      "RESULT ONLY — plain result in chat, code hidden backend ever.",
     ].join("\n");
   }
 

@@ -3,25 +3,28 @@
 // Pure logic, free, no keys, no booking/payment. Mobile-first.
 (function () {
   'use strict';
-  var CITIES = { chennai:'MAA', delhi:'DEL', mumbai:'BOM', bengaluru:'BLR', bangalore:'BLR', hyderabad:'HYD', kolkata:'CCU', goa:'GOI', dubai:'DXB', singapore:'SIN', london:'LHR', bangkok:'BKK', kuala:'KUL', doha:'DOH', abu:'AUH', sharjah:'SHJ', colombo:'CMB', male:'MLE', kochi:'COK', pune:'PNQ', ahmedabad:'AMD', jaipur:'JAI' };
+  var CITIES = { chennai:'MAA', delhi:'DEL','new delhi':'DEL', mumbai:'BOM', bengaluru:'BLR', bangalore:'BLR', hyderabad:'HYD', kolkata:'CCU', goa:'GOI', dubai:'DXB', singapore:'SIN', london:'LHR', bangkok:'BKK','kuala lumpur':'KUL', doha:'DOH','abu dhabi':'AUH', sharjah:'SHJ', colombo:'CMB', male:'MLE', kochi:'COK', pune:'PNQ', ahmedabad:'AMD', jaipur:'JAI', paris:'CDG','new york':'JFK','san francisco':'SFO', tokyo:'HND', sydney:'SYD', toronto:'YYZ', frankfurt:'FRA', amsterdam:'AMS', zurich:'ZRH', istanbul:'IST', riyadh:'RUH', jeddah:'JED', muscat:'MCT', kuwait:'KWI', bahrain:'BAH', dhaka:'DAC', kathmandu:'KTM', bali:'DPS', phuket:'HKT', maldives:'MLE', mauritius:'MRU' };
   function cap(s){return String(s||'').replace(/\b\w/g,function(c){return c.toUpperCase();});}
-  function codeFor(name){ var k=String(name||'').trim().toLowerCase().split(/\s+/)[0]; return CITIES[k]||String(name||'').trim().slice(0,3).toUpperCase(); }
+  function codeFor(name){ var k=String(name||'').trim().toLowerCase(); return CITIES[k]||CITIES[k.split(/\s+/)[0]]||''; }
+  function cleanCity(c){return cap(String(c||'').replace(/\b(today|tomorrow|next week|next month|this weekend|weekend|tonight)\b.*$/i,'').replace(/\b(for|on|in|at)\b.*$/i,'').trim());}
   function parseBooking(text){
     var t=String(text||'').trim(), low=t.toLowerCase();
-    // Connector/account prompts are never bookings, even when they
-    // mention flights/hotels ("connectors and flights", "gmail flights").
     if(/\bconnectors?\b|\bgmail\b|\bcalendar\b|github status|tools status|what is connected/.test(low)) return null;
-    var hotel=/\b(hotels?|stay|rooms?)\b/.test(low) && !/\b(build|website|demo|app)\b/.test(low);
-    var flight=/\b(flights?|fly|ticket|fare)\b/.test(low) && !/\b(build|website|demo|app)\b/.test(low);
+    if(/\b(how|why|what|explain|rules?|refund|policy|temperature|positive|work|works)\b/.test(low) && !/\b(find|search|cheap|cheapest|book|flights?\s+from|hotels?\s+in)\b/.test(low)) return null;
+    var hotel=/\b(hotels?|rooms?)\b/.test(low) && !/\b(build|website|demo|app)\b/.test(low);
+    var flight=/\b(flights?|fly)\b/.test(low) && !/\b(build|website|demo|app)\b/.test(low);
     if(!hotel && !flight) return null;
     if(hotel){
-      var hm=low.match(/(?:hotels?|stay|rooms?)(?:\s+in|\s+at)?\s+([a-z ]+?)(?:\s+for|\s+on|\s+\d|$)/) || low.match(/\bin\s+([a-z ]+?)(?:\s+for|\s+on|$)/);
-      var city=cap((hm&&hm[1]||'Dubai').trim());
+      var hm=low.match(/(?:hotels?|rooms?)(?:\s+in|\s+at)\s+([a-z ]+?)(?:\s+for|\s+on|\s+\d|\s+today|\s+tomorrow|\s+next|$)/);
+      if(!hm) return null;
+      var city=cleanCity(hm[1]); if(!city) return null;
       var nights=(low.match(/(\d+)\s*nights?/)||[])[1]||'2';
       return {kind:'hotels',city:city,nights:Number(nights)};
     }
-    var fm=low.match(/(?:from\s+)?([a-z]+)\s+(?:to|→|->)\s+([a-z]+)/);
-    var from=cap(fm?fm[1]:'Chennai'), to=cap(fm?fm[2]:'Dubai');
+    var fm=low.match(/(?:from\s+)?([a-z ]+?)\s+(?:to|→|->)\s+([a-z ]+?)(?:\s+on|\s+for|\s+\d|\s+today|\s+tomorrow|\s+next|$)/);
+    if(!fm) return null;
+    var from=cleanCity(fm[1].replace(/^.*\b(?:flights?|fly|find|search|cheap|cheapest|book)\b\s*/,'')), to=cleanCity(fm[2]);
+    if(!from||!to||/^(how|book|flights?|find|search)$/i.test(from)) return null;
     return {kind:'flights',from:from,to:to,fromCode:codeFor(from),toCode:codeFor(to)};
   }
   var HOTEL_SAMPLES={
@@ -51,15 +54,12 @@
     var date=(window.MemoBatch&&window.MemoBatch.parseDate)?window.MemoBatch.parseDate(text||''):'';
     var when=date?' · '+fmtDate(date):'';
     if(b.kind==='hotels'){
-      var rows=HOTEL_SAMPLES[String(b.city||'').toLowerCase()]||[
-        [b.city+' Central Hotel','city centre · breakfast','₹4,800/night · 4.3★'],
-        [b.city+' Grand Hotel','main area · pool','₹8,500/night · 4.6★'],
-        [b.city+' Budget Stay','near station · Wi-Fi','₹2,600/night · 4.0★']];
+      var rows=HOTEL_SAMPLES[String(b.city||'').toLowerCase()]||[];
       return {provider:'Memo Travel · dated deep links',sources:links,
-        content:'🏨 **Hotels in '+b.city+' · '+b.nights+' nights'+when+'**\n'+
-        rows.map(function(r){return '- **'+r[0]+'** — '+r[1]+' · '+r[2];}).join('\n')+'\n\n'+
+        content:'🏨 **Sample hotels in '+b.city+' · '+b.nights+' nights'+when+'**\n'+
+        (rows.length?rows.map(function(r){return '- **'+r[0]+'** — '+r[1]+' · '+r[2];}).join('\n'):'Open a live link below for real hotels in '+b.city+'.')+'\n\n'+
         'Example options with sample prices — real availability and final price only on the live link: '+linkText+'\n'+
-        'Memo cannot book or pay. Links already carry your date, nights and guests.'};
+        'Memo cannot book or pay. Open a live link for real price and availability.'};
     }
     var route=b.fromCode+'-'+b.toCode;
     var flights=FLIGHT_SAMPLES[route]||[
@@ -67,10 +67,10 @@
       ['Afternoon 1-stop '+b.fromCode+' → '+b.toCode,'depart ~14:00 · economy · 20 kg check-in','₹12,499'],
       ['Evening non-stop '+b.fromCode+' → '+b.toCode,'depart ~20:00 · economy · 20 kg check-in','₹16,499']];
     return {provider:'Memo Travel · dated deep links',sources:links,
-      content:'✈️ **Flights '+b.from+' ('+b.fromCode+') → '+b.to+' ('+b.toCode+')'+when+'**\n'+
+      content:'✈️ **Sample flights '+b.from+' ('+b.fromCode+') → '+b.to+' ('+b.toCode+')'+when+'**\n'+
       flights.map(function(r){return '- **'+r[0]+'** — '+r[1]+' · '+r[2];}).join('\n')+'\n\n'+
       'Example options with sample fares — real fare and seats only on the live link: '+linkText+'\n'+
-      'Memo cannot book or pay. Links already carry your date and travellers.'};
+      'Memo cannot book or pay. Open a live link for real fare and seats.'};
   }
   function command(text){
     var t=String(text||'').trim().toLowerCase().replace(/[?.!]+$/,'');

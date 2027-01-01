@@ -1,4 +1,4 @@
-// Memo Ai v119: code NEVER appears in chat — streaming, final, or old
+// Memo Ai v121: code NEVER appears in chat — streaming, final, or old
 // messages, even if asked. Chat shows only results/questions; code is
 // backend-only (download via More).
 (function (global) {
@@ -13,11 +13,44 @@
 
   function looksLikeCode(body) {
     const b = String(body || '');
-    return /<!doctype|<\/?(html|head|body|style|script|div|canvas|header|section|main|button|svg)[\s>]/i.test(b)
-      || /(^|\n)\s*(const|let|var|function|class|import|export|def|return|if|for|while)\b[^\n]*[;{(]/.test(b)
-      || /(^|\n)\s*[.#]?[\w-]+\s*\{[^}]*:[^}]*;/.test(b)
-      || /(^|\n)\s*[\w-]+\s*:\s*[^;\n]+;\s*(\n|$)/.test(b) && /[{}]/.test(b)
-      || /=>|console\.log|document\.|window\.|THREE\./.test(b);
+    if (/<!doctype|<\/?(html|head|body|style|script|div|canvas|header|section|main|button|svg|form|table|p|span|a|input|ul|li)[\s>]/i.test(b)) return true;
+    if (/(^|\n)\s*(const|let|var|function|class|import|from|export|def|return|if|for|while|public|private|package|fn|func|using|#include)\b[^\n]*[;{(=:]/.test(b)) return true;
+    if (/(^|\n)\s*[A-Za-z_]\w*\s*=\s*[^\n]+/.test(b) && /(print\(|console\.|=>|;\s*$)/m.test(b)) return true;
+    if (/(^|\n)\s*(print|console\.log|System\.out|printf|echo|npm|npx|yarn|pip|git|cd|ls|mkdir|rm|curl|wget|sudo|apt|brew|docker|kubectl)\b/.test(b)) return true;
+    if (/\b(npm install|git push|git commit|rm -rf|pip install|docker run)\b/i.test(b)) return true;
+    if (/(^|\n)\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\b[\s\S]*\b(FROM|INTO|TABLE|WHERE|SET|VALUES)\b/i.test(b)) return true;
+    if (/^\s*[{[]/.test(b) && /"[^"]+"\s*:/.test(b)) return true;
+    if (/(^|\n)\s*[\w-]+\s*:\s*\S+\s*(\n|$)/.test(b) && /(^|\n)\s*(-\s+\w|\w+:\s*$)/m.test(b)) return true;
+    if (/(^|\n)\s*[.#]?[\w-]+\s*\{[^}]*:[^}]*;/.test(b)) return true;
+    if (/(^|\n)\s*[A-Z][A-Z0-9_]{2,}\s*=\S+/.test(b)) return true;
+    if (/=>|console\.log|document\.|window\.|THREE\.|<\?xml/.test(b)) return true;
+    return false;
+  }
+
+  // Central chat sanitizer: only exact result/questions may render.
+  // Strips think/tool blocks, process/provider narration, stack traces,
+  // config dumps and secrets. Fenced builds stay backend (render layer
+  // turns them into preview/result cards, never text).
+  function sanitizeForChat(text) {
+    let s = String(text || '');
+    s = s.replace(/<(think|thinking|reasoning|thought|analysis)>[\s\S]*?(?:<\/(?:think|thinking|reasoning|thought|analysis)>|$)/gi, '');
+    s = s.replace(/<(memo-tool|tool-call|function-call|antml:[^>]+)>[\s\S]*?(?:<\/(?:memo-tool|tool-call|function-call)>|$)/gi, '');
+    s = s.replace(/\b(sk-[A-Za-z0-9_-]{12,}|nvapi-[A-Za-z0-9_-]{10,}|gsk_[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{12,})\b/g, '[hidden]');
+    const parts = s.split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$))/g);
+    s = parts.map((part) => {
+      if (/^(```|~~~)/.test(part)) return part;
+      return part.split('\n').filter((line) => {
+        const l = line.trim().replace(/^[\s>*#-]+/,'').replace(/^\*\*([^*]+)\*\*\s*:?/,'$1:');
+        if (!l) return true;
+        if (/^(plan|steps?|process|thinking|reasoning|thought|analysis|tool|provider|model|checking|verifying|building with|switching to|quality (gate|check)|free models? (were|are) busy|using (the )?(tool|model|provider))\b/i.test(l)) return false;
+        if (/\b(I used|switched models?|quality gate failed|provider is rate-limited|first I will (search|check|verify))\b/i.test(l)) return false;
+        if (/^(step\s*\d+\s*[:.)-]|\d+[.)]\s*(understand|plan|tools?|build|test|verify|repair|result)\b)/i.test(l) && /tool|model|provider|verify|repair|quality/i.test(l)) return false;
+        if (/^(at\s+[\w$.]+\s*\(.*:\d+:\d+\)|Traceback|File ".+", line \d+|\w*Error:)/.test(l)) return false;
+        if (/^[A-Z][A-Z0-9_]{2,}\s*=\S+$/.test(l)) return false;
+        return true;
+      }).join('\n');
+    }).join('');
+    return s.replace(/\n{3,}/g, '\n\n').trim();
   }
 
   // How a fenced block should appear in chat as a mobile result.
@@ -25,7 +58,7 @@
     const l = String(lang || '').toLowerCase();
     const body = String(code || '');
     if (l === 'html' || /<!doctype html|<html[\s>]/i.test(body)) return 'preview';
-    if (READABLE.includes(l) && !looksLikeCode(body)) return 'readable';
+    if (READABLE.includes(l) && !looksLikeCode(body) && /[.!?]\s/.test(body) && !/[{};<>]|\w+\([^)]*\)/.test(body)) return 'readable';
     if (RUNNABLE.includes(l)) return 'run';
     return 'result';
   }
@@ -60,7 +93,7 @@
     s = s.split('\n').filter((line) => !looksLikeCode(line)).join('\n');
     s = s.replace(/^\s*\{[\s\S]*\}\s*$/m, (m) => (m.length > 300 ? '' : m));
     s = s.split('\n').filter((line) => {
-      const l = line.trim();
+      const l = line.trim().replace(/^[\s>*#-]+/,'').replace(/^\*\*([^*]+)\*\*\s*:?/,'$1:');
       if (/^at\s+[\w$.]+\s*\(.*:\d+:\d+\)$/.test(l)) return false; // stack frame
       if (/^(Traceback|File ".*", line \d+)/.test(l)) return false;
       return true;
@@ -97,7 +130,7 @@
     return '';
   }
 
-  const api = { wantsCode, looksLikeCode, resultKind, resultTitle, resultHint, hideCodingData, mobileSupport, mobilePanel, command, RUNNABLE };
+  const api = { wantsCode, looksLikeCode, sanitizeForChat, resultKind, resultTitle, resultHint, hideCodingData, mobileSupport, mobilePanel, command, RUNNABLE };
   global.MemoMobile = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

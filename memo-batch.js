@@ -72,10 +72,10 @@
   function parseDate(text, now) {
     var t = String(text || '').toLowerCase(); var base = now ? new Date(now) : new Date();
     var m = t.match(/\b(20\d\d)-(\d{1,2})-(\d{1,2})\b/);
-    if (m) return m[1] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0');
+    if (m) { var iso=new Date(Date.UTC(+m[1],+m[2]-1,+m[3])); if(iso.getUTCFullYear()!==+m[1]||iso.getUTCMonth()!==+m[2]-1||iso.getUTCDate()!==+m[3]) return ''; return m[1] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0'); }
     m = t.match(/\b(\d{1,2})[\/](\d{1,2})(?:[\/](20\d\d))?\b/);
     if (m) {
-      var dmy = new Date(Number(m[3] || base.getFullYear()), Number(m[2]) - 1, Number(m[1]));
+      var dmy = new Date(Number(m[3] || base.getFullYear()), Number(m[2]) - 1, Number(m[1])); if(dmy.getDate()!==Number(m[1])||dmy.getMonth()!==Number(m[2])-1) return '';
       if (!m[3] && dmy < new Date(base.getFullYear(), base.getMonth(), base.getDate())) dmy.setFullYear(dmy.getFullYear() + 1);
       return isoDate(dmy);
     }
@@ -136,7 +136,7 @@
     if (/\bconnectors?\b/i.test(t) && !/^(find|search|book)\s+(me\s+)?(flights?|hotels?)\b/i.test(t)) return { tool: 'connectors', action: 'status' };
     if (/^(connector status|connect help|tools status|what is connected|connection status)$/i.test(t)) return { tool: 'connectors', action: 'status' };
     m = t.match(/^(?:search\s+)?(?:my\s+)?(?:gmail|email|inbox)(?:\s+(?:search|for))?[:\s]+(.+)$/i) || t.match(/^check\s+(?:my\s+)?(?:gmail|email|inbox)\??$/i);
-    if (m) return { tool: 'gmail', action: 'search', query: (m[1] || 'newer_than:7d').trim() };
+    if (m) return { tool: 'gmail', action: 'search', query: (m[1] || 'newer_than:7d').trim().replace(/^search\s+/i,'') };
     m = t.match(/^send\s+(?:an?\s+)?email\s+to\s+([^\s]+@[^\s]+)\s+(?:subject[:\s]+(.+?)\s+)?(?:body|message)[:\s]+([\s\S]+)$/i);
     if (m) return { tool: 'gmail', action: 'send', needsApproval: true, to: m[1], subject: (m[2] || 'Message from Memo Ai').trim(), body: m[3].trim() };
     if (/^(my\s+)?calendar(\s+(today|tomorrow|this week|week))?\??$/i.test(t) || /^(show|check)\s+(my\s+)?calendar/i.test(t)) {

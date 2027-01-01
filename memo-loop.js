@@ -126,7 +126,7 @@
   }
   function command(s) { return /^\/?(loop|muse loop|how do you work|how memo works)\b/i.test(clean(s)); }
   function panel() {
-    return "Memo works backend-only and shows only the result in chat. Code, plans, tools, provider and checks stay hidden unless you ask for code.";
+    return "Memo shows only the exact result in chat.";
   }
   const api = { PHASES, route, planNote, start, set, advance, infer, verifyResult, finish, summary, command, panel, version: "118" };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
