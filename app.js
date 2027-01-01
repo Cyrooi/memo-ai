@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=93';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=94';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=93';
+} from './web-tools.js?v=94';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=93';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=93';
+} from './agent-tools.js?v=94';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=94';
 
-const APP_VERSION = 'v93';
+const APP_VERSION = 'v94';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1503,7 +1503,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=93' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=94' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2160,7 +2160,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=93' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=94' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -4269,6 +4269,7 @@ function renderProactiveHome() {
 // messages (and their previews/markdown) mount only on demand.
 let renderAllMessagesForChatId = '';
 const MESSAGE_RENDER_WINDOW = 30;
+const renderWindowByChat = new Map(); // v94 long chats load in batches
 function renderMessages() {
   const chat = getActiveChat();
   const hasMsgs = chat && chat.messages.length > 0;
@@ -4278,14 +4279,15 @@ function renderMessages() {
 
   if (!hasMsgs) return;
 
-  const showAll = renderAllMessagesForChatId === chat.id;
-  const visible = showAll ? chat.messages : chat.messages.slice(-MESSAGE_RENDER_WINDOW);
+  const win = renderAllMessagesForChatId === chat.id ? chat.messages.length : (renderWindowByChat.get(chat.id) || MESSAGE_RENDER_WINDOW);
+  const visible = chat.messages.slice(-win);
   if (visible.length < chat.messages.length) {
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'show-earlier-btn';
     more.textContent = `Show earlier messages (${chat.messages.length - visible.length} hidden for speed)`;
-    more.addEventListener('click', () => { renderAllMessagesForChatId = chat.id; renderMessages(); });
+    more.textContent = `Show earlier messages (${chat.messages.length - visible.length} more, loads 30 at a time)`;
+    more.addEventListener('click', () => { renderWindowByChat.set(chat.id, win + MESSAGE_RENDER_WINDOW); renderMessages(); });
     messagesEl.appendChild(more);
   }
   for (const msg of visible) {
@@ -5477,6 +5479,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.pending = false;
       return;
     }
+    if (!attached.length && /^(phone checklist|iphone checklist|android checklist)$/i.test(clean)) { assistantMsg.provider='Memo · phone'; assistantMsg.content=phoneChecklistText(); assistantMsg.pending=false; return; }
     const nextCmd = !attached.length ? window.MemoNext?.command(clean) : '';
     if (nextCmd) {
       assistantMsg.agentSteps = window.MemoNext.planSteps(clean);
@@ -7879,6 +7882,7 @@ function bindEvents() {
   skillSearchInput?.addEventListener('input', () => { clearTimeout(skillSearchTimer); skillSearchTimer = setTimeout(renderSkillsList, 180); });
 }
 
+function phoneChecklistText(){const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);const missing=[];if(!('serviceWorker' in navigator))missing.push('offline/install (service worker)');if(!(window.SpeechRecognition||window.webkitSpeechRecognition))missing.push('voice typing in this browser — use mic voice note instead');if(!('Notification' in window))missing.push('notifications — install Memo to Home Screen first');return `**Phone checklist (${ios?'iOS Safari':'Android Chrome'})**\n- Keyboard: composer stays above keyboard, safe-area respected\n- Long chats: load 30 messages at a time\n- Heavy previews/voice load only when opened\n- Offline: shell cached, updates never delete chats/keys\n- Unsupported here: ${missing.length?missing.join('; '):'nothing detected'}`;}
 async function checkForAppUpdate({ manual = false } = {}) {
   // v70: updates never force-reload (that hung installed apps). The minimal
   // SW + network loads mean a normal reopen always gets fresh files.
@@ -7921,6 +7925,7 @@ function initVisualViewportSync() {
 
     root.style.setProperty('--vvh', `${height}px`);
     root.style.setProperty('--vvt', `${offsetTop}px`);
+    root.classList.toggle('keyboard-open', focused && baselineHeight - height > 120);
 
     const isCoarse = window.matchMedia('(pointer: coarse)').matches;
     const delta = baselineHeight - height;
@@ -7966,7 +7971,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=93','./memo-world.js?v=93','./memo-plugins.js?v=93','./memo-next.js?v=93','./memo-max.js?v=93','./memo-brain.js?v=93','./memo-ops.js?v=93','./memo-plus.js?v=93','./memo-connect.js?v=93','./sherpa-voice.js?v=93'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=94','./memo-world.js?v=94','./memo-plugins.js?v=94','./memo-next.js?v=94','./memo-max.js?v=94','./memo-brain.js?v=94','./memo-ops.js?v=94','./memo-plus.js?v=94','./memo-connect.js?v=94','./sherpa-voice.js?v=94'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -8049,7 +8054,7 @@ function init() {
       // v70 minimal SW: push only, NO fetch interception, NO auto-reload.
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-          .then((reg) => { swRegistration = reg; })
+          .then((reg) => { swRegistration = reg; reg.addEventListener('updatefound',()=>{const w=reg.installing; if(w) w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller) showToast('Update ready — reopen Memo when free. Chats & keys stay safe.');});}); })
           .catch(() => {});
       }
       if (!SAFE_MODE && ((settings.mode === 'freellmapi' && settings.gatewayKey) || (settings.mode === 'direct' && getConfiguredDirectProviders().length > 0))) {
