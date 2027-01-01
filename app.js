@@ -137,7 +137,10 @@ import {
 } from './agent-tools.js?v=66';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=66';
 
-const APP_VERSION = 'v66';
+const APP_VERSION = 'v67';
+const SAFE_MODE = new URLSearchParams(location.search).has('safe');
+function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
+function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
 
 const STORAGE_KEYS = {
@@ -850,7 +853,7 @@ function scheduleV65Background() {
     try { await window.MemoOps?.migrateLocalStorage(Object.values(STORAGE_KEYS)); } catch {}
     renderPendingMemories();
   };
-  if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 4000 }); else setTimeout(run, 1500);
+  if (SAFE_MODE) return; setTimeout(() => whenIdle(run, 6000), 6000);
 }
 
 
@@ -3650,6 +3653,7 @@ function trimOldestImageDataUrls() {
 }
 
 function persistChats() {
+  try { const last=[...chats].sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))[0]; localStorage.setItem('memo-ai:v67:ideasMeta', JSON.stringify({chats:chats.length,lastTitle:last?.title||'',hasBuild:!!last?.messages?.some(m=>m.role==='assistant'&&/```html/.test(m.content||'')),openTasks:tasks.filter(t=>!t.done).length})); } catch {}
   try {
     localStorage.setItem(STORAGE_KEYS.chats, JSON.stringify(chats));
     return;
@@ -3845,7 +3849,7 @@ function renderMessages() {
   const hasMsgs = chat && chat.messages.length > 0;
   chatEmptyState.hidden = hasMsgs;
   if (!hasMsgs) renderProactiveHome();
-  messagesEl.innerHTML = '';
+  messagesEl.innerHTML = ''; mountedPreviewCount = 0;
 
   if (!hasMsgs) return;
 
@@ -3895,7 +3899,7 @@ function autoSaveHtmlArtifacts(msg) {
 }
 function mountHtmlPreview(box, code) {
   if (!box || box.dataset.mounted) return;
-  box.dataset.mounted = '1';
+  box.dataset.mounted = '1'; mountedPreviewCount++;
   const frame = document.createElement('iframe');
   frame.className = 'html-preview-frame';
   frame.title = 'Built preview (sandboxed)';
@@ -3943,17 +3947,31 @@ function unmountHtmlPreview(box) {
   // v56 lag fix: a live 3D/WebGL preview keeps animating off-screen.
   // Pause it when scrolled away; it remounts when scrolled back.
   if (!box || !box.dataset.mounted) return;
-  delete box.dataset.mounted;
+  delete box.dataset.mounted; mountedPreviewCount = Math.max(0, mountedPreviewCount - 1);
   box.innerHTML = '<div class="artifact-building">Preview paused — scroll back to run it</div>';
 }
 let htmlPreviewObserver = null;
+let mountedPreviewCount = 0;
+function showTapToLoadPreview(box, code) {
+  if (box.dataset.mounted || box.querySelector('.preview-tap-btn')) return;
+  box.innerHTML = '';
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.className = 'preview-tap-btn show-earlier-btn';
+  btn.textContent = '▶ Tap to load preview (keeps Memo fast)';
+  btn.addEventListener('click', () => mountHtmlPreview(box, code));
+  box.appendChild(btn);
+}
+function maybeMountPreview(box, code) {
+  if (SAFE_MODE || String(code || '').length > 25000 || mountedPreviewCount >= 2) { showTapToLoadPreview(box, code); return; }
+  mountHtmlPreview(box, code);
+}
 function observeHtmlPreview(box, code) {
   box._memoCode = code;
-  if (!('IntersectionObserver' in window)) { mountHtmlPreview(box, code); return; }
+  if (!('IntersectionObserver' in window)) { maybeMountPreview(box, code); return; }
   if (!htmlPreviewObserver) {
     htmlPreviewObserver = new IntersectionObserver((entries) => {
       for (const e of entries) {
-        if (e.isIntersecting) mountHtmlPreview(e.target, e.target._memoCode);
+        if (e.isIntersecting) maybeMountPreview(e.target, e.target._memoCode);
         else unmountHtmlPreview(e.target);
       }
     }, { rootMargin: '320px' });
@@ -3965,7 +3983,7 @@ function observeHtmlPreview(box, code) {
   const tryMount = () => {
     if (!box.isConnected || box.dataset.mounted) return;
     const r = box.getBoundingClientRect();
-    if (r.bottom > -320 && r.top < window.innerHeight + 320) mountHtmlPreview(box, code);
+    if (r.bottom > -320 && r.top < window.innerHeight + 320) maybeMountPreview(box, code);
   };
   requestAnimationFrame(() => requestAnimationFrame(tryMount));
   setTimeout(tryMount, 600);
@@ -7301,14 +7319,15 @@ function init() {
   initVisualViewportSync();
   bindEvents();
   renderAgentModeUi();
-  initBunny();
   renderAttachmentBar();
-  persistMemos();
-  persistTasks();
-  persistCalendar();
-  renderGithubTokenStatus();
-  renderWorkerStatus();
   handleGoogleRedirect();
+  // v67: heavy/non-essential work deferred until after first paint (stuck-app fix)
+  afterFirstPaint(() => {
+    if (!SAFE_MODE) { try { initBunny(); } catch {} }
+    try { persistMemos(); persistTasks(); persistCalendar(); } catch {}
+    try { renderGithubTokenStatus(); renderWorkerStatus(); } catch {}
+    whenIdle(() => { try { renderSettingsForm(); renderHealthPanel(); renderPendingMemories(); } catch {} }, 4000);
+  });
   try {
     const todayKey = new Date().toISOString().slice(0, 10);
     if (new Date().getHours() >= 6 && localStorage.getItem(STORAGE_KEYS.lastBriefingDate) !== todayKey) {
@@ -7320,15 +7339,16 @@ function init() {
     }
   } catch {}
   checkDueReminders();
-  renderFocus();
+  afterFirstPaint(() => { try { renderFocus(); } catch {} });
   if (focusTimer) { ensureFocusTick(); tickFocus(); }
   setInterval(checkDueReminders, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDueReminders(); });
   renderChatList();
   renderMessages();
   renderModelSelect();
-  renderSettingsForm();
   scheduleV65Background();
+  window.__memoReady = true;
+  if (SAFE_MODE) setTimeout(() => showToast('Safe Mode — bunny, previews & background work paused'), 400);
   renderActiveSkillPill();
   restoreComposerDraft();
   updateConnectionUi();
@@ -7391,8 +7411,8 @@ function init() {
   }
 
   // Silently probe if a key is already saved
-  if ((settings.mode === 'freellmapi' && settings.gatewayKey) || (settings.mode === 'direct' && getConfiguredDirectProviders().length > 0)) {
-    testConnection({ silent: true });
+  if (!SAFE_MODE && ((settings.mode === 'freellmapi' && settings.gatewayKey) || (settings.mode === 'direct' && getConfiguredDirectProviders().length > 0))) {
+    afterFirstPaint(() => testConnection({ silent: true }), 1200);
   }
 }
 

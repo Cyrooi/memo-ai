@@ -205,13 +205,12 @@
   function readContext() {
     var ctx = { hour: new Date().getHours(), usage: usage(), lastKind: get(KEYS.lastKind, '') };
     try {
-      var chats = JSON.parse(get('memo-ai:v1:chats', '[]') || '[]');
-      ctx.chats = Array.isArray(chats) ? chats.length : 0;
-      var last = Array.isArray(chats) && chats.slice().sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); })[0];
-      ctx.lastTitle = last && last.title ? String(last.title).slice(0, 60) : '';
-      ctx.hasBuild = !!(last && (last.messages || []).some(function (m) { return m.role === 'assistant' && /```html/.test(m.content || ''); }));
-      var tasks = JSON.parse(get('memo-ai:v1:tasks', '[]') || '[]');
-      ctx.openTasks = Array.isArray(tasks) ? tasks.filter(function (t) { return !t.done; }).length : 0;
+      // v67: lightweight metadata only — never parse full chat history at startup.
+      var meta = JSON.parse(get('memo-ai:v67:ideasMeta', '{}') || '{}');
+      ctx.chats = meta.chats || 0;
+      ctx.lastTitle = meta.lastTitle ? String(meta.lastTitle).slice(0, 60) : '';
+      ctx.hasBuild = !!meta.hasBuild;
+      ctx.openTasks = meta.openTasks || 0;
     } catch (e) {}
     return ctx;
   }

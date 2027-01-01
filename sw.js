@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v66';
+const CACHE_VERSION = 'v67';
 const CACHE_NAME = `memo-ai-shell-${CACHE_VERSION}`;
 const CRITICAL_ASSETS = [
   './index.html',
@@ -124,6 +124,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('/memo-plus.js') ||
     url.pathname.endsWith('/memo-connect.js') ||
     url.pathname.endsWith('/sherpa-voice.js') ||
+    url.pathname.endsWith('/memo-bunny.js') ||
     url.pathname.endsWith('/styles.css') ||
     url.pathname.endsWith('/manifest.webmanifest') ||
     url.pathname.endsWith('/index.html');
