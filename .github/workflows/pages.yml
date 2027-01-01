@@ -66,7 +66,7 @@ jobs:
           const cacheMatchAt = swCode.search(/caches\.match\s*\(/);
                     if (/respondWith\s*\(\s*caches\.match/.test(swCode) || (cacheMatchAt !== -1 && (fetchAt === -1 || cacheMatchAt < fetchAt))) throw new Error('Service-worker guard: cache-first lock-in returned');
           console.log('Tetris/service-worker guard passed: exact Tetris intercept present, no precache/cache-first lock-in');const html=fs.readFileSync('_site/index.html','utf8');if(!html.includes("frame-src 'self' blob: data:")||!html.includes("script-src 'self' 'unsafe-inline'"))throw new Error('CSP guard: instant site blocked');console.log('CSP guard passed: frame-src blob/data and script-src unsafe-inline present');
-                    EOF
+          EOF
       - name: Upload static site artifact
         uses: actions/upload-pages-artifact@v4
         with:
