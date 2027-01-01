@@ -63,11 +63,11 @@ await okAsync('v70 keys seed the vault (LS + IndexedDB) on v75 load', async () =
 });
 
 ok('simulated update: version bumped, storage key names unchanged, keys intact', () => {
-  assert.match(app, /APP_VERSION = 'v75'/);
-  assert.match(sw, /CACHE_VERSION = 'v75'/);
+  assert.match(app, /APP_VERSION = 'v76'/);
+  assert.match(sw, /CACHE_VERSION = 'v76'/);
   for (const f of ['index.html', 'app.js', 'manifest.webmanifest']) {
     const refs = read(f).match(/\?v=[0-9a-z-]+/g) || [];
-    assert.ok(refs.length && refs.every((r) => r === '?v=75'), f + ' ' + refs.join(','));
+    assert.ok(refs.length && refs.every((r) => r === '?v=76'), f + ' ' + refs.join(','));
   }
   // Same storage names as v70 => an update reads the same saved keys.
   for (const name of ['memo-ai:v1:settings', 'memo-ai:v1:worker', 'memo-ai:v1:githubToken', 'memo-ai:v1:keyVault'])
