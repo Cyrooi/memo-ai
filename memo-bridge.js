@@ -56,7 +56,7 @@
     return '🚀 **Antigravity** — ' + job.status;
   }
   function setupText() {
-    return '🚀 **Big work goes to Antigravity alone**\nThis needs the one-time laptop bridge setup first (no free model will attempt it). Steps are in the bridge README: install Antigravity CLI on the laptop, sign in, start the bridge. If the laptop is off, use Antigravity Mobile / Remote Agents as fallback.';
+    return '🚀 **Antigravity bridge (optional laptop mode)**\nWithout a laptop bridge configured, Memo runs big tasks directly on your phone using free models (or your free Gemini key in Key Pool). For heavy repo coding, tap **Open Antigravity** or say **swap to antigravity: <task>**.';
   }
   function resultContent(job) {
     var r = (job && job.result) || {};

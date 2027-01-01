@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=140';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=141';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=140';
+} from './web-tools.js?v=141';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=140';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=140';
+} from './agent-tools.js?v=141';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=141';
 
-const APP_VERSION = 'v140';
+const APP_VERSION = 'v141';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1529,7 +1529,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=140' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=141' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2200,7 +2200,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=140' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=141' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5746,17 +5746,13 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       }
     }
 
-    // v136: big work -> Antigravity alone. Exact-local above already handled
-    // instant builds; everything big here is queued, NEVER free-model tried.
+    // v141: laptop bridge is strictly opt-in (phone-only default).
+    // When no Worker key is set (or bridge is unreachable), run big tasks
+    // directly on the phone's free models instead of blocking the user.
     if (!attached.length && window.MemoBridge) {
       const big = window.MemoBridge.classifyBigWork(clean);
-      if (big.big) {
-        const w = getWorkerConfig();
-        if (!w.key) {
-          assistantMsg.content = window.MemoBridge.setupText();
-          assistantMsg.pending = false;
-          return;
-        }
+      const w = getWorkerConfig();
+      if (big.big && w.key) {
         try {
           const job = await window.MemoBridge.createJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key,
             task: clean, kind: big.kind, idempotencyKey: assistantMsg.id });
@@ -5766,11 +5762,10 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
           assistantMsg.pending = false;
           persistChats();
           bridgePoll(targetChatId, assistantMsg.id, job.id);
+          return;
         } catch (err) {
-          assistantMsg.content = '🚀 **Queued for Antigravity**\nCould not reach the bridge queue just now (' + String(err.message || err).slice(0, 160) + '). No free model will attempt this big work — check connection and send again.';
-          assistantMsg.pending = false;
+          assistantMsg.notice = 'laptop bridge offline — running on phone models';
         }
-        return;
       }
     }
     if (!attached.length && window.MemoLoop?.command(clean)) {
@@ -8062,7 +8057,7 @@ function bindEvents() {
     showToast('Instructions saved');
   });
 
-  // v140 Antigravity-first wiring (safe copy/open handoff, zero login/token scraping)
+  // v141 Antigravity-first wiring (safe copy/open handoff, zero login/token scraping)
   const agCopyPromptWithFallback = async (text, okLabel, openFallbackInSettings = false) => {
     const fb = document.getElementById('agCopyFallback');
     let ok = false;
@@ -8617,7 +8612,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=140','./memo-world.js?v=140','./memo-plugins.js?v=140','./memo-next.js?v=140','./memo-max.js?v=140','./memo-brain.js?v=140','./memo-ops.js?v=140','./memo-plus.js?v=140','./memo-connect.js?v=140','./sherpa-voice.js?v=140'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=141','./memo-world.js?v=141','./memo-plugins.js?v=141','./memo-next.js?v=141','./memo-max.js?v=141','./memo-brain.js?v=141','./memo-ops.js?v=141','./memo-plus.js?v=141','./memo-connect.js?v=141','./sherpa-voice.js?v=141'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
