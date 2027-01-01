@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=142';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=142';
 
-const APP_VERSION = 'v144';
+const APP_VERSION = 'v145';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -5728,6 +5728,9 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     // v142 Antigravity FIRST for all model work when backend configured.
     // Instant whitelist only: Tetris/currency/weather/impossible/numbered/pure greeting.
     const route = (!attached.length && window.MemoBridge?.classifyRoute) ? window.MemoBridge.classifyRoute(clean) : {route:'antigravity',kind:'general'};
+    if (!attached.length && route.kind === 'studio' && window.MemoStudio) {
+      assistantMsg.content = window.MemoStudio.result(clean); assistantMsg.pending = false; return;
+    }
     if (!attached.length && route.kind === 'anim' && window.MemoAnim) {
       assistantMsg.content = window.MemoAnim.result(clean); assistantMsg.pending = false; return;
     }
@@ -8436,6 +8439,10 @@ function bindEvents() {
     modal.addEventListener('click', (e) => { if (e.target === modal) modal.close(); });
     el('animPromptBtn')?.addEventListener('click', () => go(false));
     el('animVideoBtn')?.addEventListener('click', () => go(true));
+    const studioGo = (prefix) => { const idea = el('studioIdea')?.value.trim() || ''; modal.close(); setDrawerOpen(false); sendMessage(prefix + (idea ? ': ' + idea : '')); };
+    el('studioBlenderBtn')?.addEventListener('click', () => studioGo('Blender scene'));
+    el('studioFilmBtn')?.addEventListener('click', () => studioGo('Film style 8'));
+    el('studioShortsBtn')?.addEventListener('click', () => studioGo('Faceless Shorts'));
   })();
   skillsModal?.addEventListener('click', (e) => {
     if (e.target === skillsModal) closeSkillsModal();

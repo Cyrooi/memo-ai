@@ -39,9 +39,10 @@
   <script src="./memo-heal.js?v=142"></script>
   <script src="./memo-repair.js?v=142"></script>
   <script src="./memo-antigravity.js?v=142"></script>
-  <script src="./memo-bridge.js?v=144"></script>
-  <script src="./memo-hard.js?v=144"></script>
-  <script src="./memo-anim.js?v=144"></script>
+  <script src="./memo-bridge.js?v=145"></script>
+  <script src="./memo-hard.js?v=145"></script>
+  <script src="./memo-anim.js?v=145"></script>
+  <script src="./memo-studio.js?v=145"></script>
   <script src="./memo-infinity.js?v=142"></script>
   <script src="./memo-worst.js?v=142"></script>
   <script src="./memo-batch.js?v=142"></script>
@@ -924,6 +925,15 @@
         <label>Action<input id="animAction" type="text" placeholder="e.g. waves and carries a tray of cakes" autocomplete="off"></label>
       </div>
       <p class="anim-note" id="animNote">Prompts only here — no fake render. The look needs an image model, then motion.</p>
+      <div class="anim-fields" id="studioBox">
+        <label>Studio — Blender / film / Shorts<input id="studioIdea" type="text" placeholder="e.g. a cat learns to bake" autocomplete="off"></label>
+        <div class="anim-actions">
+          <button class="btn-secondary" id="studioBlenderBtn" type="button">Blender scene</button>
+          <button class="btn-secondary" id="studioFilmBtn" type="button">Explainer film</button>
+          <button class="btn-secondary" id="studioShortsBtn" type="button">Faceless Shorts</button>
+        </div>
+        <p class="anim-note">Film styles: Paper Cutout · Whiteboard Sketch · Neon Grid · Isometric World · Kinetic Type · Data Story · Photo Collage · Gradient Flow · Blueprint · Felt Puppet. Render/edit in Muse or laptop — Memo plans it.</p>
+      </div>
       <div class="anim-actions">
         <button class="btn-secondary" id="animPromptBtn" type="button">Make prompts</button>
         <button class="btn-primary" id="animVideoBtn" type="button">Big video · Antigravity</button>
