@@ -6,7 +6,7 @@
 // On activate it deletes every old app cache (sherpa voice engine kept).
 // It exists only for push notifications. Chats/keys in localStorage and
 // IndexedDB are never touched.
-const CACHE_VERSION = 'v131';
+const CACHE_VERSION = 'v132';
 const SHERPA_CACHE = 'memo-sherpa-engine'; // ~44MB voice engine: keep across updates
 
 self.addEventListener('install', () => {
@@ -18,7 +18,7 @@ self.addEventListener('activate', (event) => {
     (async () => {
       const keys = await caches.keys();
       await Promise.all(
-        keys.filter((key) => key.startsWith('memo-shell-') && key !== 'memo-shell-v131').map((key) => caches.delete(key))
+        keys.filter((key) => key.startsWith('memo-shell-') && key !== 'memo-shell-' + CACHE_VERSION).map((key) => caches.delete(key))
       );
       await self.clients.claim();
     })()
@@ -47,7 +47,7 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Deliberately NO 'fetch' listener: zero cache interception, zero stale shell.
+// Fetch interception is defined with the offline shell below (v132: version match fixed).
 
 self.addEventListener('push', (event) => {
   let data = {};
@@ -69,13 +69,15 @@ self.addEventListener('notificationclick', (event) => {
 });
 // v89 offline shell: versioned precache, network-first navigation with
 // cache fallback (never stale online), cache-first versioned assets.
-const SHELL_CACHE = 'memo-shell-v131';
-const SHELL = ['./','./index.html','./styles.css?v=131','./app.js?v=131','./quality.js?v=131','./agent-tools.js?v=131','./web-tools.js?v=131','./skills-data.js?v=131','./memo-theme.js?v=131','./memo-knowledge.js?v=131','./memo-world.js?v=131','./memo-plugins.js?v=131','./memo-next.js?v=131','./memo-max.js?v=131','./memo-heal.js?v=131','./memo-repair.js?v=131','./memo-antigravity.js?v=131','./memo-infinity.js?v=131','./memo-worst.js?v=131','./memo-batch.js?v=131','./memo-mobile.js?v=131','./memo-fresh.js?v=131','./memo-mega.js?v=131','./memo-best.js?v=131','./memo-power.js?v=131','./memo-loop.js?v=131','./memo-brain.js?v=131','./memo-ops.js?v=131','./memo-plus.js?v=131','./memo-connect.js?v=131','./sherpa-voice.js?v=131','./manifest.webmanifest?v=131'];
+const SHELL_CACHE = 'memo-shell-' + CACHE_VERSION; // v132: derived, so stamped live build (v132-<sha>) gets its own cache and old shells are deleted
+const SHELL = ['./','./index.html','./styles.css?v=132','./app.js?v=132','./quality.js?v=132','./agent-tools.js?v=132','./web-tools.js?v=132','./skills-data.js?v=132','./memo-theme.js?v=132','./memo-knowledge.js?v=132','./memo-world.js?v=132','./memo-plugins.js?v=132','./memo-next.js?v=132','./memo-max.js?v=132','./memo-heal.js?v=132','./memo-repair.js?v=132','./memo-antigravity.js?v=132','./memo-infinity.js?v=132','./memo-worst.js?v=132','./memo-batch.js?v=132','./memo-mobile.js?v=132','./memo-fresh.js?v=132','./memo-mega.js?v=132','./memo-best.js?v=132','./memo-power.js?v=132','./memo-loop.js?v=132','./memo-brain.js?v=132','./memo-ops.js?v=132','./memo-plus.js?v=132','./memo-connect.js?v=132','./sherpa-voice.js?v=132','./manifest.webmanifest?v=132'];
 self.addEventListener('install', (e)=>{ e.waitUntil(caches.open(SHELL_CACHE).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'}))))); });
 self.addEventListener('activate', (e)=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('memo-shell-')&&k!==SHELL_CACHE).map(k=>caches.delete(k))))); });
 self.addEventListener('fetch', (e)=>{
   const u=new URL(e.request.url);
   if(e.request.method!=='GET'||u.origin!==self.location.origin) return;
   if(e.request.mode==='navigate'){ e.respondWith(Promise.race([fetch(e.request),new Promise((_,rej)=>setTimeout(rej,2500))]).catch(()=>caches.match('./index.html'))); return; }
-  if(new URLSearchParams(u.search).get('v')===CACHE_VERSION.slice(1).split('-')[0]){ e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{if(res.ok){const c=res.clone();caches.open(SHELL_CACHE).then(x=>x.put(e.request,c));}return res;}))); }
+  // v132: match stamped live ?v=132-<sha> (and bare ?v=132 local)
+  const vParam=new URLSearchParams(u.search).get('v');
+  if(vParam===CACHE_VERSION.slice(1)||vParam===CACHE_VERSION.slice(1).split('-')[0]){ e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{if(res.ok){const c=res.clone();caches.open(SHELL_CACHE).then(x=>x.put(e.request,c));}return res;}))); }
 });
