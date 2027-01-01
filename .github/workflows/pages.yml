@@ -56,7 +56,7 @@ jobs:
           }
           if (!stamped) throw new Error('No version stamps were applied');
           if (unstamped.length) throw new Error(`Unstamped version(s) remain: ${unstamped.join(', ')}`);
-          console.log(`Stamped deploy version: ${baseVer} -> ${buildVer} (${stamped} stamp(s))`);
+          const missingImports = [];           for (const f of fs.readdirSync('_site').filter((n) => /\.(html|js)$/.test(n)).map((n) => `_site/${n}`)) {             const content = fs.readFileSync(f, 'utf8');             for (const m of content.matchAll(/(?:src|href)=["']([^"']+)["']|import\s*\(\s*["'`]([^"'`]+)["'`]|(?:from|import)\s+["']([^"']+)["']/g)) {               const ref = (m[1] || m[2] || m[3] || '').split(/[?#]/)[0];               if (!ref || /^(?:https?:|data:|blob:|mailto:|#|\/\/)/.test(ref) || ref.includes('${')) continue;               const local = ref.replace(/^\.\//, '').replace(/^\//, '').replace(/^memo-ai\//, '');               if (/\.(?:js|css|webmanifest|png|svg|ico)$/.test(local) && !fs.existsSync(`_site/${local}`)) missingImports.push(`${f}: ${ref}`);             }           }           if (missingImports.length) throw new Error(`Import guard: missing local file(s): ${missingImports.join(', ')}`);           console.log(`Import guard passed: all local imports/scripts exist in _site`);           console.log(`Stamped deploy version: ${baseVer} -> ${buildVer} (${stamped} stamp(s))`);
           EOF
       - name: Upload static site artifact
         uses: actions/upload-pages-artifact@v4
