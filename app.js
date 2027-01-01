@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=94';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=97';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=94';
+} from './web-tools.js?v=97';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=94';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=94';
+} from './agent-tools.js?v=97';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=97';
 
-const APP_VERSION = 'v94';
+const APP_VERSION = 'v97';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -197,7 +197,8 @@ const STORAGE_KEYS = {
   composerDrafts: 'memo-ai:v1:composerDrafts',
   googleClientId: 'memo-ai:v1:googleClientId',
   googleAuth: 'memo-ai:v1:googleAuth',
-  keyVault: 'memo-ai:v1:keyVault'
+  keyVault: 'memo-ai:v1:keyVault',
+  agentUndo: 'memo-ai:v1:agentUndo'
 };
 
 // === KEY VAULT (v71) START ===
@@ -485,7 +486,7 @@ const DEFAULT_SETTINGS = {
   gatewayUrl: IS_LOCAL_PROXY_HOST ? '/llm/v1' : '',
   gatewayKey: '',
   selectedModel: 'auto',
-  systemPrompt: 'You are Memo Ai, a calm, sharp, and concise personal assistant. Give clear, practical answers.',
+  systemPrompt: 'You are Memo Ai, a calm, sharp personal assistant. Give complete, clear, practical answers. Never shorten, summarise or cut an answer unless the user asks for short/brief/summary.',
   directKeys: {},
   directOrder: ['openrouter','nvidia','groq','google',...DIRECT_PROVIDERS.map((p) => p.id).filter((id) => !['openrouter','nvidia','groq','google'].includes(id))], // Xchange order
   directModels: {},
@@ -1059,6 +1060,21 @@ function addMemory(text) {
   return item;
 }
 
+// v97 agent undo stack (local writes only, cap 20, survives updates)
+function loadAgentUndo(){ try{const v=loadJson(STORAGE_KEYS.agentUndo,[]);return Array.isArray(v)?v:[];}catch{return [];} }
+function recordAgentUndo(kind,id,label){ try{const next=window.MemoNext?.pushUndo(loadAgentUndo(),window.MemoNext.makeUndo(kind,id,label))||[{kind,id,label,at:Date.now()}];saveJson(STORAGE_KEYS.agentUndo,next);}catch{} }
+function undoLastAgentAction(){
+  const stack=loadAgentUndo(); if(!stack.length) return null;
+  const {entry,stack:rest}=window.MemoNext?window.MemoNext.popUndo(stack):{entry:stack[0],stack:stack.slice(1)};
+  saveJson(STORAGE_KEYS.agentUndo,rest);
+  if(!entry) return null;
+  if(entry.kind==='task'){tasks=tasks.filter(x=>x.id!==entry.id);persistTasks();}
+  else if(entry.kind==='memory'){memories=memories.filter(x=>x.id!==entry.id);persistMemories();}
+  else if(entry.kind==='year-plan'){const ids=String(entry.id).split('|');memos=memos.filter(x=>x.id!==ids[0]);persistMemos();if(ids[1]){goals=goals.filter(x=>x.id!==ids[1]);persistGoals();}if(activeView==='memos')renderMemos();}
+  else if(entry.kind==='memo'){memos=memos.filter(x=>x.id!==entry.id);persistMemos();}
+  return entry;
+}
+
 function forgetMemories(query) {
   const q = String(query || '').toLowerCase().trim();
   if (!q) return [];
@@ -1503,7 +1519,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=94' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=97' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1728,6 +1744,20 @@ function renderFindResults(query) {
 function parseAgentCommand(raw) {
   const text = String(raw || '').trim();
   const lower = text.toLowerCase();
+  if (/^(undo last agent action|undo agent|undo last action)$/.test(lower)) {
+    const undone = undoLastAgentAction();
+    return { reply: undone ? `Undone: **${undone.label}**` : 'Nothing to undo. Agent local actions (task, memory, year plan) can be undone here.', tool: 'Undo' };
+  }
+  const yearCmd = window.MemoNext?.parseYearPlanCommand(text);
+  if (yearCmd) {
+    const plan = window.MemoNext.buildYearPlan(yearCmd.goal);
+    const body = window.MemoNext.formatYearPlan(plan);
+    const memo = { id: uid('memo'), title: `Year plan: ${plan.goal}`.slice(0,60), body, tags:['year-plan'], pinned:false, updatedAt:Date.now() };
+    memos.unshift(memo); persistMemos(); if (activeView==='memos') renderMemos();
+    const madeGoal = addGoal(plan.goal);
+    recordAgentUndo('year-plan', `${memo.id}|${madeGoal?.ok?madeGoal.goal.id:''}`, `Year plan: ${plan.goal}`);
+    return { reply: body, tool: 'Year plan' };
+  }
   let m = text.match(/^(?:please\s+)?(?:add task|new task|task)[:\s]+(.+)$/i);
   if (m && !text.endsWith('?')) {
     const item = addTask(m[1]);
@@ -2160,7 +2190,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=94' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=97' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2709,11 +2739,7 @@ function cleanBrowsingAnswer(raw, sources) {
     try { return pre + new URL(url).hostname.replace(/^www\./, ''); } catch { return pre; }
   });
   text = text.replace(/\n{3,}/g, '\n\n').trim();
-  // v59 length guard: browsing = proper result, not a bunch of text.
-  if (text.length > 4000) {
-    const cut = text.lastIndexOf('\n\n', 4000);
-    text = `${text.slice(0, cut > 1200 ? cut : 4000).trim()}\n\n…shortened — tap a source card below for full detail, or ask for more.`;
-  }
+  // v96: never shorten answers automatically — full text always shown.
   return text;
 }
 
@@ -2981,23 +3007,19 @@ function initTheme() {
 
 // Theme
 function applyTheme(theme) {
-  if (theme === 'light' || theme === 'dark') {
-    document.documentElement.setAttribute('data-theme', theme);
-    const color = theme === 'dark' ? '#0B0C10' : '#FFFFFF';
-    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
-      m.setAttribute('content', color);
-    });
-  } else {
-    document.documentElement.removeAttribute('data-theme');
-    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
-      m.setAttribute('content', '#FFFFFF');
-    });
-  }
+  // v96 iPhone status bar: theme-color always matches light/dark (incl. system) + task tint.
+  if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+  else document.documentElement.removeAttribute('data-theme');
+  const dark = theme === 'dark' || (theme !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  const color = theme === 'light' || theme === 'dark' || dark ? (dark ? '#0B0C10' : '#FFFFFF') : '#FFFFFF';
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', color));
+  try { theme2()?.applyMood(theme2().current().mood); } catch {}
 }
+function theme2() { return window.MemoTheme || null; }
 
 function toggleTheme() {
   const currentAttr = document.documentElement.getAttribute('data-theme');
-  const isDark = currentAttr === 'dark';
+  const isDark = currentAttr === 'dark' || (!currentAttr && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
   const next = isDark ? 'light' : 'dark';
   localStorage.setItem(STORAGE_KEYS.theme, next);
   applyTheme(next);
@@ -5016,9 +5038,14 @@ async function copyText(text, label = 'Copied') {
   }
 }
 
-// Multi-step agent loop (v22): model may request tools, results feed back, max 3 tool rounds.
+// Multi-step agent loop (v97): small steps, max 8 tool calls total, approval external, undo local writes.
 async function executeAgentTool(call, { attached = [], signal } = {}) {
   const tool = String(call.tool || '');
+  if (window.MemoNext?.toolNeedsApproval(tool)) {
+    const detail = String(call.query || call.url || call.repo || '').slice(0,160);
+    const ok = window.confirm(`Memo agent wants an external tool (free, read-only):\n\n${tool}${detail?`: ${detail}`:''}\n\nApprove this one tool call?`);
+    if (!ok) return { label: `Tool: ${tool} (not approved)`, text: 'Tool not approved by user. Continue without it or give final answer.', denied:true };
+  }
   if (tool === 'web_search') {
     const query = String(call.query || '').slice(0, 300);
     if (!query) return { label: 'Tool: web search (empty query)', text: 'Tool error: empty query.' };
@@ -5066,17 +5093,18 @@ async function executeAgentTool(call, { attached = [], signal } = {}) {
       text: hits.length ? hits.slice(0, 8).join('\n\n') : 'No matches in attached files, memos, tasks, or memory.'
     };
   }
-  if (tool === 'create_task') { const title=String(call.title||call.query||'').slice(0,160); if(!title) return {label:'Tool: create task (empty)',text:'Tool error: title needed.'}; tasks.unshift({id:uid('task'),title,done:false,createdAt:Date.now()}); saveJson(STORAGE_KEYS.tasks,tasks); renderTasks?.(); return {label:`Tool: created task "${title.slice(0,50)}"`,text:`Task created: ${title}`}; }
-  if (tool === 'remember') { const m=addMemory(String(call.text||call.query||'')); return {label:'Tool: remember',text:m?`Remembered: ${m.text}`:'Could not save memory (too short/long).'}; }
+  if (tool === 'create_task') { const title=String(call.title||call.query||'').slice(0,160); if(!title) return {label:'Tool: create task (empty)',text:'Tool error: title needed.'}; const _t={id:uid('task'),title,done:false,createdAt:Date.now()}; tasks.unshift(_t); recordAgentUndo('task',_t.id,`Task: ${title}`); saveJson(STORAGE_KEYS.tasks,tasks); renderTasks?.(); return {label:`Tool: created task "${title.slice(0,50)}"`,text:`Task created: ${title}`}; }
+  if (tool === 'remember') { const m=addMemory(String(call.text||call.query||'')); if(m) recordAgentUndo('memory',m.id,`Memory: ${m.text}`); return {label:'Tool: remember',text:m?`Remembered: ${m.text}`:'Could not save memory (too short/long).'}; }
   if (tool === 'list_tasks') { const open=tasks.filter(x=>!x.done).slice(0,20); return {label:'Tool: list tasks',text:open.length?open.map(x=>'- '+x.title).join('\n'):'No open tasks.'}; }
   return { label: `Tool: ${tool} (unknown)`, text: `Tool error: unknown tool "${tool}". Available: web_search, read_url, github_repo, search_files, create_task, remember, list_tasks.` };
 }
 
 async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi, task = null }) {
   const messages = [...apiMessages];
-  for (let round = 0; round < 4; round++) {
+  let toolsUsed = 0;
+  for (let round = 0; round < 9; round++) {
     let collected = '';
-    assistantMsg.provider = round === 0 ? 'Agent thinking…' : `Agent step ${round + 1}…`;
+    assistantMsg.provider = round === 0 ? 'Agent thinking…' : `Agent step ${round + 1} · tools ${toolsUsed}/8…`;
     onUi?.();
     await streamChatCompletion({
       messages,
@@ -5086,12 +5114,12 @@ async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi,
       onMeta: (label) => { assistantMsg.provider = label; },
       onToken: (tok) => { collected += tok; }
     });
-    const calls = parseToolCalls(collected, 3);
-    if (!calls.length || round === 3) {
+    const calls = window.MemoNext ? window.MemoNext.capToolCalls(parseToolCalls(collected, 3), toolsUsed) : parseToolCalls(collected, 3).slice(0, Math.max(0, 8 - toolsUsed));
+    if (!calls.length || round === 8) {
       const finalText = stripToolCalls(collected).trim();
-      if (!finalText || (round === 3 && calls.length)) {
+      if (!finalText || (round === 8 && calls.length)) {
         assistantMsg.qualityState = 'unverified';
-        assistantMsg.qualityIssues = ['agent ran out of tool rounds without a final answer'];
+        assistantMsg.qualityIssues = ['agent reached 8-tool limit without a final answer'];
         assistantMsg.content = finalText || 'I could not finish that with the available tools. Tap Regenerate to retry.';
       } else {
         assistantMsg.content = finalText;
@@ -5104,6 +5132,7 @@ async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi,
     }
     messages.push({ role: 'assistant', content: collected });
     for (const call of calls) {
+      toolsUsed += 1;
       let result;
       try {
         result = await executeAgentTool(call, { attached, signal });
@@ -5114,7 +5143,7 @@ async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi,
       const toolFailed = /\(failed\)|Tool error|Could not read|No matches|unknown/i.test(`${result.label} ${result.text}`);
       assistantMsg.agentSteps = [
         ...(assistantMsg.agentSteps || []).filter((s) => s.kind !== 'check'),
-        { kind: 'tool', label: result.label, status: toolFailed ? 'failed' : 'done' },
+        { kind: 'tool', label: `Step ${toolsUsed}/8 · ${result.label}`, status: result.denied ? 'failed' : toolFailed ? 'failed' : 'done' },
         { kind: 'check', label: 'Check: verify answer matches request before showing', status: 'running' }
       ];
       if (result.sources?.length) {
@@ -5122,7 +5151,7 @@ async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi,
         assistantMsg.sources = [...(assistantMsg.sources || []), ...result.sources.filter((s) => s?.url && !seen.has(s.url))].slice(0, 10);
       }
       onUi?.();
-      messages.push({ role: 'user', content: `[Tool result: ${call.tool}]\n${String(result.text).slice(0, 9000)}\n\nContinue the task. Request another tool only if truly needed; otherwise give the final answer now with a brief check.` });
+      messages.push({ role: 'user', content: `[Tool result: ${call.tool}]\n${String(result.text).slice(0, 9000)}\n\nContinue in small steps. Tools used ${toolsUsed}/8. Request another tool only if truly needed; otherwise give the final answer now with a brief check.` });
     }
   }
 }
@@ -5429,6 +5458,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (slash?.text) clean = slash.text;
 
     // Agent local tools first: tasks/reminders answered instantly on-device
+    if (!window.MemoNext && /year plan|12[ -]?month plan|undo (last )?(agent|action)/i.test(clean)) { try { await Promise.race([loadLazyModules(), new Promise((res)=>setTimeout(res,3000))]); } catch {} }
     const agentCmd = parseAgentCommand(clean);
     if (agentCmd?.reply) {
       assistantMsg.provider = `${agentCmd.tool} · on this device`;
@@ -5746,7 +5776,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     assistantMsg.taskKind = taskInfo.kind;
     assistantMsg.taskTier = taskInfo.tier;
     const sysParts = [systemPromptForTask(taskInfo)];
-    if (settings.systemPrompt?.trim() && !/calm, sharp, and concise personal assistant/.test(settings.systemPrompt)) {
+    if (settings.systemPrompt?.trim() && !/calm, sharp(, and concise)? personal assistant/.test(settings.systemPrompt)) {
       sysParts.push(`User instruction: ${settings.systemPrompt.trim()}`);
     }
     if (taskInfo.tier === 'build') sysParts.push(buildScaffold(taskInfo, clean));
@@ -5760,7 +5790,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     }
     sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use exactly <script src=\"https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js\"></script> and global THREE with your own drag/zoom controls — no ES modules, no import maps, no OrbitControls import). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with normal code blocks.');
     if (settings.agentMode) {
-      sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — source cards are shown by the app.');
+      sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue in small steps, max 8 tool calls total. External tools (web_search, read_url, github_repo) need user approval each time; local create_task/remember are undoable with "undo last agent action". Also create_task {title}, remember {text}, list_tasks {}. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — source cards are shown by the app.');
     } else {
       sysParts.push('Memo tools exist (tasks, reminders, memos, GitHub read, files, builds preview, slash commands). Mention only when relevant.');
     }
@@ -7971,7 +8001,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=94','./memo-world.js?v=94','./memo-plugins.js?v=94','./memo-next.js?v=94','./memo-max.js?v=94','./memo-brain.js?v=94','./memo-ops.js?v=94','./memo-plus.js?v=94','./memo-connect.js?v=94','./sherpa-voice.js?v=94'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=97','./memo-world.js?v=97','./memo-plugins.js?v=97','./memo-next.js?v=97','./memo-max.js?v=97','./memo-brain.js?v=97','./memo-ops.js?v=97','./memo-plus.js?v=97','./memo-connect.js?v=97','./sherpa-voice.js?v=97'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -7998,7 +8028,7 @@ function init() {
   // v70 instant chat: bind + render messages first, mark ready, defer the rest.
   try {
     const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
-    if (savedTheme) applyTheme(savedTheme);
+    applyTheme(savedTheme || 'system'); window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (!localStorage.getItem(STORAGE_KEYS.theme)) applyTheme('system'); });
   } catch {}
   if (appVersionBadge) appVersionBadge.textContent = APP_VERSION;
   let bindOk=true, renderOk=true;

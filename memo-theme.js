@@ -1,4 +1,4 @@
-// Memo Ai v69 — task-adaptive colours + proactive "Ideas for you".
+// Memo Ai v96 — task-adaptive colours + proactive "Ideas for you".
 // No mascot/overlay. Works in browser (window.MemoTheme) and Node tests.
 (function (root) {
   'use strict';
@@ -45,7 +45,7 @@
   var currentMood = 'chat';
   var onIdeaCb = null;
   function isDark() {
-    try { return document.documentElement.getAttribute('data-theme') === 'dark'; } catch (e) { return false; }
+    try { var a=document.documentElement.getAttribute('data-theme'); if(a) return a==='dark'; return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches); } catch (e) { return false; }
   }
   function applyMood(mood, opts) {
     opts = opts || {};

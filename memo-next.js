@@ -1,4 +1,4 @@
-// Memo Ai v85 — next-level hub: visible planner, multi-tool one ask,
+// Memo Ai v97 — next-level hub: visible planner, multi-tool one ask,
 // self-test/health auto-fix suggestions, speed metrics, capability map.
 // Pure logic, no keys, no network. Mobile-first, free.
 (function () {
@@ -50,6 +50,8 @@
       ['Image & voice', 'free image generation, vision, dictation, voice notes, sherpa offline'],
       ['Memory & projects', 'approval-first memory, projects with instructions, people, goals'],
       ['Automations', 'tasks, reminders, push, daily briefing, bills, habits, focus'],
+      ['Year plan', '12-month small-step plan saved as memo + goal, undoable'],
+      ['Agent loop', 'small steps, max 8 tools, approval for external tools, undo local writes'],
       ['Connect', 'GitHub star/fork/Actions, Google Gmail/Calendar read-only, publish/share link'],
       ['Offline & speed', 'knowledge pack, airport codes, cached answers, local tools, speed report'],
       ['Self-test', 'health check with fix suggestions, provider speed/error log']
@@ -92,7 +94,69 @@
     if (/^(offline status|am i offline|offline mode)$/.test(t)) return 'offline';
     return '';
   }
+
+  // ---- v97 year plan: 12 months, small steps, free, on-device ----
+  var MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var PHASES=[
+    {name:'Foundation',focus:'learn basics, set up, remove blockers',step:'one 25-minute basics session'},
+    {name:'Build',focus:'make first real version, practise weekly',step:'ship one small piece'},
+    {name:'Grow',focus:'improve quality, get feedback, repeat what works',step:'one feedback + fix cycle'},
+    {name:'Mastery',focus:'polish, prove results, plan next year',step:'one showcase / review piece'}];
+  function cleanGoal(g){return String(g||'').replace(/\s+/g,' ').trim().replace(/[.?!]+$/,'').slice(0,120);}
+  function parseYearPlanCommand(text){
+    var t=String(text||'').trim();
+    var m=t.match(/^(?:please\s+)?(?:make\s+|create\s+|build\s+)?(?:a\s+)?(?:year plan|12[ -]?month plan|one[ -]?year plan|plan my year|yearly plan)(?:\s+for|\s+to)?[:\s]+(.+)$/i)
+      || t.match(/^(?:please\s+)?plan\s+(.+?)\s+(?:for\s+)?(?:a\s+)?(?:year|12 months)$/i);
+    if(!m) return null;
+    var goal=cleanGoal(m[1]); return goal.length>=3?{goal:goal}:null;
+  }
+  function buildYearPlan(goal,opts){
+    opts=opts||{}; var g=cleanGoal(goal); if(g.length<3) return null;
+    var start=opts.start instanceof Date?opts.start:new Date();
+    var months=[];
+    for(var i=0;i<12;i++){
+      var d=new Date(start.getFullYear(),start.getMonth()+i,1);
+      var phase=PHASES[Math.floor(i/3)];
+      months.push({n:i+1,label:MONTHS[d.getMonth()]+' '+d.getFullYear(),quarter:Math.floor(i/3)+1,phase:phase.name,
+        focus:phase.focus,milestone:'Month '+(i+1)+' milestone for '+g+': visible progress you can show',
+        weeklyStep:phase.step+' for '+g+' (small, repeatable)',
+        review:'End of month: keep what worked, drop what did not, adjust next month'});
+    }
+    return {goal:g,startLabel:months[0].label,endLabel:months[11].label,quarters:PHASES.map(function(p,i){return {n:i+1,name:p.name,focus:p.focus};}),months:months,
+      rules:['Small steps weekly beat big rare pushes','Review monthly, adjust freely','Free tools first; approval before anything external or paid']};
+  }
+  function formatYearPlan(plan){
+    if(!plan) return 'Tell me the goal, like "year plan for learning Galileo".';
+    var lines=['**Year plan: '+plan.goal+'**',''+plan.startLabel+' → '+plan.endLabel+' · small steps, monthly review, free first',''];
+    plan.quarters.forEach(function(q){
+      lines.push('**Q'+q.n+' '+q.name+'** — '+q.focus);
+      plan.months.filter(function(m){return m.quarter===q.n;}).forEach(function(m){
+        lines.push('- '+m.label+': '+m.weeklyStep+'. '+m.milestone+'.');
+      });
+      lines.push('');
+    });
+    lines.push('Rules: '+plan.rules.join(' · '));
+    lines.push('Saved as a memo + goal. Say "undo last agent action" to remove both.');
+    return lines.join('\n');
+  }
+  // ---- v97 agent tool loop: small steps, max 8 tools, approval external, undo ----
+  var AGENT_MAX_TOOLS=8;
+  var EXTERNAL_TOOLS={web_search:1,read_url:1,github_repo:1};
+  var LOCAL_WRITE_TOOLS={create_task:1,remember:1};
+  function isExternalTool(tool){return !!EXTERNAL_TOOLS[String(tool||'')];}
+  function toolNeedsApproval(tool){return isExternalTool(tool);}
+  function capToolCalls(calls,used){
+    var left=Math.max(0,AGENT_MAX_TOOLS-Math.max(0,Number(used)||0));
+    return (Array.isArray(calls)?calls:[]).slice(0,left);
+  }
+  function agentLoopState(used){var u=Math.max(0,Number(used)||0);return {used:u,max:AGENT_MAX_TOOLS,left:Math.max(0,AGENT_MAX_TOOLS-u),done:u>=AGENT_MAX_TOOLS};}
+  function makeUndo(kind,id,label){return {kind:String(kind||''),id:String(id||''),label:String(label||kind||'action').slice(0,120),at:Date.now()};}
+  function pushUndo(stack,entry){var s=(Array.isArray(stack)?stack:[]).filter(function(x){return x&&x.id;});if(entry&&entry.id)s.unshift(entry);return s.slice(0,20);}
+  function popUndo(stack){var s=Array.isArray(stack)?stack.slice():[];return {entry:s.shift()||null,stack:s};}
   window.MemoNext = { splitMultiAsk: splitMultiAsk, classify: classify, isComplex: isComplex,
     planSteps: planSteps, capabilityMap: capabilityMap, speedMetrics: speedMetrics,
-    selfTest: selfTest, command: command };
+    selfTest: selfTest, command: command, buildYearPlan: buildYearPlan, formatYearPlan: formatYearPlan,
+    parseYearPlanCommand: parseYearPlanCommand, AGENT_MAX_TOOLS: AGENT_MAX_TOOLS, isExternalTool: isExternalTool,
+    toolNeedsApproval: toolNeedsApproval, capToolCalls: capToolCalls, agentLoopState: agentLoopState,
+    makeUndo: makeUndo, pushUndo: pushUndo, popUndo: popUndo };
 })();
