@@ -57,6 +57,15 @@ jobs:
           if (!stamped) throw new Error('No version stamps were applied');
           if (unstamped.length) throw new Error(`Unstamped version(s) remain: ${unstamped.join(', ')}`);
           const missingImports = [];           for (const f of fs.readdirSync('_site').filter((n) => /\.(html|js)$/.test(n)).map((n) => `_site/${n}`)) {             const content = fs.readFileSync(f, 'utf8');             for (const m of content.matchAll(/(?:src|href)=["']([^"']+)["']|import\s*\(\s*["'`]([^"'`]+)["'`]|(?:from|import)\s+["']([^"']+)["']/g)) {               const ref = (m[1] || m[2] || m[3] || '').split(/[?#]/)[0];               if (!ref || /^(?:https?:|data:|blob:|mailto:|#|\/\/)/.test(ref) || ref.includes('${')) continue;               const local = ref.replace(/^\.\//, '').replace(/^\//, '').replace(/^memo-ai\//, '');               if (/\.(?:js|css|webmanifest|png|svg|ico)$/.test(local) && !fs.existsSync(`_site/${local}`)) missingImports.push(`${f}: ${ref}`);             }           }           if (missingImports.length) throw new Error(`Import guard: missing local file(s): ${missingImports.join(', ')}`);           console.log(`Import guard passed: all local imports/scripts exist in _site`);           console.log(`Stamped deploy version: ${baseVer} -> ${buildVer} (${stamped} stamp(s))`);
+          const quality = fs.readFileSync('_site/quality.js', 'utf8');
+          const app = fs.readFileSync('_site/app.js', 'utf8');
+          if (!quality.includes('export function exactLocalBuild') || !quality.includes("['tetris', /\\btetris\\b/]") || !app.includes('exactLocalBuild(clean)')) throw new Error('Tetris guard: exact Tetris intercept missing (exactLocalBuild/tetris)');
+          const swCode = sw.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+          if (/\.addAll\s*\(|precache/i.test(swCode)) throw new Error('Service-worker guard: precache lock-in returned');
+          const fetchAt = swCode.indexOf('fetch(');
+          const cacheMatchAt = swCode.search(/caches\.match\s*\(/);
+          if (/respondWith\s*\(\s*caches\.match/.test(swCode) || (cacheMatchAt !== -1 && (fetchAt === -1 || cacheMatchAt < fetchAt))) throw new Error('Service-worker guard: cache-first lock-in returned');
+          console.log('Tetris/service-worker guard passed: exact Tetris intercept present, no precache/cache-first lock-in');
           EOF
       - name: Upload static site artifact
         uses: actions/upload-pages-artifact@v4
