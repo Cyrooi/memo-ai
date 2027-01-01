@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=82';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=83';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=82';
+} from './web-tools.js?v=83';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=82';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=82';
+} from './agent-tools.js?v=83';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=83';
 
-const APP_VERSION = 'v82';
+const APP_VERSION = 'v83';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -1146,6 +1146,27 @@ function renderHealthPanel() {
       : '<p class="field-hint">No provider calls logged yet this session.</p>';
   } catch { healthPanelEl.innerHTML = '<p class="field-hint">Health log unavailable.</p>'; }
 }
+
+function memoNextState() {
+  let keysReady = 0;
+  try { keysReady = document.querySelectorAll('[data-provider-ready="1"]').length; } catch {}
+  if (!keysReady) { try { const v = JSON.parse(localStorage.getItem('memo-ai:v1:keyVault') || '{}'); keysReady = Object.keys(v.providers || {}).length; } catch {} }
+  let storageOk = true; try { localStorage.setItem('memo-ai:v83:probe','1'); localStorage.removeItem('memo-ai:v83:probe'); } catch { storageOk = false; }
+  let google = false; try { google = Boolean(localStorage.getItem(STORAGE_KEYS.googleClientId)); } catch {}
+  const h = window.MemoOps?.summarizeHealth?.() || {};
+  return { online: navigator.onLine, keysReady, storageOk,
+    pushReady: 'Notification' in window && Notification.permission === 'granted',
+    github: Boolean(getGithubToken()), google,
+    backend: Boolean(getWorkerConfig?.().key), pendingMemory: loadPendingMemories().length,
+    recentErrors: Object.values(h.providers || {}).reduce((a,v)=>a+(v.errors||0),0) };
+}
+function renderNextPanel() {
+  const elx = document.getElementById('nextPanel'); if (!elx || !window.MemoNext) return;
+  const report = window.MemoNext.selfTest(memoNextState());
+  const caps = window.MemoNext.capabilityMap().map(([a,b])=>`<div class="memory-row"><span class="memory-text"><strong>${escapeHtml(a)}</strong> — ${escapeHtml(b)}</span></div>`).join('');
+  elx.innerHTML = `<p class="field-hint">Self-test <strong>${report.score}/100</strong> · ${navigator.onLine ? '🟢 online' : '🔴 offline — local tools still work'}</p>` +
+    report.fixes.map((c)=>`<div class="memory-row"><span class="memory-text">⚠️ ${escapeHtml(c.name)} — ${escapeHtml(c.fix)}</span></div>`).join('') + caps;
+}
 function logProviderEvent(ok, label, startedAt, error) {
   try { window.MemoOps?.logEvent({ type: 'provider', provider: String(label || 'Memo Ai').split('·')[0].trim(), ok, latencyMs: startedAt ? Date.now() - startedAt : undefined, error: error ? String(error.message || error) : undefined }); } catch {}
 }
@@ -1464,7 +1485,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=82' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=83' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2121,7 +2142,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=82' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=83' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2417,7 +2438,8 @@ async function fetchGitHubRepoContext(owner, repo, signal) {
   return { context: lines.join('\n'), source: { title: meta.full_name, url: meta.html_url, domain: 'github.com' } };
 }
 function buildAgentPlan(clean, { hasFiles = false, github = null, wantSearch = false, localTool = '' } = {}) {
-  if (!settings.agentMode) return [];
+  if (!settings.agentMode && !window.MemoNext?.isComplex(clean)) return [];
+  if (window.MemoNext?.isComplex(clean)) { const ps = window.MemoNext.planSteps(clean, { hasFiles }); if (localTool) ps.splice(1,0,{kind:'tool',label:`Tool: ${localTool} (on this device)`,status:'running'}); return ps; }
   try {
     const plan = window.MemoBrain?.planTask(clean);
     if (plan?.steps?.length) return plan.steps.map((st) => ({ kind: st.tool === 'planner' ? 'plan' : st.tool === 'reviewer' ? 'check' : 'tool', label: st.label + (st.needsApproval ? ' — needs your approval' : ''), status: 'running', needsApproval: Boolean(st.needsApproval) }));
@@ -3621,7 +3643,7 @@ function getCompletionTargets(task = null) {
 const STREAM_TTFB_TIMEOUT_MS = 10000;
 const STREAM_FIRST_TOKEN_TIMEOUT_MS = 12000; // v49: slow first token -> auto-switch provider
 const STREAM_IDLE_TIMEOUT_MS = 30000;
-const HEDGE_DELAY_MS = 900; // v82 speed: race sooner, first token wins
+const HEDGE_DELAY_MS = 900; // v83 speed: race sooner, first token wins
 const MAX_RACE_ATTEMPTS = 3;
 
 async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
@@ -5396,7 +5418,60 @@ async function sendMessage(text, { allowStop = false } = {}) {
     // v75: airport codes answered locally, instant, never provider error.
     // v80 world-data hub: live weather/currency/country/time/news/airport
     // direct mobile answers with sources, free no-key APIs, model fallback.
-    // v82 plugins: live social / reach research / skill scout / active learning
+    // v83 plugins: live social / reach research / skill scout / active learning
+    // v83 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
+    const nextCmd = !attached.length ? window.MemoNext?.command(clean) : '';
+    if (nextCmd) {
+      assistantMsg.agentSteps = window.MemoNext.planSteps(clean);
+      if (nextCmd === 'capabilities') {
+        assistantMsg.provider = 'Memo Next · on this device';
+        assistantMsg.content = '**What Memo can do**\n' + window.MemoNext.capabilityMap().map(([a,b]) => `- **${a}** — ${b}`).join('\n') + '\n\nTry one ask with many jobs: "weather in Chennai + 100 USD to INR + Chennai airport code". Say **self test** anytime.';
+      } else if (nextCmd === 'speed') {
+        const samples = chat.messages.filter((m) => m.role === 'assistant' && Number(m.elapsedMs) > 0).map((m) => ({ ms: m.elapsedMs, provider: m.provider }));
+        assistantMsg.provider = 'Memo Next · speed';
+        assistantMsg.content = '⚡ **Speed report**\n' + window.MemoNext.speedMetrics(samples).text;
+      } else if (nextCmd === 'offline') {
+        assistantMsg.provider = 'Memo Next · offline';
+        assistantMsg.content = navigator.onLine ? '🟢 Online. If data drops, Memo still answers from knowledge pack, airport codes, cached answers, tasks/reminders/memory and local tools.' : '🔴 Offline now. Still working: knowledge pack, airport codes, cached answers, tasks, reminders, memory, calculator and saved chats. Live search/models need data.';
+      } else {
+        const st = memoNextState();
+        const report = window.MemoNext.selfTest(st);
+        assistantMsg.provider = 'Memo Next · self-test';
+        assistantMsg.content = (nextCmd === 'connect' ? '🔌 **Connect status**\n' : `🧪 **Self-test ${report.score}/100** (${report.passed}/${report.total})\n`) +
+          report.checks.map((c) => `${c.ok ? '✅' : '⚠️'} ${c.name}${c.ok ? '' : ' — ' + c.fix}`).join('\n');
+      }
+      assistantMsg.agentSteps = assistantMsg.agentSteps.map((x) => ({ ...x, status: 'done' }));
+      assistantMsg.pending = false;
+      return;
+    }
+    const multiParts = !attached.length ? (window.MemoNext?.splitMultiAsk(clean) || []) : [];
+    if (multiParts.length > 1) {
+      const toolParts = multiParts.filter((p) => window.MemoWorld?.detect(p) || window.MemoPlugins?.detect(p) || ['local','memory','world'].includes(window.MemoNext.classify(p)) || lookupAirportCode(p)); // classify only: parsing here would create tasks twice
+      if (toolParts.length >= 2) {
+        assistantMsg.provider = 'Memo Next · multi-tool working…';
+        assistantMsg.agentSteps = window.MemoNext.planSteps(clean);
+        if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
+        const out = []; const srcs = [];
+        for (const part of multiParts) {
+          try {
+            let hit = null;
+            const local = parseAgentCommand(part)?.reply || parseMemoryCommand(part)?.reply;
+            if (local) hit = { content: local };
+            else if (lookupAirportCode(part)) hit = { content: lookupAirportCode(part) };
+            else if (window.MemoWorld?.detect(part)) hit = await window.MemoWorld.answer(part, { signal: controller.signal });
+            else if (window.MemoPlugins?.detect(part)) hit = await window.MemoPlugins.answer(part, { signal: controller.signal });
+            if (hit?.content) { out.push(`**${part}**\n${hit.content}`); srcs.push(...(hit.sources || [])); }
+            else out.push(`**${part}**\nAsk this separately for a full model answer.`);
+          } catch (e) { out.push(`**${part}**\n⚠️ ${e.message || 'tool busy'} — retry this part.`); }
+        }
+        assistantMsg.provider = 'Memo Next · multi-tool';
+        assistantMsg.content = out.join('\n\n');
+        assistantMsg.sources = srcs;
+        assistantMsg.agentSteps = assistantMsg.agentSteps.map((x) => ({ ...x, status: 'done' }));
+        assistantMsg.pending = false;
+        return;
+      }
+    }
     if (!attached.length && window.MemoPlugins?.detect(clean)) {
       assistantMsg.provider = 'Memo Plugins · working…';
       if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
@@ -5997,7 +6072,8 @@ function toggleDictation(targetTextarea, btn) {
 function renderSettingsForm() {
   renderMemorySettings();
   renderPendingMemories();
-  renderHealthPanel();
+  renderHealthPanel(); renderNextPanel();
+  document.getElementById('runSelfTestBtn')?.addEventListener('click', () => { renderNextPanel(); showToast('Self-test done — see Next level panel'); });
   renderStorageUsage();
   const mode = settings.mode || 'instant';
   const modeMap = [
@@ -7835,7 +7911,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=82','./memo-ops.js?v=82','./memo-plus.js?v=82','./memo-connect.js?v=82','./sherpa-voice.js?v=82'];
+const LAZY_MODULES = ['./memo-brain.js?v=83','./memo-ops.js?v=83','./memo-plus.js?v=83','./memo-connect.js?v=83','./sherpa-voice.js?v=83'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -7851,7 +7927,7 @@ function loadLazyModules() {
       });
     }
     try { handleGoogleRedirect(); } catch {}
-    try { renderHealthPanel(); renderPendingMemories(); } catch {}
+    try { renderHealthPanel(); renderPendingMemories(); renderNextPanel(); } catch {}
   })();
   return lazyModulesPromise;
 }
