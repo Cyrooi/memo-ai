@@ -1,4 +1,4 @@
-// Memo Ai v64 quality system: task-aware free-model routing, strict
+// Memo Ai v72 quality system: task-aware free-model routing, strict
 // build/answer gates, scaffolds, deterministic fallbacks.
 // Rule (Mukthar, 2027-01-01): one more scrap result presented as done is
 // not acceptable. Weak/fast models are for trivial chat only; a failed
@@ -22,8 +22,7 @@ export const TASK_LADDERS = {
     ['google', 'gemini-flash-latest'],
     ['openrouter', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
     ['cerebras', 'llama-3.3-70b'],
-    ['cohere', 'command-a-plus-05-2026'],
-    ['openrouter', 'openrouter/free']
+    ['cohere', 'command-a-plus-05-2026']
   ],
   code: [
     ['openrouter', 'recursive/flint-v1.1:free'],
@@ -47,7 +46,6 @@ export const TASK_LADDERS = {
     ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
     ['openrouter', 'z-ai/glm-5.3:free'],
     ['groq', 'openai/gpt-oss-120b'],
-    ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
     ['google', 'gemini-flash-latest']
   ],
   vision: [
@@ -55,21 +53,18 @@ export const TASK_LADDERS = {
     ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'],
     ['openrouter', 'nvidia/nemotron-3.5-super-vl:free'],
     ['openrouter', 'particle-ai/particle-1:free'],
-    ['openrouter', 'google/gemma-4-31b-it:free'],
-    ['google', 'gemini-flash-lite-latest']
+    ['openrouter', 'google/gemma-4-31b-it:free']
   ],
   writing: [
     ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
     ['openrouter', 'z-ai/glm-5.3:free'],
     ['groq', 'openai/gpt-oss-120b'],
-    ['google', 'gemini-flash-latest'],
-    ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b']
+    ['google', 'gemini-flash-latest']
   ],
   translate: [
-    ['groq', 'qwen/qwen3.8-27b'],
-    ['google', 'gemini-flash-lite-latest'],
-    ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
-    ['groq', 'openai/gpt-oss-120b']
+    ['groq', 'openai/gpt-oss-120b'],
+    ['google', 'gemini-flash-latest'],
+    ['groq', 'qwen/qwen3.8-27b']
   ],
   longctx: [
     ['google', 'gemini-flash-latest'],
@@ -78,12 +73,12 @@ export const TASK_LADDERS = {
     ['openrouter', 'prime-intellect/intellect-4:free']
   ],
   standard: [
-    ['nvidia', 'nvidia/nemotron-3.5-lightning-30b-a3b'],
-    ['groq', 'qwen/qwen3.8-27b'],
     ['groq', 'openai/gpt-oss-120b'],
-    ['cerebras', 'llama-3.3-70b'],
-    ['mistral', 'mistral-small-latest'],
-    ['llm7', 'gemma4:31b']
+    ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
+    ['nvidia', 'moonshotai/kimi-k3.1-pro'],
+    ['openrouter', 'z-ai/glm-5.3:free'],
+    ['groq', 'qwen/qwen3.8-27b'],
+    ['google', 'gemini-flash-latest']
   ],
   trivial: [
     ['groq', 'openai/gpt-oss-20b'],
@@ -123,7 +118,7 @@ export function isKnownFreeModel(providerId, model) {
   return KNOWN_FREE.get(providerId)?.has(m) || false;
 }
 export function isWeakModel(model) {
-  return /gpt-oss-20b|flash-lite|nano|lfm-3-1\.7b|lightning-30b/i.test(String(model || ''));
+  return /gpt-oss-20b|flash-lite|nano|lfm-3-1\.7b|lightning|kilo-auto|openrouter\/free|mistral-small|llama-3\.2-[13]b|gemma-3-[14]b/i.test(String(model || ''));
 }
 const VISION_MODELS = new Set(TASK_LADDERS.vision.map(([p, m]) => `${p}::${m}`));
 export function isVisionModel(providerId, model) {
@@ -198,7 +193,7 @@ export function classifyTask(text = '', opts = {}) {
   const writing = /\b(write|draft|compose|rewrite)\b[^.]{0,40}\b(email|essay|poem|story|resume|cv|cover letter|complaint|letter|speech|caption|bio|summary|copy|content)\b/.test(lower)
     || /\b(essay|cover letter|resume summary)\b/.test(lower);
   if (writing) return { tier: 'complex', kind: 'writing', reason: 'writing' };
-  const complexWords = /\b(compare|analyse|analyze|strategy|plan|pros and cons|step by step|research|architecture|optimise|optimize|business|itinerary|in detail|detailed|explain|how does|how do|why does|why is|why are|should i|loan|medicine|legal|proof|solve)\b/.test(lower);
+  const complexWords = /\b(compare|difference between|how to|steps to|recipe|best |grammar|improve this|galileo|analyse|analyze|strategy|plan|pros and cons|step by step|research|architecture|optimise|optimize|business|itinerary|in detail|detailed|explain|how does|how do|why does|why is|why are|should i|loan|medicine|legal|proof|solve)\b/.test(lower);
   if (complexWords || fileChars > 3000 || t.length > 600) {
     return { tier: 'complex', kind: fileChars > 3000 ? 'longctx' : 'complex', reason: 'complex' };
   }
@@ -209,7 +204,7 @@ export function classifyTask(text = '', opts = {}) {
     return { tier: 'trivial', kind: 'chat', reason: 'trivial' };
   }
   if (t.length <= 60 && /^(what is|who is|when is|where is|capital of|meaning of)\b/.test(lower)) {
-    return { tier: 'trivial', kind: 'chat', reason: 'short factual' };
+    return { tier: 'standard', kind: 'chat', reason: 'short factual (strong model / knowledge pack)' };
   }
   return { tier: 'standard', kind: 'chat', reason: 'standard' };
 }
@@ -223,19 +218,19 @@ export function modelsForTask(providerId, task, userOverride = '', defaultModel 
   // Strict free-only: an unknown/paid override never leads, never runs.
   const override = isKnownFreeModel(providerId, userOverride) ? String(userOverride).trim() : '';
   if (override && !(tier !== 'trivial' && isWeakModel(override))) push(override);
-  ladder.forEach(push);
-  if (override) push(override);
-  if (defaultModel && isKnownFreeModel(providerId, defaultModel)) push(defaultModel);
+  ladder.filter(m=>tier==='trivial'||!isWeakModel(m)).forEach(push);
+  if (override && (tier === 'trivial' || !isWeakModel(override))) push(override);
+  if (defaultModel && isKnownFreeModel(providerId, defaultModel) && (tier==='trivial'||!isWeakModel(defaultModel))) push(defaultModel);
   if (!out.length && defaultModel) push(defaultModel);
-  const cap = tier === 'build' ? 4 : tier === 'complex' ? 3 : tier === 'standard' ? 2 : 1;
+  const cap = tier === 'build' ? 4 : tier === 'complex' ? 3 : tier === 'standard' ? 3 : 1;
   return out.slice(0, cap);
 }
 
 // Per-task system prompt: compact core + rubric. Replaces generic filler.
 export function systemPromptForTask(task = {}) {
   const core = [
-    'You are Memo Ai. Give the best useful result, not a generic one.',
-    '- Start with the direct answer or the built result. Match the user language, format and length asked.',
+    'You are Memo Ai. Answer like a sharp expert: direct, concrete, useful. No generic AI filler.',
+    '- First line = direct answer/result. No Sure/Certainly/Great question. Match user language, format, length. Simple English if user writes simple English.',
     '- Be concrete: names, numbers, steps, examples. No filler, no repetition, no "as an AI".',
     '- State important assumptions. If uncertain, say what is uncertain; never invent facts, citations, prices, dates or availability.',
     '- Before finishing, silently check: exact question answered? numbers/dates consistent? anything unsupported or missing?'
@@ -413,7 +408,7 @@ export function assessAnswerQuality(text = '', task = {}, sourceCount = 0) {
   if (!s) return { ok: false, score: 0, issues: ['empty answer'], hard: ['empty answer'] };
   const kind = task.kind || 'chat';
   const thinAt = ['complex', 'code', 'writing', 'longctx'].includes(kind) ? 350
-    : kind === 'browse' ? 120 : task.tier === 'complex' ? 350 : 0;
+    : kind === 'browse' ? 120 : task.tier === 'complex' ? 350 : task.tier === 'standard' ? 40 : 0;
   if (thinAt && s.length < thinAt) fail(`answer too short/thin for this task (${s.length} chars)`, 35, true);
   if (/as an ai|i (?:cannot|can't|can not) (?:browse|access|check)|no (?:internet|real-time) (?:access|data|information)|knowledge cutoff/i.test(s)) {
     fail('false capability refusal', 45, true);
@@ -439,9 +434,13 @@ export function assessAnswerQuality(text = '', task = {}, sourceCount = 0) {
   const counts = {};
   for (const x of sentences) counts[x] = (counts[x] || 0) + 1;
   if (Object.values(counts).some((n) => n >= 3)) fail('repetition loop', 35, true);
-  if (/\b(in conclusion|it is important to note|delve into|furthermore, it is)\b/i.test(s) && s.length < 600) {
-    fail('generic filler instead of concrete detail', 15);
+  if (/\b(in conclusion|it is important to note|delve into|furthermore, it is|great question|i hope this helps|let me know if you|feel free to ask|in today's fast-paced world|when it comes to|it's worth noting|overall,|in summary,)\b/i.test(s)) {
+    fail('generic filler instead of concrete detail', 20);
   }
+  if (/^(sure|certainly|absolutely|of course)[!.]?\s/i.test(s)) fail('filler opening, answer directly', 15);
+  if (/\b(various|many different|a wide range of|numerous) (factors|things|aspects|options)\b/i.test(s) && !/\d/.test(s)) fail('vague answer with no concrete detail', 20);
+  if ((s.match(/\b(maybe|possibly|probably|might|could be)\b/gi)||[]).length>=4) fail('too much hedging, be direct', 15);
+  if (/\[insert|\bTODO\b|placeholder|lorem ipsum/i.test(s)) fail('placeholder text', 40, true);
   score = Math.max(0, score);
   return { ok: score >= 85 && hard.length === 0, score, issues, hard };
 }

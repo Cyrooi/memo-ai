@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=71';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=72';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=71';
+} from './web-tools.js?v=72';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=71';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=71';
+} from './agent-tools.js?v=72';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=72';
 
-const APP_VERSION = 'v71';
+const APP_VERSION = 'v72';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -1463,7 +1463,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=71' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=72' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2120,7 +2120,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=71' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=72' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3441,10 +3441,12 @@ function buildInstantTargets(chosen = 'auto', isBackup = false, task = null) {
       .map((p, idx) => ({ p, s: score(p, idx) }))
       .sort((a, b) => a.s - b.s)
       .map((x) => x.p);
-    if (task && (task.tier === 'build' || task.tier === 'complex')) {
-      // Quality first for hard tasks: Nemotron/Kilo routers before weak keyless.
-      const qRank = { 'kilo-nemotron': 0, 'kilo-auto': 1, 'kilo-router': 2, 'ovh-llama': 3, 'ovh-qwen': 4, 'pollinations': 5 };
-      ordered.sort((a, b) => (qRank[a.id] ?? 9) - (qRank[b.id] ?? 9));
+    if (task && task.tier !== 'trivial') {
+      // v72: quality first for EVERY non-trivial task. Llama-70B/Qwen-27B
+      // keyless before unknown routers; pollinations (weak/unknown) excluded.
+      const qRank = { 'ovh-llama': 0, 'ovh-qwen': 1, 'kilo-auto': 2, 'kilo-router': 3, 'kilo-nemotron': 4 };
+      ordered = ordered.filter((p) => p.id === 'ovh-llama' || p.id === 'ovh-qwen')
+        .sort((a, b) => (qRank[a.id] ?? 9) - (qRank[b.id] ?? 9));
     }
   }
   return ordered.map((p) => ({
@@ -3482,25 +3484,22 @@ function getCompletionTargets(task = null) {
     return buildInstantTargets(chosen, false, task);
   }
 
-  if (settings.mode === 'freellmapi') {
+  // v72 FreeLLMAPI aggregation: built-in Mini FreeLLMAPI key pool is
+  // PRIMARY. A configured laptop FreeLLMAPI endpoint is an extra target
+  // after the pool, never the only route. localhost on phone = phone
+  // itself, so it is skipped unless Memo itself runs on localhost.
+  const gatewayTarget = () => {
     const base = normalizeBaseUrl(settings.gatewayUrl);
-    if (!base) {
-      throw new Error('Open Setup and enter your FreeLLMAPI server URL.');
-    }
+    if (!base) return null;
+    if (/localhost|127\.0\.0\.1/.test(base) && !IS_LOCAL_PROXY_HOST) return null;
     const headers = { 'Content-Type': 'application/json' };
-    if (settings.gatewayKey.trim()) {
-      headers.Authorization = `Bearer ${settings.gatewayKey.trim()}`;
-    }
-    return [
-      {
-        id: 'freellmapi',
-        cooldownKey: 'freellmapi',
-        label: 'FreeLLMAPI',
-        url: `${base}/chat/completions`,
-        model: chosen || 'auto',
-        headers
-      }
-    ];
+    if (settings.gatewayKey.trim()) headers.Authorization = `Bearer ${settings.gatewayKey.trim()}`;
+    return { id: 'freellmapi', cooldownKey: 'freellmapi', label: 'FreeLLMAPI (laptop)', url: `${base}/chat/completions`, model: 'auto', headers };
+  };
+  if (settings.mode === 'freellmapi' && !getConfiguredDirectProviders().length) {
+    const gw = gatewayTarget();
+    if (gw) return [gw, ...buildInstantTargets('auto', true, task)];
+    return buildInstantTargets('auto', true, task);
   }
 
   // Mini FreeLLMAPI (Key Pool mode): rotate keys per provider + priority chain + cooldown sorting + optional Free Instant backup
@@ -3562,6 +3561,8 @@ function getCompletionTargets(task = null) {
   poolTargets.sort((a, b) =>
     ((a.qualityRank + (a.cooling ? 6 : 0)) - (b.qualityRank + (b.cooling ? 6 : 0))));
 
+  const gw = gatewayTarget();
+  if (gw && (settings.mode === 'freellmapi' || settings.gatewayKey.trim())) poolTargets.push(gw);
   if (settings.fallbackToInstant !== false) {
     return [...poolTargets, ...buildInstantTargets('auto', true, task)];
   }
@@ -3614,7 +3615,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
   };
   // Hedge only keyless Free Instant auto mode; Key Pool / FreeLLMAPI stay
   // sequential so the user's own key quota is never doubled.
-  const race = settings.mode === 'instant' && (settings.selectedModel || 'auto') === 'auto' && targets.length > 1;
+  const race = settings.mode === 'instant' && (settings.selectedModel || 'auto') === 'auto' && targets.length > 1 && (!task || task.tier === 'trivial');
 
   return new Promise((resolve, reject) => {
     const errors = [];
@@ -3696,7 +3697,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       };
       // v49 auto-switch: until first token, deadline is total elapsed, not per-read.
       const armFirstTokenTimeout = () => {
-        const budget = task && (task.tier === 'build' || task.tier === 'complex') ? 60000 : STREAM_FIRST_TOKEN_TIMEOUT_MS;
+        const budget = task && task.tier !== 'trivial' ? 45000 : STREAM_FIRST_TOKEN_TIMEOUT_MS;
         const left = budget - (performance.now() - startedAt);
         armTimeout(Math.max(1, left), `${target.label}: slow first token (>${STREAM_FIRST_TOKEN_TIMEOUT_MS / 1000}s), auto-switching`);
       };
@@ -3731,7 +3732,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       try {
         // Best free models are slower to first token. 12s was switching away
         // from them to weak fast models; hard tasks now wait for quality.
-        armTimeout(hardTask ? 45000 : STREAM_TTFB_TIMEOUT_MS, `Request timed out after ${(hardTask ? 45000 : STREAM_TTFB_TIMEOUT_MS) / 1000}s`);
+        armTimeout(task && task.tier !== 'trivial' ? 45000 : STREAM_TTFB_TIMEOUT_MS, `Request timed out after ${(task && task.tier !== 'trivial' ? 45000 : STREAM_TTFB_TIMEOUT_MS) / 1000}s`);
         const res = await fetch(target.url, {
           method: 'POST',
           headers: target.headers,
@@ -3740,7 +3741,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
             model: target.model,
             messages: messagesFor(target),
             stream: true,
-            temperature: task?.tier === 'build' ? 0.35 : task?.tier === 'complex' ? (task.kind === 'writing' ? 0.6 : 0.35) : task?.tier === 'trivial' ? 0.3 : 0.55,
+            temperature: task?.tier === 'build' ? 0.35 : task?.tier === 'complex' ? (task.kind === 'writing' ? 0.6 : 0.35) : task?.tier === 'trivial' ? 0.3 : 0.4,
             max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : 12000) : task?.tier === 'complex' ? 6000 : 3000,
             ...(target.id === 'groq' && /gpt-oss/.test(target.model)
               ? { reasoning_effort: task?.tier === 'trivial' ? 'low' : 'medium' } : {}),
@@ -5070,17 +5071,22 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
     assistantMsg.error = true;
     return;
   }
-  // Complex / browsing: best model first, reviewer pass only when needed.
+  // v72: EVERY non-trivial answer: best model draft -> gate (high bar
+  // 92) -> reviewer rewrite with different model, up to 2 reviews.
   setStatus(task.kind === 'browse' ? 'Writing answer with best free model…' : 'Thinking with best free model…');
-  const first = await collect(apiMessages, null);
-  const gate = assessAnswerQuality(first.text, task, assistantMsg.sources?.length || 0);
-  if (gate.ok) {
+  let first = await collect(apiMessages, null);
+  let gate = assessAnswerQuality(first.text, task, assistantMsg.sources?.length || 0);
+  if (first.winner?.truncated) { gate.ok = false; gate.score = Math.min(gate.score, 40); gate.issues.push('answer was cut off'); }
+  if (gate.ok && gate.score >= 92) {
     assistantMsg.content = first.text;
-    assistantMsg.provider = first.meta || assistantMsg.provider;
+    assistantMsg.provider = `${first.meta || 'Best free model'} · quality ✓ ${gate.score}/100`;
+    assistantMsg.qualityState = 'passed';
     return;
   }
-  setStatus('Checking answer… improving with another model…');
-  const exclude = new Set(first.winner ? [`${first.winner.providerId}::${first.winner.model}`] : []);
+  const excludeAll = new Set(first.winner ? [`${first.winner.providerId}::${first.winner.model}`] : []);
+  for (let reviewPass = 1; reviewPass <= 2; reviewPass++) {
+  setStatus(`Checking answer (${gate.score}/100)… improving with another model…`);
+  const exclude = excludeAll;
   try {
     const sourceList = (assistantMsg.sources || []).map((src, i) =>
       `[${i + 1}] ${src.title || src.domain || 'Source'} — ${String(src.snippet || src.excerpt || '').slice(0, 500)}`).join('\n');
@@ -5093,15 +5099,26 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
     assistantMsg.content = useReviewed ? reviewed.text : first.text;
     assistantMsg.provider = (useReviewed ? reviewed.meta : first.meta) || assistantMsg.provider;
     const finalGate = useReviewed ? gate2 : gate;
-    if (!finalGate.ok) {
-      assistantMsg.qualityState = 'unverified';
-      assistantMsg.qualityIssues = finalGate.issues;
-    } else {
+    if (finalGate.ok && finalGate.score >= 92) {
       assistantMsg.qualityState = 'passed';
+      assistantMsg.provider = `${assistantMsg.provider || 'Best free model'} · quality ✓ ${finalGate.score}/100`;
+      return;
     }
+    if (reviewPass === 2) {
+      assistantMsg.qualityState = finalGate.ok ? 'passed' : 'unverified';
+      assistantMsg.qualityIssues = finalGate.issues;
+      return;
+    }
+    if (reviewed.winner) excludeAll.add(`${reviewed.winner.providerId}::${reviewed.winner.model}`);
+    first = { text: assistantMsg.content, meta: assistantMsg.provider, winner: useReviewed ? reviewed.winner : first.winner };
+    gate = finalGate;
   } catch {
     assistantMsg.content = first.text;
     assistantMsg.provider = first.meta || assistantMsg.provider;
+    assistantMsg.qualityState = 'unverified';
+    assistantMsg.qualityIssues = gate.issues;
+    return;
+  }
   }
 }
 
@@ -5245,6 +5262,28 @@ async function sendMessage(text, { allowStop = false } = {}) {
       return;
     }
     if (memCmd?.saved) showToast('Saved to memory');
+    // v72 instant local answers: knowledge pack + passed-answer cache.
+    // No network, no tokens, ~0ms. Only plain questions, no attachments.
+    if (!attached.length && clean.length <= 220 && !/\b(today|latest|news|price|weather|now)\b/i.test(clean)) {
+      try {
+        const hit = window.MemoKnowledge?.lookup(clean);
+        if (hit && hit.score >= 10) {
+          assistantMsg.provider = 'Memo Knowledge · instant, on this device';
+          assistantMsg.content = hit.a;
+          assistantMsg.pending = false;
+          return;
+        }
+        const cache = loadJson('memo-ai:v72:answerCache', {});
+        const key = clean.toLowerCase().replace(/\s+/g, ' ').trim();
+        const cached = cache[key];
+        if (cached && Date.now() - cached.at < 7 * 864e5) {
+          assistantMsg.provider = 'Memo cache · instant';
+          assistantMsg.content = cached.text;
+          assistantMsg.pending = false;
+          return;
+        }
+      } catch {}
+    }
 
     // Direct zero-key image generation (including "try again" right after an image request)
     const directImageReq = isImageGenerationRequest(clean);
@@ -5420,7 +5459,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (settings.agentMode) {
       sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue, max 3 rounds. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — source cards are shown by the app.');
     } else {
-      sysParts.push('Memo Ai tools available to the user: tasks ("add task …"), reminders ("remind me to … in 30 minutes"), public GitHub repo reading, approval-first GitHub write in Settings (never write without the user approval dialog), calendar .ics import/export, daily briefing, text/PDF/image(OCR) file attachment (paperclip), Run buttons on JavaScript/Python code blocks, HTML builds auto-run as a live preview artifact (code hidden behind a Code button, auto-saved to Artifacts, with Open/Download), Listen voice output, Export project .zip on code replies, Edit (on your messages) / Regenerate (on replies), and Branch on any message (forks a new chat from that point, original kept) plus Duplicate in the chat menu, and follow-up suggestion chips under your latest reply (tap to continue), 👍 Helpful / 👎 Not helpful feedback on replies that steers the next reply, and slash commands (type / for /briefing /task /remind /image /search /explain /code /prompts /artifacts /saved /checklists /focus /reading /readlater /expenses /expense /people /person /countdowns /countdown /bills /bill /help), a prompt library (bookmark button: built-in templates plus prompts saved on-device, picking one only fills the composer), and goals (\"add goal …\", \"my goals\", \"goal 1 50% note\", \"done goal 1\" — tracked on-device with progress % and a log, shown in Tasks and the daily briefing), and habits (\"add habit …\", \"my habits\", \"done habit 1\" — daily check-in with streaks on-device, shown in Tasks and the briefing), and artifacts (\"my artifacts\" or /artifacts lists HTML builds auto-saved from replies plus code saved with the Save button, kept in Tasks → Artifacts with Preview, Download, Copy code and Delete), and projects (\"add project Name | instructions\", \"my projects\", \"use project 1\", \"project off\" — its instructions shape every reply, kept in Tasks → Projects), and saved messages (☆ Save under any message bookmarks a copy in Tasks → Saved messages; \"my saved\" or /saved lists them, \"delete saved 1\" removes one), and checklists (\"add checklist Packing: passport, charger\", \"my checklists\" or /checklists, \"tick checklist 1 item 2\" — tick-off lists in Tasks → Checklists), and focus timer (\"start focus 25 Galileo study\" or /focus 25 …, \"pause/resume/stop focus\", \"my focus sessions\" — timed work sessions logged on-device in Tasks → Focus timer, rings while the app is open), and reading list (\"read later https://…\", \"save link Title | https://…\", \"my reading list\" or /reading, \"done reading 1\", \"unread reading 1\" — links to read later in Tasks → Reading list, only http/https, unread count in the daily briefing), and expenses (\"add expense 250 lunch #food\", \"spent ₹250 on lunch\", \"my expenses\" or /expenses, \"delete expense 1\" — rupee spending log in Tasks → Expenses with today/month totals, daily total in the briefing), and people (\"add person Twinkle | likes making cakes | birthday 2 Jan\", \"note about Twinkle: …\", \"my people\" or /people, \"who is Twinkle?\", \"delete person 1\" — a page of notes per person in Tasks → People, birthdays in the daily briefing, notes used when that person is mentioned), and countdowns (\\"add countdown Japan trip | 2027-04-03\\", \\"my countdowns\\" or /countdowns, \\"how many days until Japan trip?\\", \\"delete countdown 1\\" — days until a date in Tasks → Countdowns, within 30 days in the daily briefing), and bills (\"add bill Netflix | 649 | monthly | 2027-01-05\", \"my bills\" or /bills, \"paid bill 1\" moves a monthly/yearly bill one cycle forward and removes a one-off, \"delete bill 1\" — bills and subscriptions with next due dates in Tasks → Bills, overdue/due-soon in the daily briefing; Memo Ai never pays them), and find everything (\"find …\" or /find … searches chats, memos, memory, tasks, reminders, calendar, goals, habits, saved prompts, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns and bills on-device, no AI call) \u00b7\u00b7\u00b7 menu. Mention these only when relevant.');
+      sysParts.push('Memo tools exist (tasks, reminders, memos, GitHub read, files, builds preview, slash commands). Mention only when relevant.');
     }
     const projectBlock = activeProjectPrompt(projects, activeProjectId);
     if (projectBlock) sysParts.push(projectBlock);
@@ -5437,13 +5476,13 @@ async function sendMessage(text, { allowStop = false } = {}) {
     const historyAll = chat.messages
       .filter((m) => m.id !== userMsg.id && !m.pending && !m.error && !m.stopped)
       .filter((m) => !(m.role === 'assistant' && isStaleRefusal(m.content)))
-      .slice(-15);
+      .slice(-8);
     // Cap total context chars (newest first) — smaller prompts = faster first token on free models
     const history = [];
     let historyChars = 0;
     for (let i = historyAll.length - 1; i >= 0; i--) {
       const len = Math.min(historyAll[i].content.length, 4000);
-      if (history.length && historyChars + len > 14000) break;
+      if (history.length && historyChars + len > 8000) break;
       historyChars += len;
       history.unshift(historyAll[i].content.length > 4000
         ? { ...historyAll[i], content: `${historyAll[i].content.slice(0, 4000)}…` }
@@ -5489,17 +5528,21 @@ async function sendMessage(text, { allowStop = false } = {}) {
         signal: controller.signal,
         onUi: () => { if (activeChatId === targetChatId) updateStreamingNode(assistantMsg); }
       });
-      // Agent mode must pass the same strict gate — no bypass.
-      if (!assistantMsg.qualityState && (taskInfo.tier === 'complex' || assistantMsg.sources?.length)) {
+      // Agent mode must pass the same strict gate — no bypass. Below the
+      // high bar, the full reviewer pipeline rewrites it.
+      if (taskInfo.tier !== 'trivial' && assistantMsg.content) {
         const gate = assessAnswerQuality(assistantMsg.content, taskInfo, assistantMsg.sources?.length || 0);
-        if (!gate.ok) {
-          assistantMsg.qualityState = 'unverified';
-          assistantMsg.qualityIssues = gate.issues;
-        } else {
+        if (gate.ok && gate.score >= 92) {
           assistantMsg.qualityState = 'passed';
+        } else {
+          await runQualityPipeline({
+            apiMessages: [...apiMessages, { role: 'assistant', content: assistantMsg.content }, { role: 'user', content: 'Rewrite your last answer properly to top quality: direct, concrete, no filler.' }],
+            assistantMsg, clean, task: taskInfo, signal: controller.signal,
+            images: [], onUi: () => { if (activeChatId === targetChatId) updateStreamingNode(assistantMsg); }
+          });
         }
       }
-    } else if (taskInfo.tier === 'build' || taskInfo.tier === 'complex') {
+    } else if (taskInfo.tier !== 'trivial') {
       await runQualityPipeline({
         apiMessages,
         assistantMsg,
@@ -5524,6 +5567,15 @@ async function sendMessage(text, { allowStop = false } = {}) {
         }
       });
     }
+    try {
+      if (assistantMsg.qualityState === 'passed' && assistantMsg.content && !assistantMsg.sources?.length && clean.length <= 220) {
+        const cache = loadJson('memo-ai:v72:answerCache', {});
+        cache[clean.toLowerCase().replace(/\s+/g, ' ').trim()] = { text: assistantMsg.content, at: Date.now() };
+        const keys = Object.keys(cache);
+        if (keys.length > 100) keys.slice(0, keys.length - 100).forEach((k) => delete cache[k]);
+        saveJson('memo-ai:v72:answerCache', cache);
+      }
+    } catch {}
     if (assistantMsg.notice) assistantMsg.provider = `${assistantMsg.provider || 'Memo Ai'} · ⚠️ ${assistantMsg.notice}`;
     try {
       if (assistantMsg.sources?.length && assistantMsg.content) {
@@ -7575,7 +7627,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=71','./memo-ops.js?v=71','./memo-plus.js?v=71','./memo-connect.js?v=71','./sherpa-voice.js?v=71'];
+const LAZY_MODULES = ['./memo-brain.js?v=72','./memo-ops.js?v=72','./memo-plus.js?v=72','./memo-connect.js?v=72','./sherpa-voice.js?v=72'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
