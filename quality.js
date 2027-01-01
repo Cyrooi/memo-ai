@@ -1,4 +1,4 @@
-// Memo Ai v76 skytrip-preview-fix quality system: task-aware free-model routing, strict
+// Memo Ai v77 skytrip-preview-fix quality system: task-aware free-model routing, strict
 // build/answer gates, scaffolds, deterministic fallbacks.
 // Rule (Mukthar, 2027-01-01): one more scrap result presented as done is
 // not acceptable. Weak/fast models are for trivial chat only; a failed
@@ -668,37 +668,38 @@ animate();
 
 
   if (/travel|flight|hotel|makemytrip|make my trip|trip|tour|holiday|booking/i.test(prompt) && (kind==='website'||kind==='dashboard'||kind==='build'||kind==='tool')) {
-    // v76: date + first results are baked into the HTML itself, so the
-    // preview is correct even before/without its script running in the
-    // sandboxed iframe. Tabs/search use inline handlers + scroll results
-    // into view inside the short preview frame (was: click worked but
-    // results rendered below the fold = "no visible change", date empty).
+    // v77: date + first results baked into HTML. NO inline onclick / global
+    // handlers (live: 'showTab is not defined' in sandboxed srcdoc preview);
+    // tabs/search/swap bind via addEventListener inside an IIFE, and hotel
+    // results are pre-rendered too, so preview is correct even pre-script.
     const tripDate = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
     return { title: 'SkyTrip — Flights & Hotels', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SkyTrip — Flights & Hotels</title>
 <style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:#f1f5f9;color:#0f172a}header{background:linear-gradient(120deg,#0b2a6b,#2563eb);color:#fff;padding:12px 16px}header h1{margin:0;font-size:23px}header p{margin:2px 0 0;opacity:.9;font-size:14px}.wrap{max-width:980px;margin:auto;padding:12px}.tabs{display:flex;gap:8px;margin-bottom:10px}.tabs button{flex:1;min-height:50px;border:0;border-radius:14px;background:#e2e8f0;font-weight:800;font-size:16px;cursor:pointer;touch-action:manipulation}.tabs button.on{background:#f97316;color:#fff}.card{background:#fff;border-radius:18px;padding:14px;box-shadow:0 8px 28px rgba(15,23,42,.08);margin-bottom:12px}label{font-size:13px;font-weight:700;color:#475569;display:block;margin:8px 0 4px}input,select{width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:12px;font-size:16px}.grid{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:end}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}#swap{min-height:46px;border:0;border-radius:999px;background:#0b2a6b;color:#fff;padding:0 14px;font-weight:800;cursor:pointer;touch-action:manipulation}#search,#searchH{width:100%;min-height:52px;border:0;border-radius:14px;background:#f97316;color:#fff;font-size:18px;font-weight:900;margin-top:12px;cursor:pointer;touch-action:manipulation}#status{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:12px;padding:10px 12px;font-weight:800;margin-bottom:10px}.result{display:flex;justify-content:space-between;gap:10px;border:1px solid #e2e8f0;border-radius:14px;padding:12px;margin-top:8px}.price{font-weight:900;color:#ea580c;font-size:19px;white-space:nowrap}.small{color:#64748b;font-size:13px}h3{margin:12px 0 4px}@media(max-width:640px){.grid{grid-template-columns:1fr auto 1fr}.result{flex-direction:row}}</style></head>
 <body><header><h1>✈️ SkyTrip</h1><p>Flights · Hotels · Holidays — demo, sample prices</p></header>
 <main class="wrap">
-<div class="tabs"><button type="button" id="tabF" class="on" onclick="showTab(false)">✈️ Flights</button><button type="button" id="tabH" onclick="showTab(true)">🏨 Hotels</button></div>
+<div class="tabs"><button type="button" id="tabF" class="on" data-tab="flights">✈️ Flights</button><button type="button" id="tabH" data-tab="hotels">🏨 Hotels</button></div>
 <div id="status" role="status">✅ 3 flights found — Chennai (MAA) → Dubai (DXB) · ${tripDate}</div>
 <section class="card" id="flightBox">
-<div class="grid"><div><label>From</label><input id="from" value="Chennai (MAA)"></div><button type="button" id="swap" aria-label="Swap cities" onclick="swapCities()">⇄</button><div><label>To</label><input id="to" value="Dubai (DXB)"></div></div>
+<div class="grid"><div><label>From</label><input id="from" value="Chennai (MAA)"></div><button type="button" id="swap" aria-label="Swap cities">⇄</button><div><label>To</label><input id="to" value="Dubai (DXB)"></div></div>
 <div class="grid2"><div><label>Departure date</label><input id="date" type="date" value="${tripDate}"></div>
 <div><label>Travellers</label><select id="pax"><option>1 adult</option><option>2 adults</option><option>2 adults, 1 child</option><option>Family of 4</option></select></div></div>
-<button type="button" id="search" onclick="searchFlights()">Search flights</button><div id="results"><h3>Chennai (MAA) → Dubai (DXB) · ${tripDate} · 1 adult</h3><div class="result"><div><b>IndiGo</b><br>06:10 → 09:35<br><span class="small">Non-stop · 4h 55m</span></div><div class="price">₹18,499<br><span class="small">per person</span></div></div><div class="result"><div><b>Air India Express</b><br>11:20 → 14:50<br><span class="small">Non-stop · 5h 00m</span></div><div class="price">₹19,250<br><span class="small">per person</span></div></div><div class="result"><div><b>Emirates</b><br>21:45 → 00:55<br><span class="small">Non-stop · 4h 40m</span></div><div class="price">₹24,799<br><span class="small">per person</span></div></div></div>
+<button type="button" id="search">Search flights</button><div id="results"><h3>Chennai (MAA) → Dubai (DXB) · ${tripDate} · 1 adult</h3><div class="result"><div><b>IndiGo</b><br>06:10 → 09:35<br><span class="small">Non-stop · 4h 55m</span></div><div class="price">₹18,499<br><span class="small">per person</span></div></div><div class="result"><div><b>Air India Express</b><br>11:20 → 14:50<br><span class="small">Non-stop · 5h 00m</span></div><div class="price">₹19,250<br><span class="small">per person</span></div></div><div class="result"><div><b>Emirates</b><br>21:45 → 00:55<br><span class="small">Non-stop · 4h 40m</span></div><div class="price">₹24,799<br><span class="small">per person</span></div></div></div>
 </section>
 <section class="card" id="hotelBox" hidden>
 <label>City</label><input id="city" value="Dubai">
 <div class="grid2"><div><label>Check-in</label><input id="checkin" type="date" value="${tripDate}"></div>
 <div><label>Guests</label><select id="guests"><option>2 guests</option><option>1 guest</option><option>Family</option></select></div></div>
-<button type="button" id="searchH" onclick="searchHotels()">Search hotels</button><div id="hotelResults"></div>
+<button type="button" id="searchH">Search hotels</button><div id="hotelResults"><h3>Hotels in Dubai · ${tripDate} · 2 guests</h3><div class="result"><div><b>City Centre Hotel</b><br><span class="small">★★★★ · Near metro · Free breakfast</span></div><div class="price">₹5,499<br><span class="small">per night</span></div></div><div class="result"><div><b>Palm View Resort</b><br><span class="small">★★★★★ · Pool · Sea view</span></div><div class="price">₹11,999<br><span class="small">per night</span></div></div><div class="result"><div><b>Budget Stay Inn</b><br><span class="small">★★★ · Clean rooms · Wi-Fi</span></div><div class="price">₹2,799<br><span class="small">per night</span></div></div></div>
 </section>
 <p class="small">Demo only — sample fares, no real booking or payment. Ask Memo to change cities, colours or add packages.</p>
 </main>
 <script>
-var $=function(id){return document.getElementById(id);};
+(function(){
+'use strict';
+function $(id){return document.getElementById(id);}
 var FLIGHTS=[['IndiGo','06:10','09:35','Non-stop · 4h 55m',18499],['Air India Express','11:20','14:50','Non-stop · 5h 00m',19250],['Emirates','21:45','00:55','Non-stop · 4h 40m',24799]];
 var HOTELS=[['City Centre Hotel','★★★★ · Near metro · Free breakfast',5499],['Palm View Resort','★★★★★ · Pool · Sea view',11999],['Budget Stay Inn','★★★ · Clean rooms · Wi-Fi',2799]];
-function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function showTab(h){$('flightBox').hidden=!!h;$('hotelBox').hidden=!h;$('tabF').classList.toggle('on',!h);$('tabH').classList.toggle('on',!!h);if(h){searchHotels();}else{$('status').textContent='✈️ Flights — tap Search flights';window.scrollTo(0,0);}}
 function swapCities(){var a=$('from').value;$('from').value=$('to').value;$('to').value=a;searchFlights();}
 function searchFlights(){var f=$('from').value||'Chennai (MAA)',t=$('to').value||'Dubai (DXB)',d=$('date').value||'${tripDate}';if(!$('date').value)$('date').value=d;
@@ -707,7 +708,12 @@ $('status').textContent='✅ 3 flights found — '+f+' → '+t+' · '+d;$('resul
 function searchHotels(){var c=$('city').value||'Dubai',d=$('checkin').value||'${tripDate}';if(!$('checkin').value)$('checkin').value=d;
 $('hotelResults').innerHTML='<h3>Hotels in '+esc(c)+' · '+esc(d)+' · '+esc($('guests').value)+'</h3>'+HOTELS.map(function(x){return '<div class="result"><div><b>'+x[0]+'</b><br><span class="small">'+x[1]+'</span></div><div class="price">₹'+x[2].toLocaleString('en-IN')+'<br><span class="small">per night</span></div></div>';}).join('');
 $('status').textContent='✅ 3 hotels found — '+c+' · '+d;$('hotelResults').scrollIntoView({block:'start'});}
-window.showTab=showTab;window.swapCities=swapCities;window.searchFlights=searchFlights;window.searchHotels=searchHotels;
+$('tabF').addEventListener('click',function(){showTab(false);});
+$('tabH').addEventListener('click',function(){showTab(true);});
+$('swap').addEventListener('click',swapCities);
+$('search').addEventListener('click',searchFlights);
+$('searchH').addEventListener('click',searchHotels);
+})();
 </script></body></html>` };
   }
   if (kind === 'website' || kind === 'dashboard' || kind === 'build') {
