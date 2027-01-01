@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=77';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=78';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=77';
+} from './web-tools.js?v=78';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=77';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=77';
+} from './agent-tools.js?v=78';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=78';
 
-const APP_VERSION = 'v77';
+const APP_VERSION = 'v78';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -1464,7 +1464,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=77' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=78' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2121,7 +2121,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=77' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=78' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -4268,6 +4268,20 @@ function autoSaveHtmlArtifacts(msg) {
   }
   if (saved) { msg.builtArtifact = true; persistChats(); }
 }
+// v78: mount preview via Blob URL (srcdoc scripts can stay inert in some
+// mobile/PWA webviews with no error). Sandbox stays allow-scripts only:
+// opaque origin, cannot read Memo chats/keys. Ready-signal watchdog in
+// mountHtmlPreview falls back to srcdoc once if JS never runs.
+function setPreviewFrameSrc(frame, code, useSrcdoc) {
+  const doc = buildHtmlPreviewDoc(code || '');
+  if (frame._memoBlobUrl) { try { URL.revokeObjectURL(frame._memoBlobUrl); } catch (_) {} frame._memoBlobUrl = ''; }
+  if (useSrcdoc) { frame.removeAttribute('src'); frame.srcdoc = doc; return; }
+  try {
+    frame.removeAttribute('srcdoc');
+    frame._memoBlobUrl = URL.createObjectURL(new Blob([doc], { type: 'text/html' }));
+    frame.src = frame._memoBlobUrl;
+  } catch (_) { frame.srcdoc = doc; }
+}
 function mountHtmlPreview(box, code) {
   if (!box || box.dataset.mounted) return;
   box.dataset.mounted = '1'; mountedPreviewCount++;
@@ -4275,11 +4289,23 @@ function mountHtmlPreview(box, code) {
   frame.className = 'html-preview-frame';
   frame.title = 'Built preview (sandboxed)';
   frame.setAttribute('sandbox', 'allow-scripts');
-  // v56: no loading=lazy — iOS Safari can defer a lazy srcdoc iframe forever
-  // inside a scrolling chat, leaving 'Building your preview…' stuck.
-  frame.srcdoc = buildHtmlPreviewDoc(code || box._memoCode || '');
+  setPreviewFrameSrc(frame, code || box._memoCode || '', false);
   box.innerHTML = '';
   box.appendChild(frame);
+  // v78 ready watchdog: if preview JS never signals, remount once via srcdoc.
+  let previewReady = false;
+  const onReady = (e) => {
+    if (e.source !== frame.contentWindow || e.data?.type !== 'memo-preview-ready') return;
+    previewReady = true; box.dataset.previewReady = '1';
+    window.removeEventListener('message', onReady);
+  };
+  window.addEventListener('message', onReady);
+  setTimeout(() => {
+    window.removeEventListener('message', onReady);
+    if (previewReady || !box.isConnected || !frame.isConnected || box.dataset.srcdocRetried) return;
+    box.dataset.srcdocRetried = '1';
+    setPreviewFrameSrc(frame, code || box._memoCode || '', true);
+  }, 4000);
   // v63 preview gate: probe inside the sandbox reports blank/black/error
   // previews. A failed build gets a visible warning + one-tap Fix that
   // re-runs the quality pipeline — never silently presented as done.
@@ -4315,10 +4341,14 @@ function mountHtmlPreview(box, code) {
   }, 7000);
 }
 function unmountHtmlPreview(box) {
-  // v56 lag fix: a live 3D/WebGL preview keeps animating off-screen.
-  // Pause it when scrolled away; it remounts when scrolled back.
+  // v78: NEVER unmount a light interactive preview on scroll — remounting
+  // resets tabs/search and looks like dead controls (SkyTrip live bug).
+  // Only heavy canvas/WebGL/animation previews pause off-screen.
   if (!box || !box.dataset.mounted) return;
+  if (!/canvas|THREE\.|requestAnimationFrame|WebGL/i.test(String(box._memoCode || ''))) return;
   delete box.dataset.mounted; mountedPreviewCount = Math.max(0, mountedPreviewCount - 1);
+  const oldFrame = box.querySelector('iframe');
+  if (oldFrame?._memoBlobUrl) { try { URL.revokeObjectURL(oldFrame._memoBlobUrl); } catch (_) {} }
   box.innerHTML = '<div class="artifact-building">Preview paused — scroll back to run it</div>';
 }
 let htmlPreviewObserver = null;
@@ -4512,7 +4542,7 @@ function createMessageNode(msg) {
         frame.title = 'HTML preview (sandboxed)';
         frame.setAttribute('sandbox', 'allow-scripts');
         frame.setAttribute('loading', 'lazy');
-        frame.srcdoc = buildHtmlPreviewDoc(rendered.rawCodes[idx] || '');
+        setPreviewFrameSrc(frame, rendered.rawCodes[idx] || '', false);
         box.innerHTML = '';
         box.appendChild(frame);
         box.hidden = false;
@@ -6615,7 +6645,7 @@ function bindEvents() {
       frame.title = 'Artifact preview (sandboxed)';
       frame.setAttribute('sandbox', 'allow-scripts');
       frame.setAttribute('loading', 'lazy');
-      frame.srcdoc = buildHtmlPreviewDoc(a.code);
+      setPreviewFrameSrc(frame, a.code, false);
       box.innerHTML = '';
       box.appendChild(frame);
       box.hidden = false;
@@ -7739,7 +7769,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=77','./memo-ops.js?v=77','./memo-plus.js?v=77','./memo-connect.js?v=77','./sherpa-voice.js?v=77'];
+const LAZY_MODULES = ['./memo-brain.js?v=78','./memo-ops.js?v=78','./memo-plus.js?v=78','./memo-connect.js?v=78','./sherpa-voice.js?v=78'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

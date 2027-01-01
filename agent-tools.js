@@ -632,6 +632,12 @@ if(final||issues.length){sent=true;parent.postMessage({type:'memo-preview-qualit
 setTimeout(function(){check(false);},900);setTimeout(function(){check(false);},2200);setTimeout(function(){check(true);},4200);})();<\/script>`);
   helpers.push(`<script>window.addEventListener('error',function(e){try{if(document.getElementById('memo-preview-error'))return;var d=document.createElement('div');d.id='memo-preview-error';d.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;border-radius:12px;padding:10px 12px;font:13px/1.45 -apple-system,system-ui,sans-serif';d.textContent='Preview error: '+((e&&e.message)||'script failed to load')+' — tap Open above, or ask Memo Ai to fix it.';document.body&&document.body.appendChild(d);}catch(_){}},true);<\/script>`);
   const inject = helpers.join('\n');
+  // v78: ready signal LAST in body — parent knows preview JS truly ran.
+  // If it never arrives, parent remounts via srcdoc fallback instead of
+  // leaving inert controls with no error.
+  const ready = `<script>try{parent.postMessage({type:'memo-preview-ready'},'*');}catch(_){}<\/script>`;
+  if (/<\/body>/i.test(text)) text = text.replace(/<\/body>/i, `${ready}</body>`);
+  else text += ready;
   if (/<head[^>]*>/i.test(text)) return text.replace(/<head[^>]*>/i, (m) => `${m}\n${inject}`);
   if (/<html[^>]*>/i.test(text)) return text.replace(/<html[^>]*>/i, (m) => `${m}\n<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${inject}</head>`);
   return inject + '\n' + text;

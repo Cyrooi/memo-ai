@@ -1,4 +1,4 @@
-// Memo Ai v77 skytrip-preview-fix quality system: task-aware free-model routing, strict
+// Memo Ai v78 preview-js-fix quality system: task-aware free-model routing, strict
 // build/answer gates, scaffolds, deterministic fallbacks.
 // Rule (Mukthar, 2027-01-01): one more scrap result presented as done is
 // not acceptable. Weak/fast models are for trivial chat only; a failed
@@ -668,7 +668,7 @@ animate();
 
 
   if (/travel|flight|hotel|makemytrip|make my trip|trip|tour|holiday|booking/i.test(prompt) && (kind==='website'||kind==='dashboard'||kind==='build'||kind==='tool')) {
-    // v77: date + first results baked into HTML. NO inline onclick / global
+    // v78: date + first results baked into HTML. NO inline onclick / global
     // handlers (live: 'showTab is not defined' in sandboxed srcdoc preview);
     // tabs/search/swap bind via addEventListener inside an IIFE, and hotel
     // results are pre-rendered too, so preview is correct even pre-script.
@@ -700,19 +700,19 @@ function $(id){return document.getElementById(id);}
 var FLIGHTS=[['IndiGo','06:10','09:35','Non-stop · 4h 55m',18499],['Air India Express','11:20','14:50','Non-stop · 5h 00m',19250],['Emirates','21:45','00:55','Non-stop · 4h 40m',24799]];
 var HOTELS=[['City Centre Hotel','★★★★ · Near metro · Free breakfast',5499],['Palm View Resort','★★★★★ · Pool · Sea view',11999],['Budget Stay Inn','★★★ · Clean rooms · Wi-Fi',2799]];
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
-function showTab(h){$('flightBox').hidden=!!h;$('hotelBox').hidden=!h;$('tabF').classList.toggle('on',!h);$('tabH').classList.toggle('on',!!h);if(h){searchHotels();}else{$('status').textContent='✈️ Flights — tap Search flights';window.scrollTo(0,0);}}
+function showTab(h){$('flightBox').hidden=!!h;$('hotelBox').hidden=!h;$('tabF').classList.toggle('on',!h);$('tabH').classList.toggle('on',!!h);if(h){searchHotels();}else{$('status').textContent='✈️ Flights — tap Search flights';}}
 function swapCities(){var a=$('from').value;$('from').value=$('to').value;$('to').value=a;searchFlights();}
 function searchFlights(){var f=$('from').value||'Chennai (MAA)',t=$('to').value||'Dubai (DXB)',d=$('date').value||'${tripDate}';if(!$('date').value)$('date').value=d;
 $('results').innerHTML='<h3>'+esc(f)+' → '+esc(t)+' · '+esc(d)+' · '+esc($('pax').value)+'</h3>'+FLIGHTS.map(function(x){return '<div class="result"><div><b>'+x[0]+'</b><br>'+x[1]+' → '+x[2]+'<br><span class="small">'+x[3]+'</span></div><div class="price">₹'+x[4].toLocaleString('en-IN')+'<br><span class="small">per person</span></div></div>';}).join('');
-$('status').textContent='✅ 3 flights found — '+f+' → '+t+' · '+d;$('results').scrollIntoView({block:'start'});}
+$('status').textContent='✅ 3 flights found — '+f+' → '+t+' · '+d;}
 function searchHotels(){var c=$('city').value||'Dubai',d=$('checkin').value||'${tripDate}';if(!$('checkin').value)$('checkin').value=d;
 $('hotelResults').innerHTML='<h3>Hotels in '+esc(c)+' · '+esc(d)+' · '+esc($('guests').value)+'</h3>'+HOTELS.map(function(x){return '<div class="result"><div><b>'+x[0]+'</b><br><span class="small">'+x[1]+'</span></div><div class="price">₹'+x[2].toLocaleString('en-IN')+'<br><span class="small">per night</span></div></div>';}).join('');
-$('status').textContent='✅ 3 hotels found — '+c+' · '+d;$('hotelResults').scrollIntoView({block:'start'});}
-$('tabF').addEventListener('click',function(){showTab(false);});
-$('tabH').addEventListener('click',function(){showTab(true);});
-$('swap').addEventListener('click',swapCities);
-$('search').addEventListener('click',searchFlights);
-$('searchH').addEventListener('click',searchHotels);
+$('status').textContent='✅ 3 hotels found — '+c+' · '+d;}
+// v78: delegated binding on document (survives any re-render) + direct.
+document.addEventListener('click',function(e){var t=e.target&&e.target.closest?e.target.closest('button'):null;if(!t)return;
+if(t.id==='tabH')showTab(true);else if(t.id==='tabF')showTab(false);else if(t.id==='swap')swapCities();
+else if(t.id==='search')searchFlights();else if(t.id==='searchH')searchHotels();});
+$('status').textContent='✅ Ready — tap Hotels or Search flights';
 })();
 </script></body></html>` };
   }
@@ -729,7 +729,7 @@ $('searchH').addEventListener('click',searchHotels);
 <article class="card"><h3>💬 Ask Memo</h3><p>Say “make it blue” or “add prices” and Memo rebuilds this page with your change.</p></article>
 </main><footer>Built by Memo Ai · ${title}</footer>
 <script>
-document.getElementById('ctaBtn').addEventListener('click',()=>{document.getElementById('msg').textContent='✅ Started — scroll down to explore, or ask Memo to customise this page.';document.getElementById('cards').scrollIntoView({behavior:'smooth'});});
+document.getElementById('ctaBtn').addEventListener('click',()=>{document.getElementById('msg').textContent='✅ Started — scroll down to explore, or ask Memo to customise this page.';});
 document.getElementById('menuBtn').addEventListener('click',()=>{document.getElementById('msg').textContent='Menu: Home · Features · Contact — ask Memo to add pages.';});
 document.getElementById('search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();document.querySelectorAll('.card').forEach(c=>{c.style.display=c.textContent.toLowerCase().includes(q)?'':'none';});});
 </script></body></html>` };
