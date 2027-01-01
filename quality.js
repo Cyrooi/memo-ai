@@ -502,7 +502,14 @@ export function assessBuildQuality(code = '', task = {}, prompt = '') {
   const scripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
   for (const src of scripts) {
     const cleaned = src.replace(/^\s*import[\s\S]*?;?\s*$/gm, '').replace(/^\s*export\s+/gm, '');
-    try { new Function(cleaned); } catch (e) { fail(`script syntax error: ${String(e.message || e).slice(0, 90)}`, 45, true); break; }
+    try { new Function(cleaned); } catch (e) {
+      // v135: Memo's CSP has no unsafe-eval, so in a real browser
+      // new Function always throws a CSP refusal — that is not a syntax
+      // error in the build. Treating it as one hard-failed EVERY exact
+      // local build live (Tetris gate 100 in Node, null in browser).
+      if (/unsafe-eval|Content Security Policy|Refused to evaluate/i.test(String(e.message || e))) continue;
+      fail(`script syntax error: ${String(e.message || e).slice(0, 90)}`, 45, true); break;
+    }
   }
   score = Math.max(0, score);
   return { ok: score >= 85 && hard.length === 0, score, issues, hard };

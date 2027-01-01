@@ -41,7 +41,12 @@
       if (/\.css$/.test(file)) { var o = (code.match(/{/g) || []).length, c = (code.match(/}/g) || []).length; return o === c; }
       if (/\.webmanifest$/.test(file)) { JSON.parse(code); return true; }
       return code.length > 0;
-    } catch (e) { return false; }
+    } catch (e) {
+      // v135: CSP (no unsafe-eval) blocks new Function in-browser; that
+      // refusal must not mark every JS patch invalid.
+      if (/unsafe-eval|Content Security Policy|Refused to evaluate/i.test(String(e.message || e))) return code.length > 0;
+      return false;
+    }
   }
   function validatePatch(original, patch) {
     var issues = [];

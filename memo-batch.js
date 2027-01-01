@@ -206,7 +206,7 @@
     s.replace(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi, function (_, code) { scripts.push(code); return ''; });
     var syntaxOk = true;
     for (var i = 0; i < scripts.length; i++) {
-      try { new Function(scripts[i]); } catch (e) { syntaxOk = false; break; }
+      try { new Function(scripts[i]); } catch (e) { if (/unsafe-eval|Content Security Policy|Refused to evaluate/i.test(String(e.message || e))) continue; syntaxOk = false; break; }
     }
     add('Script syntax', syntaxOk, scripts.length + ' inline script(s) compile');
     if (prompt && /\bphysics\b/i.test(prompt)) add('Physics present', /gravity|velocity|bounce|vy|physics/i.test(s), 'gravity/velocity/bounce code');

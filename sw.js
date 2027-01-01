@@ -6,7 +6,7 @@
 // On activate it deletes every old app cache (sherpa voice engine kept).
 // It exists only for push notifications. Chats/keys in localStorage and
 // IndexedDB are never touched.
-const CACHE_VERSION = 'v134';
+const CACHE_VERSION = 'v135';
 const SHERPA_CACHE = 'memo-sherpa-engine'; // ~44MB voice engine: keep across updates
 
 self.addEventListener('install', () => {
@@ -67,7 +67,7 @@ self.addEventListener('notificationclick', (event) => {
     return clients.openWindow(url);
   }));
 });
-// v134: network-first for ALL same-origin GETs. Cache-first versioned
+// v135: network-first for ALL same-origin GETs. Cache-first versioned
 // assets locked in stale/mixed app.js+quality.js precached during deploy
 // propagation, so live kept routing Tetris to free models despite the
 // exact-local intercept. Cache is now offline fallback only.
