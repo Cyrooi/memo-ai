@@ -1,4 +1,4 @@
-// Memo v71 cache + theme tests — node tests/run-cache.mjs
+// Memo v72 cache + theme tests — node tests/run-cache.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -32,7 +32,7 @@ ok('no bunny anywhere in shell', () => {
 });
 ok('sw kill-switch: no fetch interception, clears old caches', () => {
   const sw = read('sw.js');
-  assert.match(sw, /CACHE_VERSION = 'v71'/);
+  assert.match(sw, /CACHE_VERSION = 'v72'/);
   assert.ok(!/addEventListener\('fetch'/.test(sw), 'no fetch handler');
   assert.ok(!/caches\.open|cache\.put|SHELL_ASSETS/.test(sw), 'no precache');
   assert.match(sw, /skipWaiting/);
@@ -49,13 +49,13 @@ ok('reset preserves chats/keys', () => {
   assert.ok(!/localStorage\.clear|indexedDB\.deleteDatabase/.test(idx));
   assert.match(read('app.js'), /\?reset=1/);
 });
-ok('version consistent ?v=71 everywhere', () => {
+ok('version consistent ?v=72 everywhere', () => {
   for (const f of ['index.html','app.js','manifest.webmanifest']) {
     const refs = read(f).match(/\?v=[0-9a-z-]+/g) || [];
     assert.ok(refs.length > 0, f);
-    assert.ok(refs.every(r => r === '?v=71'), f + ' ' + refs.join(','));
+    assert.ok(refs.every(r => r === '?v=72'), f + ' ' + refs.join(','));
   }
-  assert.match(read('app.js'), /APP_VERSION = 'v71'/);
+  assert.match(read('app.js'), /APP_VERSION = 'v72'/);
 });
 ok('deploy stages every shell file', () => {
   const wf = read('.github/workflows/pages.yml');

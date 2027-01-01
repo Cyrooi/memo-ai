@@ -10,8 +10,8 @@ const check = (name, cond, detail = '') => {
 
 // Routing: [prompt, opts, expectedTier, expectedKind?]
 const routing = [
-  ['hi', {}, 'trivial'], ['thanks!', {}, 'trivial'], ['what is MAA airport code', {}, 'trivial'],
-  ['Chennai airport code?', {}, 'standard'], ['capital of Japan?', {}, 'trivial'],
+  ['hi', {}, 'trivial'], ['thanks!', {}, 'trivial'], ['what is MAA airport code', {}, 'standard'],
+  ['Chennai airport code?', {}, 'standard'], ['capital of Japan?', {}, 'standard'],
   ['Build a 3D India map with a movable car', {}, 'build', 'map3d'],
   ['3D India map please', {}, 'build', 'map3d'], ['India map with car', {}, 'build'],
   ['I want a website', {}, 'build', 'website'], ['game please', {}, 'build', 'game'],
@@ -101,7 +101,7 @@ check('extract:fragment', extractHtmlBlock('<div><canvas></canvas><button>Go</bu
 for (const [prompt, tier] of [
   ['make a website for my bakery','build'],['create a dashboard','build'],['draw a 3d car','build'],
   ['generate a landing page','build'],['build an interactive chart','build'],['make flashcards app','build'],
-  ['what is the capital of France','trivial'],['who is the president of India','trivial'],
+  ['what is the capital of France','standard'],['who is the president of India','standard'],
   ['explain photosynthesis','complex'],['how does GPS work','complex'],['why is the sky blue','complex'],
   ['draft a complaint email','complex'],['solve this maths proof','complex'],['analyse my expenses','complex'],
   ['translate this paragraph to Hindi please','standard'],['hello','trivial'],['good morning','trivial'],
