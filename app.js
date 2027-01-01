@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=125';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=126';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=125';
+} from './web-tools.js?v=126';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=125';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=125';
+} from './agent-tools.js?v=126';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=126';
 
-const APP_VERSION = 'v125';
+const APP_VERSION = 'v126';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -481,13 +481,15 @@ const INSTANT_PROVIDERS = [
 const IS_LOCAL_PROXY_HOST =
   location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
+const SMOOTH_SYSTEM_PROMPT = 'Work carefully: give the direct answer first, verify facts from live sources when provided, never claim you lack internet or tools when results are attached, give complete practical replies without unnecessary filler, and keep steps short and plain for mobile.';
+
 const DEFAULT_SETTINGS = {
   mode: 'instant', // 'instant' | 'direct' | 'freellmapi'
   webSearchMode: 'auto', // 'auto' | 'always' | 'off'
   gatewayUrl: IS_LOCAL_PROXY_HOST ? '/llm/v1' : '',
   gatewayKey: '',
   selectedModel: 'auto',
-  systemPrompt: 'You are Memo Ai, a calm, sharp personal assistant. Give complete, clear, practical answers. Never shorten, summarise or cut an answer unless the user asks for short/brief/summary.',
+  systemPrompt: SMOOTH_SYSTEM_PROMPT,
   directKeys: {},
   directOrder: ['openrouter','nvidia','groq','google',...DIRECT_PROVIDERS.map((p) => p.id).filter((id) => !['openrouter','nvidia','groq','google'].includes(id))], // Xchange order
   directModels: {},
@@ -569,6 +571,9 @@ let editingMsgId = null; // v25 inline edit of a user message
 let pendingFiles = []; // {name, text} attached to next message, on-device only
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
+if (!settings.systemPrompt || /^You are Memo Ai, a calm, sharp(, and concise)? personal assistant\./.test(String(settings.systemPrompt).trim())) {
+  settings.systemPrompt = SMOOTH_SYSTEM_PROMPT;
+}
 // v71 key vault: restore keys from the vault if settings lost them (e.g.
 // corrupt-settings quarantine), and seed the vault from existing v70 keys
 // so they are backed up before anything else can touch storage.
@@ -1521,7 +1526,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=125' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=126' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2197,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=125' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=126' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -7950,6 +7955,23 @@ function bindEvents() {
     showToast('Instructions saved');
   });
 
+  el('enableSmoothPromptBtn')?.addEventListener('click', () => {
+    const prompt = window.MemoAntigravity?.MEMO_SMOOTH_PROMPT || SMOOTH_SYSTEM_PROMPT;
+    systemPromptInput.value = prompt;
+    settings.systemPrompt = prompt;
+    saveJson(STORAGE_KEYS.settings, settings);
+    showToast('Smooth prompt enabled');
+  });
+
+  el('copyAntigravityPromptBtn')?.addEventListener('click', () => {
+    const prompt = window.MemoAntigravity?.KICKOFF_PROMPT || '';
+    if (!prompt) {
+      showToast('Antigravity helper not loaded yet');
+      return;
+    }
+    copyText(prompt, 'Antigravity prompt copied');
+  });
+
 
   // v60 connect/pair/push/encrypted wiring
   const $id = (id) => document.getElementById(id);
@@ -8400,7 +8422,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=125','./memo-world.js?v=125','./memo-plugins.js?v=125','./memo-next.js?v=125','./memo-max.js?v=125','./memo-brain.js?v=125','./memo-ops.js?v=125','./memo-plus.js?v=125','./memo-connect.js?v=125','./sherpa-voice.js?v=125'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=126','./memo-world.js?v=126','./memo-plugins.js?v=126','./memo-next.js?v=126','./memo-max.js?v=126','./memo-brain.js?v=126','./memo-ops.js?v=126','./memo-plus.js?v=126','./memo-connect.js?v=126','./sherpa-voice.js?v=126'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
