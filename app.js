@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=136';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=138';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=136';
+} from './web-tools.js?v=138';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=136';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=136';
+} from './agent-tools.js?v=138';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=138';
 
-const APP_VERSION = 'v136';
+const APP_VERSION = 'v138';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1521,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=136' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=138' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=136' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=138' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5580,7 +5580,7 @@ function bridgeApplyJob(chatId, msgId, job) {
   msg.bridgeJobId = job.id; msg.bridgeStatus = job.status; msg.pending = false; msg.provider = '';
   if (job.status === 'done') { msg.content = window.MemoBridge.resultContent(job); window.MemoBridge.forget(localStorage, job.id); }
   else if (job.status === 'failed' || job.status === 'expired') { msg.content = window.MemoBridge.statusText(job); window.MemoBridge.forget(localStorage, job.id); }
-  else msg.content = window.MemoBridge.statusText(job);
+  else msg.content = window.MemoBridge.statusText(job) + (msg.bridgeKind==='airline' ? '\n\nHonest limits: Antigravity can build the app/demo, but real ticket booking, payments and Gmail login need real provider accounts, approvals and payment setup — no fake booking or fake payment will be shown.' : '');
   chat.updatedAt = Date.now(); persistChats();
   if (activeChatId === chatId) renderMessages();
 }
@@ -5720,8 +5720,12 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     // checked on-device result immediately — before worst protocol,
     // panels, slash expansion, connectors, web search or ANY model
     // call, so a provider rate limit can never block an exact build.
+    if (!attached.length && window.MemoHard) {
+      const hard = await window.MemoHard.handle(clean);
+      if (hard) { assistantMsg.content = hard.content; if (hard.sources) assistantMsg.sources = hard.sources; assistantMsg.pending = false; return; }
+    }
     {
-      const exactLocal = exactLocalBuild(clean) || exactLocalBuild(displayClean) || exactLocalBuild(slash?.text || '');
+      const exactLocal = window.MemoHard?.isBigDesign(clean) ? null : (exactLocalBuild(clean) || exactLocalBuild(displayClean) || exactLocalBuild(slash?.text || ''));
       if (exactLocal) {
         assistantMsg.content = `Built ${exactLocal.title}.\n\n\`\`\`html\n${exactLocal.html}\n\`\`\``;
         assistantMsg.provider = '';
@@ -5749,8 +5753,8 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
           const job = await window.MemoBridge.createJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key,
             task: clean, kind: big.kind, idempotencyKey: assistantMsg.id });
           window.MemoBridge.remember(localStorage, { jobId: job.id, chatId: targetChatId, msgId: assistantMsg.id, at: Date.now() });
-          assistantMsg.bridgeJobId = job.id; assistantMsg.bridgeStatus = job.status;
-          assistantMsg.content = window.MemoBridge.statusText(job);
+          assistantMsg.bridgeJobId = job.id; assistantMsg.bridgeKind = big.kind; assistantMsg.bridgeStatus = job.status;
+          assistantMsg.content = window.MemoBridge.statusText(job) + (big.kind==='airline' ? '\n\nHonest limits: Antigravity can build the app/demo, but real ticket booking, payments and Gmail login need real provider accounts, approvals and payment setup — no fake booking or fake payment will be shown.' : '');
           assistantMsg.pending = false;
           persistChats();
           bridgePoll(targetChatId, assistantMsg.id, job.id);
@@ -8489,7 +8493,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=136','./memo-world.js?v=136','./memo-plugins.js?v=136','./memo-next.js?v=136','./memo-max.js?v=136','./memo-brain.js?v=136','./memo-ops.js?v=136','./memo-plus.js?v=136','./memo-connect.js?v=136','./sherpa-voice.js?v=136'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=138','./memo-world.js?v=138','./memo-plugins.js?v=138','./memo-next.js?v=138','./memo-max.js?v=138','./memo-brain.js?v=138','./memo-ops.js?v=138','./memo-plus.js?v=138','./memo-connect.js?v=138','./sherpa-voice.js?v=138'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -8581,5 +8585,16 @@ function init() {
     }, 4000);
   });
 }
+
+// v138: options behind ⋯, chats first in drawer.
+(function initOptionsSheet(){
+  const btn=document.getElementById('optionsMenuBtn'),sheet=document.getElementById('optionsSheet'),close=document.getElementById('closeOptionsBtn');
+  if(!btn||!sheet)return;
+  const setOpen=(open)=>{sheet.hidden=!open;btn.setAttribute('aria-expanded',String(open));};
+  btn.addEventListener('click',()=>setOpen(sheet.hidden));
+  close?.addEventListener('click',()=>setOpen(false));
+  sheet.addEventListener('click',(e)=>{if(e.target.closest('.nav-item,.starter-chip,.idea-chip,#connectionStatusBtn'))setOpen(false);});
+  document.addEventListener('keydown',(e)=>{if(e.key==='Escape')setOpen(false);});
+})();
 
 init();
