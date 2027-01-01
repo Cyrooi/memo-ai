@@ -33,23 +33,30 @@ jobs:
           node << 'EOF'
           const fs = require('node:fs');
           const sha = (process.env.GITHUB_SHA || 'local').slice(0, 7);
-          const swPath = '_site/sw.js';
-          const sw = fs.readFileSync(swPath, 'utf8');
-          const m = sw.match(/const CACHE_VERSION = '(v[^']+)';/);
+          const sw = fs.readFileSync('_site/sw.js', 'utf8');
+          const m = sw.match(/const CACHE_VERSION\s*=\s*['"]v(\d+)(?:-[^'"]*)?['"]/);
           if (!m) throw new Error('CACHE_VERSION not found in sw.js');
-          const baseVer = m[1];
-          const baseNum = baseVer.slice(1);
+          const baseVer = `v${m[1]}`;
           const buildVer = `${baseVer}-${sha}`;
           const buildNum = buildVer.slice(1);
+          let stamped = 0;
+          const unstamped = [];
           for (const f of fs.readdirSync('_site').filter((n) => /\.(html|js|webmanifest)$/.test(n)).map((n) => `_site/${n}`)) {
             let content = fs.readFileSync(f, 'utf8');
-            content = content.replaceAll(`?v=${baseNum}`, `?v=${buildNum}`);
-            content = content.replaceAll(`const CACHE_VERSION = '${baseVer}';`, `const CACHE_VERSION = '${buildVer}';`);
-            content = content.replaceAll(`const APP_VERSION = '${baseVer}';`, `const APP_VERSION = '${buildVer}';`);
-            content = content.replaceAll(`>${baseVer}<`, `>${buildVer}<`);
+            const stamp = (re, repl) => { content = content.replace(re, (...a) => { stamped++; return repl.replace(/\$(\d)/g, (_, i) => a[Number(i)] || ''); }); };
+            stamp(/\?v=\d+(?:-[0-9a-zA-Z]+)?(?=["'&`)\s]|$)/g, `?v=${buildNum}`);
+            stamp(/(const\s+(?:CACHE_VERSION|APP_VERSION)\s*=\s*['"])v\d+(?:-[^'"]*)?(['"])/g, `$1${buildVer}$2`);
+            stamp(/>v\d+(?:-[0-9a-zA-Z]+)?</g, `>${buildVer}<`);
+            stamp(/("version"\s*:\s*")v\d+(?:-[^"]*)?(")/g, `$1${buildVer}$2`);
+            if (/\?v=\d+(?=["'&`)\s]|$)/m.test(content)) unstamped.push(`${f}: ?v=<digits>`);
+            for (const v of content.matchAll(/const\s+(?:CACHE_VERSION|APP_VERSION)\s*=\s*['"]([^'"]+)['"]/g)) if (v[1] !== buildVer) unstamped.push(`${f}: ${v[0]}`);
+            if (/>v\d+</.test(content)) unstamped.push(`${f}: >v<digits><`);
+            if (/"version"\s*:\s*"v\d+"/.test(content)) unstamped.push(`${f}: "version": "v<digits>"`);
             fs.writeFileSync(f, content);
           }
-          console.log(`Stamped deploy version: ${baseVer} -> ${buildVer}`);
+          if (!stamped) throw new Error('No version stamps were applied');
+          if (unstamped.length) throw new Error(`Unstamped version(s) remain: ${unstamped.join(', ')}`);
+          console.log(`Stamped deploy version: ${baseVer} -> ${buildVer} (${stamped} stamp(s))`);
           EOF
       - name: Upload static site artifact
         uses: actions/upload-pages-artifact@v4
