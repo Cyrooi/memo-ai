@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=160';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=161';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=160';
+} from './web-tools.js?v=161';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=160';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=160';
+} from './agent-tools.js?v=161';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=161';
 
-const APP_VERSION = 'v160';
+const APP_VERSION = 'v161';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1553,7 +1553,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=160' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=161' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2224,7 +2224,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=160' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=161' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3281,6 +3281,8 @@ function renderMarkdown(raw, { builtSaved = false, streaming = false } = {}) {
   closeList();
 
   let html = out.join('');
+  // v161 rich answer cards: weather/tasks/expenses/countdowns
+  try{const plain=String(raw||'');const kind=/\b(weather|forecast|temperature|humidity|°C|°F)\b/i.test(plain)?'weather':/\b(countdown|days? (left|to go|until))\b/i.test(plain)?'countdown':/\b(expense|spent|spending|budget)\b/i.test(plain)?'expenses':/\b(tasks?|to-do|reminders?)\b/i.test(plain)&&plain.length<1200?'tasks':'';if(kind&&!codeBlocks.length)html=`<section class="rich-card rich-${kind}"><div class="rich-card-label">${kind==='weather'?'Weather':kind==='countdown'?'Countdown':kind==='expenses'?'Expenses':'Tasks'}</div>${html}</section>`;}catch{}
   // Restore any inline codeblock placeholders that landed inside a paragraph
   html = html.replace(/@@CODEBLOCK_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)] || '');
   return { html, rawCodes, rawTables, rawLangs };
@@ -3341,10 +3343,9 @@ function initTheme() {
 // Theme
 function applyTheme(theme) {
   // v96 iPhone status bar: theme-color always matches light/dark (incl. system) + task tint.
-  if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
-  else document.documentElement.removeAttribute('data-theme');
-  const dark = theme === 'dark' || (theme !== 'light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-  const color = theme === 'light' || theme === 'dark' || dark ? (dark ? '#0B0C10' : '#FFFFFF') : '#FFFFFF';
+  const resolved = theme === 'light' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', resolved);
+  const dark = resolved === 'dark';
+  const color = dark ? '#050914' : '#FFFFFF';
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', color));
   try { theme2()?.applyMood(theme2().current().mood); } catch {}
 }
@@ -4646,12 +4647,12 @@ function renderProactiveHome() {
       : 'Instant answers, clean writing, and saved memos right on your phone.';
   }
   const chips = [
-    { label: '☀️ Weather today', prompt: 'Weather in Chennai today' },
-    { label: '✍️ Write a message', prompt: 'Draft a short polite follow-up message' },
-    { label: '🧠 Explain simply', prompt: 'Explain inflation simply with an example' },
-    { label: '📅 Plan my day', prompt: 'Help me plan today in 3 clear priorities' },
-    { label: '💱 Convert money', prompt: '100 USD to INR' },
-    { label: '🎮 Play Tetris', prompt: 'Tetris' }
+    { label: 'Weather today', prompt: 'Weather in Chennai today' },
+    { label: 'Write a message', prompt: 'Draft a short polite follow-up message' },
+    { label: 'Explain simply', prompt: 'Explain inflation simply with an example' },
+    { label: 'Plan my day', prompt: 'Help me plan today in 3 clear priorities' },
+    { label: 'Convert money', prompt: '100 USD to INR' },
+    { label: 'Play Tetris', prompt: 'Tetris' }
   ];
   const recentChat = chats.find((c) => c.id !== activeChatId && !c.archived && c.messages?.length);
   if (recentChat?.title && recentChat.title !== 'New chat') {
@@ -4669,7 +4670,7 @@ function renderProactiveHome() {
     { label: 'Draft a reply', prompt: 'Draft a short, polite follow-up message asking for an update on ' },
     { label: 'Brainstorm ideas', prompt: 'Brainstorm 5 practical ideas for ' }
   );
-  starterGrid.innerHTML = chips.slice(0, 9).map((c) =>
+  const chipHtml=(c)=>`<button class="starter-chip" type="button" data-prompt="${escapeHtml(c.prompt)}"><span>${escapeHtml(c.label)}</span></button>`; const homeChips=el('homeChips'); if(homeChips) homeChips.innerHTML=chips.slice(0,3).map(chipHtml).join(''); starterGrid.innerHTML = chips.slice(0, 9).map((c) =>
     `<button class="starter-chip" type="button" data-prompt="${escapeHtml(c.prompt)}"><span>${escapeHtml(c.label)}</span></button>`
   ).join('');
 }
@@ -8746,8 +8747,8 @@ function bindEvents() {
   });
   openSkillsSettingsBtn?.addEventListener('click', openSkillsModal);
   themeSettingsBtn?.addEventListener('click', toggleTheme);
-  el('themeLockSelect')?.addEventListener('change', (e) => { settings.themeLock = e.target.value; saveJson(STORAGE_KEYS.settings, settings); applyThemeSettings(); showToast(settings.themeLock === 'auto' ? 'Colours change by task ✨' : 'Colour locked'); });
-  el('themeResetBtn')?.addEventListener('click', () => { settings.themeLock = 'auto'; saveJson(STORAGE_KEYS.settings, settings); applyThemeSettings(); try { theme()?.applyMood('chat'); } catch {} showToast('Colours reset to Auto ✨'); });
+  el('themeLockSelect')?.addEventListener('change', (e) => { settings.themeLock = e.target.value; saveJson(STORAGE_KEYS.settings, settings); applyThemeSettings(); showToast('Signature accent saved'); });
+  el('themeResetBtn')?.addEventListener('click', () => { settings.themeLock = 'auto'; saveJson(STORAGE_KEYS.settings, settings); applyThemeSettings(); try { theme()?.applyMood('chat'); } catch {} showToast('Signature accent reset'); });
   activeSkillBtn?.addEventListener('click', openSkillsModal);
   clearSkillBtn?.addEventListener('click', () => setActiveSkill(null));
   closeSkillsModalBtn?.addEventListener('click', closeSkillsModal);
@@ -8884,7 +8885,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=160','./memo-world.js?v=160','./memo-plugins.js?v=160','./memo-next.js?v=160','./memo-max.js?v=160','./memo-brain.js?v=160','./memo-ops.js?v=160','./memo-plus.js?v=160','./memo-connect.js?v=160','./sherpa-voice.js?v=160'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=161','./memo-world.js?v=161','./memo-plugins.js?v=161','./memo-next.js?v=161','./memo-max.js?v=161','./memo-brain.js?v=161','./memo-ops.js?v=161','./memo-plus.js?v=161','./memo-connect.js?v=161','./sherpa-voice.js?v=161'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -9037,3 +9038,6 @@ init();
  if(bs&&last)bs.textContent+=' Last backup: '+new Date(Number(last)).toLocaleString()+'.';
  var ex=$('exportDataBtn'); if(ex)ex.addEventListener('click',function(){localStorage.setItem('memo-ai:lastBackup',String(Date.now()));});
 }catch(e){}})();
+
+/* v161 signature orb: mirrors Ultron state, tap opens voice */
+(function(){const orb=el('homeOrb');if(!orb)return;orb.addEventListener('click',()=>el('ultronBtn')?.click());el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());const sync=()=>{const st=el('ultronOrb')?.dataset.state||el('ultronBtn')?.dataset.wake||'idle';const next=/listen|wake/.test(st)?'listening':/think|speak|work/.test(st)?'thinking':'idle';if(orb.dataset.state!==next)orb.dataset.state=next;};new MutationObserver(sync).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-state','data-wake']});sync();el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();

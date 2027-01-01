@@ -3,18 +3,18 @@
 (function (root) {
   'use strict';
   var MOODS = {
-    chat:    { label: 'Chat',    accent: '#7C5CFC', soft: 'rgba(124,92,252,.12)',  tint: '#F4F1FF', tintDark: '#141126', caption: 'Here with you' },
-    build:   { label: 'Build',   accent: '#E8590C', soft: 'rgba(232,89,12,.12)',   tint: '#FFF4EC', tintDark: '#1D120A', caption: 'Building it for you…' },
-    code:    { label: 'Code',    accent: '#0B7285', soft: 'rgba(11,114,133,.12)',  tint: '#EAF7F9', tintDark: '#0A1A1E', caption: 'Coding carefully…' },
-    browse:  { label: 'Search',  accent: '#1971C2', soft: 'rgba(25,113,194,.12)',  tint: '#EDF4FC', tintDark: '#0B1622', caption: 'Searching the web…' },
-    voice:   { label: 'Voice',   accent: '#D6336C', soft: 'rgba(214,51,108,.12)',  tint: '#FDF0F5', tintDark: '#200E17', caption: 'Listening…' },
-    vision:  { label: 'Vision',  accent: '#862E9C', soft: 'rgba(134,46,156,.12)',  tint: '#F8EFFB', tintDark: '#1A0F20', caption: 'Looking at that…' },
-    map:     { label: 'Map',     accent: '#2B8A3E', soft: 'rgba(43,138,62,.12)',   tint: '#EEF8F0', tintDark: '#0D1C11', caption: 'Finding places…' },
-    game:    { label: 'Game',    accent: '#E64980', soft: 'rgba(230,73,128,.14)',  tint: '#FDF0F5', tintDark: '#200E17', caption: 'Game on!' },
-    writing: { label: 'Writing', accent: '#B08900', soft: 'rgba(176,137,0,.13)',   tint: '#FBF6E3', tintDark: '#1E1908', caption: 'Writing it nicely…' },
-    translate:{ label: 'Translate', accent: '#0CA678', soft: 'rgba(12,166,120,.12)', tint: '#EAFBF4', tintDark: '#0A1E17', caption: 'Translating…' },
-    success: { label: 'Done',    accent: '#2F9E44', soft: 'rgba(47,158,68,.13)',   tint: '#EEF9F0', tintDark: '#0D1C11', caption: 'Done!' },
-    error:   { label: 'Oops',    accent: '#E03131', soft: 'rgba(224,49,49,.12)',   tint: '#FDF0F0', tintDark: '#210E0E', caption: 'Oops — let me fix that' }
+    chat:    { label: 'Chat',    accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',  tint: '#0A1024', tintDark: '#050914', caption: 'Here with you' },
+    build:   { label: 'Build',   accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',   tint: '#0A1024', tintDark: '#050914', caption: 'Building it for you…' },
+    code:    { label: 'Code',    accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',  tint: '#0A1024', tintDark: '#050914', caption: 'Coding carefully…' },
+    browse:  { label: 'Search',  accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',  tint: '#0A1024', tintDark: '#050914', caption: 'Searching the web…' },
+    voice:   { label: 'Voice',   accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',  tint: '#0A1024', tintDark: '#050914', caption: 'Listening…' },
+    vision:  { label: 'Vision',  accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',  tint: '#0A1024', tintDark: '#050914', caption: 'Looking at that…' },
+    map:     { label: 'Map',     accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',   tint: '#0A1024', tintDark: '#050914', caption: 'Finding places…' },
+    game:    { label: 'Game',    accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',  tint: '#0A1024', tintDark: '#050914', caption: 'Game on!' },
+    writing: { label: 'Writing', accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',   tint: '#0A1024', tintDark: '#050914', caption: 'Writing it nicely…' },
+    translate:{ label: 'Translate', accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)', tint: '#0A1024', tintDark: '#050914', caption: 'Translating…' },
+    success: { label: 'Done',    accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',   tint: '#0A1024', tintDark: '#050914', caption: 'Done!' },
+    error:   { label: 'Oops',    accent: '#8B5CF6', soft: 'rgba(139,92,246,.14)',   tint: '#0A1024', tintDark: '#050914', caption: 'Oops — let me fix that' }
   };
   var KEYS = { lock: 'memo-ai:v66:themeLock', usage: 'memo-ai:v66:usage', lastKind: 'memo-ai:v66:lastKind' };
   function store() { try { return root.localStorage || null; } catch (e) { return null; } }
@@ -135,7 +135,7 @@
   function quickActions(ctx) {
     var kind = (ctx && ctx.lastKind) || get(KEYS.lastKind, 'chat');
     var base = [
-      { label: 'Make it better ✨', prompt: 'Make that even better — top quality, check it, fix anything weak.' },
+      { label: 'Make it better', prompt: 'Make that even better — top quality, check it, fix anything weak.' },
       { label: 'Explain simply', prompt: 'Explain that simply with a short real-world example.' },
       { label: 'Shorter', prompt: 'Give me the same answer, much shorter.' }
     ];
@@ -157,7 +157,7 @@
   function renderIdeas(container, ctx) {
     if (!container) return [];
     var ideas = ideasForYou(ctx || readContext());
-    container.innerHTML = '<div class="ideas-head">✨ Ideas for you</div><div class="ideas-row">' +
+    container.innerHTML = '<div class="ideas-head">Ideas for you</div><div class="ideas-row">' +
       ideas.map(function (i, n) { return '<button class="idea-chip" type="button" data-idea="' + n + '">' + escapeHtml(i.label) + '</button>'; }).join('') + '</div>';
     container.querySelectorAll('[data-idea]').forEach(function (btn) {
       btn.addEventListener('click', function () {
