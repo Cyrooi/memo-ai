@@ -26,6 +26,7 @@ export const TASK_LADDERS = {
     ['nvidia', 'moonshotai/kimi-k3.1-pro'],
     ['groq', 'openai/gpt-oss-120b'],
     ['google', 'gemini-flash-latest'],
+    ['cohere', 'command-a-plus-05-2026'],
     ['openrouter', 'nvidia/nemotron-3-ultra-550b-a55b:free'],
     ['nvidia', 'qwen/qwen4-35b-a3b'],
     ['openrouter', '~z-ai/glm-latest:free']
@@ -37,7 +38,8 @@ export const TASK_LADDERS = {
     ['openrouter', 'z-ai/glm-5.3:free'],
     ['nvidia', 'minimaxai/minimax-m3.1-flash'],
     ['groq', 'openai/gpt-oss-120b'],
-    ['google', 'gemini-flash-latest']
+    ['google', 'gemini-flash-latest'],
+    ['cohere', 'command-a-plus-05-2026']
   ],
   complex: [
     ['openrouter', 'z-ai/glm-5.3:free'],
@@ -48,7 +50,8 @@ export const TASK_LADDERS = {
     ['google', 'gemini-flash-latest'],
     ['nvidia', 'z-ai/glm-5.3-flash'],
     ['openrouter', '~z-ai/glm-latest:free'],
-    ['nvidia', 'qwen/qwen4-35b-a3b']
+    ['nvidia', 'qwen/qwen4-35b-a3b'],
+    ['cohere', 'command-a-plus-05-2026']
   ],
   reason: [
     ['openrouter', 'z-ai/glm-5.3:free'],
@@ -56,7 +59,8 @@ export const TASK_LADDERS = {
     ['nvidia', 'moonshotai/kimi-k3.1-pro'],
     ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
     ['groq', 'openai/gpt-oss-120b'],
-    ['google', 'gemini-flash-latest']
+    ['google', 'gemini-flash-latest'],
+    ['cohere', 'command-a-plus-05-2026']
   ],
   voice: [
     ['groq', 'whisper-large-v3-turbo'],
@@ -68,31 +72,36 @@ export const TASK_LADDERS = {
     ['openrouter', 'z-ai/glm-5.3:free'],
     ['groq', 'openai/gpt-oss-120b'],
     ['nvidia', 'qwen/qwen4-35b-a3b'],
-    ['google', 'gemini-flash-latest']
+    ['google', 'gemini-flash-latest'],
+    ['cohere', 'command-a-plus-05-2026']
   ],
   vision: [
     ['google', 'gemini-flash-latest'],
     ['nvidia', 'nvidia/nemotron-3.5-super-vl-120b-a12b'],
     ['openrouter', 'nvidia/nemotron-3.5-super-vl:free'],
     ['openrouter', 'particle-ai/particle-1:free'],
-    ['openrouter', 'google/gemma-4-31b-it:free']
+    ['openrouter', 'google/gemma-4-31b-it:free'],
+    ['cohere', 'command-a-plus-05-2026']
   ],
   writing: [
     ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
     ['openrouter', 'z-ai/glm-5.3:free'],
     ['groq', 'openai/gpt-oss-120b'],
-    ['google', 'gemini-flash-latest']
+    ['google', 'gemini-flash-latest'],
+    ['cohere', 'command-a-plus-05-2026']
   ],
   translate: [
     ['groq', 'openai/gpt-oss-120b'],
     ['google', 'gemini-flash-latest'],
-    ['groq', 'qwen/qwen3.8-27b']
+    ['groq', 'qwen/qwen3.8-27b'],
+    ['cohere', 'command-a-plus-05-2026']
   ],
   longctx: [
     ['google', 'gemini-flash-latest'],
     ['openrouter', 'z-ai/glm-5.3:free'],
     ['nvidia', 'moonshotai/kimi-k3.1-pro'],
-    ['openrouter', 'prime-intellect/intellect-4:free']
+    ['openrouter', 'prime-intellect/intellect-4:free'],
+    ['cohere', 'command-a-plus-05-2026']
   ],
   standard: [
     ['groq', 'openai/gpt-oss-120b'],
@@ -100,7 +109,8 @@ export const TASK_LADDERS = {
     ['nvidia', 'moonshotai/kimi-k3.1-pro'],
     ['openrouter', 'z-ai/glm-5.3:free'],
     ['groq', 'qwen/qwen3.8-27b'],
-    ['google', 'gemini-flash-latest']
+    ['google', 'gemini-flash-latest'],
+    ['cohere', 'command-a-plus-05-2026']
   ],
   trivial: [
     ['groq', 'openai/gpt-oss-20b'],
@@ -127,7 +137,7 @@ for (const ladder of Object.values(TASK_LADDERS)) {
   }
 }
 // Extra verified-free defaults that may be saved in Settings.
-[['openrouter', 'openrouter/free'], ['google', 'gemini-3.5-flash-lite'],
+[['cohere', 'command-a-plus-05-2026'], ['cohere', 'command-a-03-2025'], ['openrouter', 'openrouter/free'], ['google', 'gemini-3.5-flash-lite'],
  ['nvidia', 'z-ai/glm-5.3-flash'], ['groq', 'whisper-large-v3-turbo'],
  ['groq', 'whisper-large-v3']].forEach(([p, m]) => {
   if (!KNOWN_FREE.has(p)) KNOWN_FREE.set(p, new Set());
@@ -144,7 +154,7 @@ export function isWeakModel(model) {
 }
 const VISION_MODELS = new Set(TASK_LADDERS.vision.map(([p, m]) => `${p}::${m}`));
 export function isVisionModel(providerId, model) {
-  return VISION_MODELS.has(`${providerId}::${model}`) || /gemini|super-vl|particle|gemma-4/i.test(String(model || ''));
+  return VISION_MODELS.has(`${providerId}::${model}`) || (providerId === 'cohere' && /command-a-plus/i.test(String(model || ''))) || /gemini|super-vl|particle|gemma-4/i.test(String(model || ''));
 }
 
 // v75 capability auto-switch: detect capability needed, only capable

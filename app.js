@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=138';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=138';
 
-const APP_VERSION = 'v140';
+const APP_VERSION = 'v141';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -421,11 +421,11 @@ const DIRECT_PROVIDERS = [
   {
     id: 'cohere',
     name: 'Cohere (Trial)',
-    baseUrl: 'https://api.cohere.com/compatibility/v1',
+    baseUrl: 'https://api.cohere.ai/compatibility/v1',
     defaultModel: 'command-a-plus-05-2026',
     docsUrl: 'https://dashboard.cohere.com/api-keys',
     placeholder: '...',
-    freeNote: 'Free Trial key (~1,000 req/month) · No card needed'
+    freeNote: 'Free Trial key · Command A+ · 20 req/min · 1,000 calls/month · No card; do not upgrade to paid'
   },
   {
     id: 'llm7',
@@ -489,7 +489,7 @@ const DEFAULT_SETTINGS = {
   selectedModel: 'auto',
   systemPrompt: 'You are Memo Ai, a calm, sharp personal assistant. Give complete, clear, practical answers. Never shorten, summarise or cut an answer unless the user asks for short/brief/summary.',
   directKeys: {},
-  directOrder: ['openrouter','nvidia','groq','google',...DIRECT_PROVIDERS.map((p) => p.id).filter((id) => !['openrouter','nvidia','groq','google'].includes(id))], // Xchange order
+  directOrder: ['openrouter','nvidia','groq','google','cohere',...DIRECT_PROVIDERS.map((p) => p.id).filter((id) => !['openrouter','nvidia','groq','google','cohere'].includes(id))], // Antigravity first; free fallback Xchange order, Cohere trial next
   directModels: {},
   fallbackToInstant: true,
   agentMode: false,
@@ -611,6 +611,13 @@ if (typeof settings.fallbackToInstant !== 'boolean') settings.fallbackToInstant 
   const savedOrder = Array.isArray(settings.directOrder) ? settings.directOrder.filter((id) => validIds.has(id)) : [];
   for (const p of DIRECT_PROVIDERS) {
     if (!savedOrder.includes(p.id)) savedOrder.push(p.id);
+  }
+  // v141: Cohere joins free fallback after Google, preserving user order otherwise.
+  const cohereIdx = savedOrder.indexOf('cohere');
+  if (cohereIdx >= 0) {
+    savedOrder.splice(cohereIdx, 1);
+    const googleIdx = savedOrder.indexOf('google');
+    savedOrder.splice(googleIdx >= 0 ? googleIdx + 1 : Math.min(4, savedOrder.length), 0, 'cohere');
   }
   settings.directOrder = savedOrder;
 }
@@ -4051,7 +4058,7 @@ async function streamOnce({ messages, onToken, onMeta, signal, images = [], task
             coolMs = Number.isFinite(retryHeader) && retryHeader > 0
               ? Math.min(Math.max(retryHeader * 1000, 30000), 900000)
               : 180000;
-            shortReason = 'Rate limit (429)';
+            shortReason = target.id === 'cohere' ? 'Cohere trial rate limit (429) — 20/min or 1,000/month reached' : 'Rate limit (429)';
           } else if (res.status === 401 || res.status === 403) {
             coolMs = 600000;
             shortReason = 'Invalid key';
