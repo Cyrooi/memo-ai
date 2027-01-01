@@ -7,7 +7,7 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=98">
+  <link rel="manifest" href="./manifest.webmanifest?v=100">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0C10">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,9 +15,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=98">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=98">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=98">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=100">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=100">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=100">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -29,11 +29,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
-  <link rel="stylesheet" href="./styles.css?v=98">
-  <link rel="modulepreload" href="./quality.js?v=98">
-  <link rel="modulepreload" href="./agent-tools.js?v=98">
-  <link rel="modulepreload" href="./web-tools.js?v=98">
-  <link rel="modulepreload" href="./skills-data.js?v=98">
+  <link rel="stylesheet" href="./styles.css?v=100">
+  <link rel="modulepreload" href="./quality.js?v=100">
+  <link rel="modulepreload" href="./agent-tools.js?v=100">
+  <link rel="modulepreload" href="./web-tools.js?v=100">
+  <link rel="modulepreload" href="./skills-data.js?v=100">
+  <script src="./memo-heal.js?v=100"></script>
+  <script src="./memo-repair.js?v=100"></script>
   <script>
   // v75 exact-error banner: never hang silently.
   window.__memoErrors=[];
@@ -56,12 +58,12 @@
   window.addEventListener('error',function(e){
     var m=(e.message||'Script error')+(e.filename?' @ '+String(e.filename).split('/').pop()+':'+(e.lineno||'?'):'');
     window.__memoErrors.push(m);
-    if(!window.__memoReady && e.message)__memoShowError(m);
+    var acted=window.MemoHeal&&MemoHeal.handleError(m);if(!window.__memoReady && e.message && acted==='guarded')__memoShowError(m);
   },true);
   window.addEventListener('unhandledrejection',function(e){
     var m='Unhandled: '+((e.reason&&e.reason.message)||e.reason||'promise rejected');
     window.__memoErrors.push(m);
-    if(!window.__memoReady)__memoShowError(m);
+    var acted2=window.MemoHeal&&MemoHeal.handleError(m);if(!window.__memoReady&&acted2==='guarded')__memoShowError(m);
   });
   </script>
   <script>
@@ -792,7 +794,7 @@
               <section class="settings-group">
                 <div class="settings-heading-row">
                   <h2 class="settings-heading">Data &amp; cache</h2>
-                  <span class="version-pill" id="appVersionBadge">v98</span>
+                  <span class="version-pill" id="appVersionBadge">v100</span>
                 </div>
                 <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened. Drafts auto-save per chat on this device. Desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat.</p>
                   <p class="field-hint" id="storageUsage" role="status"></p>
@@ -922,7 +924,7 @@
     document.getElementById('memoResetBtn').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1');};
   },5000);
   </script>
-  <script src="./memo-theme.js?v=98"></script>
-  <script type="module" src="./app.js?v=98"></script>
+  <script src="./memo-theme.js?v=100"></script>
+  <script type="module" src="./app.js?v=100"></script>
 </body>
 </html>

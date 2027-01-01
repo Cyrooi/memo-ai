@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=98';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=100';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=98';
+} from './web-tools.js?v=100';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=98';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=98';
+} from './agent-tools.js?v=100';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=100';
 
-const APP_VERSION = 'v98';
+const APP_VERSION = 'v100';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1519,7 +1519,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=98' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=100' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2190,7 +2190,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=98' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=100' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2280,6 +2280,47 @@ function openGithubApproval(write) {
   if (githubApprovalCheck) githubApprovalCheck.checked = false;
   if (approveGithubWriteBtn) approveGithubWriteBtn.disabled = true;
   githubApprovalModal?.showModal();
+}
+// v100 self-code-repair: detect -> diagnose best free model -> diff -> tests
+// -> approval tap (GitHub modal) -> commit via his token -> rollback kept.
+async function runSelfRepair(clean, assistantMsg) {
+  const R = window.MemoRepair;
+  if (!R) return 'Repair module not loaded yet — reopen Memo and try again.';
+  if (R.command(clean) === 'rollback') {
+    try {
+      const snap = JSON.parse(localStorage.getItem('memo-ai:repair-rollback') || 'null');
+      if (!snap?.file || !snap?.content) return 'No repair rollback snapshot saved on this device.';
+      if (!getGithubToken()) return 'Rollback snapshot for ' + snap.file + ' is saved, but no GitHub token is connected (Settings → GitHub write), so nothing was published.';
+      assistantMsg.content = '↩️ Rollback ready for **' + snap.file + '** (saved before the repair commit). Approve in the popup to publish the rollback — nothing happens without your tap.';
+      setTimeout(() => openGithubApproval({ repo: 'Cyrooi/memo-ai', branch: 'main', path: snap.file, message: 'Memo repair rollback: ' + snap.file, content: snap.content }), 350);
+      return assistantMsg.content;
+    } catch { return 'Rollback snapshot could not be read. Nothing was changed.'; }
+  }
+  const log = window.MemoHeal?.readLog?.() || [];
+  const last = log[log.length - 1];
+  const described = clean.replace(/^\/?(repair yourself|fix your code|code repair|self[ -]?repair|diagnose( the)? error|repair code)[:\s]*/i, '').trim();
+  const errorText = described || (last ? last.kind + ': ' + last.detail : '') || localStorage.getItem('memo-ai:last-error') || '';
+  if (!errorText) return '🩹 No error logged and none described. Memo auto-heals cache/model/tool errors itself. For a code bug say: **repair yourself: <what goes wrong>**.';
+  const file = R.guessFile(errorText);
+  assistantMsg.provider = 'Memo Repair · diagnosing with best free model…';
+  let original = '';
+  try { const res = await fetch('./' + file + '?v=' + APP_VERSION.slice(1), { cache: 'no-store' }); original = await res.text(); } catch {}
+  if (!original) return 'Could not read ' + file + ' to diagnose. Nothing was changed.';
+  let diagText = '';
+  try {
+    await streamChatCompletion({ messages: [{ role: 'user', content: R.diagnosePrompt(errorText, file, original) }], task: { tier: 'complex', kind: 'code' }, onToken: (t) => { diagText += t; }, onMeta: () => {} });
+  } catch (e) { return 'Diagnosis model failed (' + String(e?.message || e).slice(0, 120) + '). Nothing was changed. Try again — Memo will switch free models.'; }
+  const patch = R.parseDiagnosis(diagText);
+  if (!patch) return 'The free model did not return a usable patch. Nothing was changed or published.';
+  const tests = R.runTests(original, patch);
+  const diff = R.makeDiff(patch);
+  const head = '🔧 **Self-repair proposal**\nError: ' + errorText.slice(0, 200) + '\nFile: **' + patch.file + '**\n' + patch.explanation + '\n\n```diff\n' + diff.slice(0, 3000) + '\n```\nIn-app tests: **' + tests.passed + '/' + tests.total + '**' + (tests.ok ? ' ✅' : ' ❌ ' + tests.issues.join('; '));
+  if (!tests.ok) return head + '\n\nPatch refused by tests — **nothing published**. Say repair yourself again for a new attempt.';
+  try { localStorage.setItem('memo-ai:repair-rollback', JSON.stringify({ file: patch.file, content: original, at: Date.now() })); } catch {}
+  if (!getGithubToken()) return head + '\n\nTests pass, but no GitHub token is connected (Settings → GitHub write), so **nothing was published**. Connect it and say repair yourself again, or ask Muse to apply this diff.';
+  assistantMsg.content = head + '\n\nRollback snapshot saved. **Approve in the popup to commit** — Memo never publishes without your tap. After commit, say **rollback repair** to undo.';
+  setTimeout(() => openGithubApproval({ repo: 'Cyrooi/memo-ai', branch: 'main', path: patch.file, message: 'Memo self-repair: ' + patch.file, content: tests.patched }), 350);
+  return assistantMsg.content;
 }
 // Optional self-deployed Worker sync: URL+key local-only, excluded from backup.
 const DEFAULT_NVIDIA_PROXY_URL = 'https://memo-ai-nvidia-proxy.mukthu-j.workers.dev';
@@ -5497,6 +5538,18 @@ async function sendMessage(text, { allowStop = false } = {}) {
     // v85 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
     if (!window.MemoWorld || !window.MemoKnowledge) { try { await Promise.race([loadLazyModules(), new Promise((res)=>setTimeout(res,3000))]); } catch {} }
     if (!attached.length && /^\/?(phone|iphone|android) checklist( please)?[.!?]?$/i.test(clean)) { assistantMsg.provider='Memo · phone · on this device'; assistantMsg.content=phoneChecklistText(); assistantMsg.pending=false; return; }
+    if (!attached.length && window.MemoRepair?.command(clean)) {
+      assistantMsg.provider = 'Memo Repair · on this device + best free model';
+      assistantMsg.content = await runSelfRepair(clean, assistantMsg);
+      assistantMsg.pending = false;
+      return;
+    }
+    if (!attached.length && window.MemoHeal?.command(clean)) {
+      assistantMsg.provider = 'Memo Heal · on this device';
+      assistantMsg.content = await window.MemoHeal.runHeal();
+      assistantMsg.pending = false;
+      return;
+    }
     const maxCmd = !attached.length ? window.MemoMax?.command(clean) : '';
     if (maxCmd) {
       assistantMsg.agentSteps = window.MemoNext?.planSteps(clean) || [];
@@ -8002,7 +8055,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=98','./memo-world.js?v=98','./memo-plugins.js?v=98','./memo-next.js?v=98','./memo-max.js?v=98','./memo-brain.js?v=98','./memo-ops.js?v=98','./memo-plus.js?v=98','./memo-connect.js?v=98','./sherpa-voice.js?v=98'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=100','./memo-world.js?v=100','./memo-plugins.js?v=100','./memo-next.js?v=100','./memo-max.js?v=100','./memo-brain.js?v=100','./memo-ops.js?v=100','./memo-plus.js?v=100','./memo-connect.js?v=100','./sherpa-voice.js?v=100'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
