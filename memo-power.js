@@ -70,7 +70,7 @@
   function list() {
     const inst = PLUGINS.filter((p) => p.status === "installed");
     const cat = PLUGINS.filter((p) => p.status !== "installed");
-    return hit("⚡ **Memo Power Plugins v133 — installed**\n\n" +
+    return hit("⚡ **Memo Power Plugins v134 — installed**\n\n" +
       inst.map((p) => `- ✅ **${p.name}** — ${p.does}\n  Try: \`${p.cmd}\``).join("\n") +
       "\n\n**Catalogue only (not installed, honest):**\n" + cat.map((p) => `- 📦 ${p.name} — ${p.does}`).join("\n") +
       "\n\nEvery build now auto-uses Superpowers plan + GSD checkpoint + security + pro-design checks in the backend. Results in chat, code never in chat.");

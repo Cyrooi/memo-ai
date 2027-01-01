@@ -6,7 +6,7 @@
 // On activate it deletes every old app cache (sherpa voice engine kept).
 // It exists only for push notifications. Chats/keys in localStorage and
 // IndexedDB are never touched.
-const CACHE_VERSION = 'v133';
+const CACHE_VERSION = 'v134';
 const SHERPA_CACHE = 'memo-sherpa-engine'; // ~44MB voice engine: keep across updates
 
 self.addEventListener('install', () => {
@@ -67,17 +67,16 @@ self.addEventListener('notificationclick', (event) => {
     return clients.openWindow(url);
   }));
 });
-// v89 offline shell: versioned precache, network-first navigation with
-// cache fallback (never stale online), cache-first versioned assets.
-const SHELL_CACHE = 'memo-shell-' + CACHE_VERSION; // v132: derived, so stamped live build (v132-<sha>) gets its own cache and old shells are deleted
-const SHELL = ['./','./index.html','./styles.css?v=133','./app.js?v=133','./quality.js?v=133','./agent-tools.js?v=133','./web-tools.js?v=133','./skills-data.js?v=133','./memo-theme.js?v=133','./memo-knowledge.js?v=133','./memo-world.js?v=133','./memo-plugins.js?v=133','./memo-next.js?v=133','./memo-max.js?v=133','./memo-heal.js?v=133','./memo-repair.js?v=133','./memo-antigravity.js?v=133','./memo-infinity.js?v=133','./memo-worst.js?v=133','./memo-batch.js?v=133','./memo-mobile.js?v=133','./memo-fresh.js?v=133','./memo-mega.js?v=133','./memo-best.js?v=133','./memo-power.js?v=133','./memo-loop.js?v=133','./memo-brain.js?v=133','./memo-ops.js?v=133','./memo-plus.js?v=133','./memo-connect.js?v=133','./sherpa-voice.js?v=133','./manifest.webmanifest?v=133'];
-self.addEventListener('install', (e)=>{ e.waitUntil(caches.open(SHELL_CACHE).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'}))))); });
-self.addEventListener('activate', (e)=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('memo-shell-')&&k!==SHELL_CACHE).map(k=>caches.delete(k))))); });
+// v134: network-first for ALL same-origin GETs. Cache-first versioned
+// assets locked in stale/mixed app.js+quality.js precached during deploy
+// propagation, so live kept routing Tetris to free models despite the
+// exact-local intercept. Cache is now offline fallback only.
+const SHELL_CACHE = 'memo-shell-' + CACHE_VERSION;
 self.addEventListener('fetch', (e)=>{
   const u=new URL(e.request.url);
   if(e.request.method!=='GET'||u.origin!==self.location.origin) return;
-  if(e.request.mode==='navigate'){ e.respondWith(Promise.race([fetch(e.request),new Promise((_,rej)=>setTimeout(rej,2500))]).catch(()=>caches.match('./index.html'))); return; }
-  // v132: match stamped live ?v=133-<sha> (and bare ?v=133 local)
-  const vParam=new URLSearchParams(u.search).get('v');
-  if(vParam===CACHE_VERSION.slice(1)||vParam===CACHE_VERSION.slice(1).split('-')[0]){ e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{if(res.ok){const c=res.clone();caches.open(SHELL_CACHE).then(x=>x.put(e.request,c));}return res;}))); }
+  e.respondWith(fetch(e.request).then(res=>{
+    if(res.ok){const c=res.clone();caches.open(SHELL_CACHE).then(x=>x.put(e.request,c)).catch(()=>{});}
+    return res;
+  }).catch(()=>caches.match(e.request).then(r=>r||caches.match('./index.html'))));
 });

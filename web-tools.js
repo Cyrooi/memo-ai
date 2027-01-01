@@ -284,12 +284,6 @@ export function shouldSearchWeb(text, mode = 'auto', previousUserMessages = []) 
   if (/^(rewrite|rephrase|proofread|fix grammar|shorten|polish|humanize|translate|summari[sz]e|draft|write|compose|brainstorm|plan|organize|organise|explain|teach me|help me (write|plan|draft|brainstorm|understand)|give me (ideas|a list of ideas)|code|debug|fix (this|the) (code|bug|error))\b/.test(lower)
       && !/\b(latest|news|today|current|price|search|look up|online|202[5-9])\b/.test(lower)) return false;
 
-  // Build / rebuild requests ("Again build it now", "build a calculator") should
-  // not hijack into web search just because of words like "now".
-  if (/\b(build|rebuild|recreate|remake|redo|create|make)\b/.test(lower)
-      && /\b(it|that|this|app|website|web ?page|game|tool|dashboard|calculator|chart|quiz|timer|3d|scene|demo|html|again)\b/.test(lower)
-      && !/\b(latest|news|today|yesterday|tomorrow|weather|forecast|price|cost|stock|score|match|search|look ?up|online|live|sources?|cite|202[5-9])\b/.test(lower)) return false;
-
   // Retry/follow-up: search only if the original topic needed live data.
   if (isMetaOrRetryMessage(clean)) {
     const prev = findLastSubstantiveUserMessage(previousUserMessages);

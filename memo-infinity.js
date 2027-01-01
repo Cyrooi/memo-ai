@@ -61,16 +61,16 @@
       '1. Model error/slow/rate-limit → switch to a **different family** (Gemini → Llama → Qwen → DeepSeek → Kimi → GLM → Nemotron…)\n' +
       '2. All fail → wait (backoff 0.8s→15s) → next round, families rotated, up to **' + MAX_ROUNDS + ' rounds**\n' +
       '3. Still failing → local tools / cached answer if available\n' +
-      '4. Last → **Antigravity handoff** (Free or Pro) prepared for you\n\n' +
+      '4. Last → **Antigravity handoff** (your AI Pro) prepared for you\n\n' +
       'Honest limit: free quota is finite — no app can retry literally forever without burning quota/battery. Memo keeps switching until one answers, you tap Stop, or rounds end with a useful next step — never a dead error.';
   }
   function deadEndAnswer(task, errorText, cachedText) {
     if (cachedText) return '♾️ All live models are busy right now — here is your cached answer:\n\n' + cachedText;
-    return '♾️ **Infinity fallback tried ' + MAX_ROUNDS + ' rounds across different model families** and every free model is busy or unreachable right now' +
+    return '♾️ **Infinity fallback tried ' + MAX_ROUNDS + ' rounds across different model families** and every free provider is rate-limited/down right now' +
       (errorText ? ' (' + String(errorText).slice(0, 140) + ')' : '') + '.\n' +
       'Free quota is finite, so Memo pauses instead of burning it forever. Next steps, pick one:\n' +
       '- Say **retry** in a few minutes (cooldowns clear automatically)\n' +
-      '- Say **swap to antigravity: ' + String(task || '').slice(0, 120) + '** — hand it off to Antigravity (Free or Pro)\n' +
+      '- Say **swap to antigravity: ' + String(task || '').slice(0, 120) + '** — your Antigravity AI Pro does it\n' +
       '- Ask a local question (weather, currency, airport, tasks, memos) — those work offline.';
   }
   var api = { MAX_ROUNDS: MAX_ROUNDS, familyOf: familyOf, interleaveFamilies: interleaveFamilies,

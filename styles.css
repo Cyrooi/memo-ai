@@ -3114,13 +3114,3 @@ button{min-width:44px}
 /* v127 sources in More only */
 .msg-sources-wrap[hidden]{display:none!important}
 .msg-sources-wrap{margin-top:10px}
-
-/* v131 Antigravity setup card */
-.ag-setup-card{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
-.ag-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:0}
-.ag-link-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:42px;padding:0 14px;box-sizing:border-box}
-.ag-divider{height:1px;background:var(--border);margin:2px 0}
-.ag-chip-row{display:flex;flex-wrap:wrap;gap:8px}
-.ag-chip{min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface-subtle,var(--surface));color:var(--ink);font-size:13px;font-weight:500;cursor:pointer}
-.ag-chip:active{opacity:.75}
-.ag-fallback-box{width:100%;font-size:12px;font-family:var(--mono,'JetBrains Mono',monospace);border:1px solid var(--border);border-radius:10px;padding:8px;background:var(--surface-subtle,var(--surface));color:var(--ink)}
