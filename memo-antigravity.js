@@ -1,4 +1,4 @@
-// Memo Ai v127 Antigravity plugin: swap/fallback handoff, NO login/token scraping.
+// Memo Ai v128 Antigravity plugin: swap/fallback handoff, NO login/token scraping.
 // Never touches your Google login or session tokens — copy/open handoff only, zero account risk.
 // Plan details follow https://antigravity.google/docs/plans/ (checked Jan 2027).
 (function () {
@@ -37,7 +37,9 @@
     return '🚀 **Antigravity plugin** (safe swap partner — zero login/token scraping)\n' +
       '- **Free plan:** Weekly rate limit · **Gemini Helium & Hydrogen**\n' +
       '- **Google AI Pro (paid):** Refreshes every 5 hours · **Gemini Neon, Carbon, Helium & Hydrogen** (+ Orchestrator)\n' +
-      '- [Open Antigravity Remote](' + OPEN_URL + ') · [Live quota check](' + QUOTA_URL + ') · [Plans & limits](' + PLAN_URL + ')\n\n' +
+      '- Open: ' + OPEN_URL + '\n' +
+      '- Live quota: ' + QUOTA_URL + '\n' +
+      '- Plans: ' + PLAN_URL + '\n\n' +
       '**Swap rule:**\n' +
       '- Heavy task? Say **swap to antigravity: <task>** — Memo scrubs secrets and builds a clean paste-ready prompt.\n' +
       '- Quota ended or failed? Say **antigravity failed** — Memo auto-continues your last task in the same turn.\n' +
@@ -45,10 +47,10 @@
   }
   function swapAnswer(task, context) {
     var prompt = handoffPrompt(task, context);
-    var quoted = prompt.split('\n').map(function (line) { return line ? '> ' + line : '>'; }).join('\n');
-    return '🔁 **Swap to Antigravity** — copy the prompt below, open [Antigravity Remote](' + OPEN_URL + '), and paste:\n\n' +
+    var quoted = prompt.split('\n').filter(function (line) { return line.trim().length > 0; }).map(function (line) { return '> ' + line; }).join('\n');
+    return '🔁 **Swap to Antigravity** — copy the prompt below and paste it into Antigravity Remote (' + OPEN_URL + '):\n\n' +
       quoted + '\n\n' +
-      '[Live quota check](' + QUOTA_URL + ') · If Antigravity fails or quota ends, come back and say **antigravity failed: ' + scrub(task).slice(0, 120) + '** — Memo free models take over.';
+      'If Antigravity fails or quota ends, come back and say **antigravity failed: ' + scrub(task).slice(0, 120) + '** — Memo free models take over.';
   }
   // v102: resolve what Memo must auto-continue in the SAME turn.
   // "antigravity failed: <task>" -> that task. Bare "antigravity failed" or
@@ -83,5 +85,5 @@
     return '\n\n🔁 **Swap option:** Memo free models failed' + (errorText ? ' (' + scrub(errorText).slice(0, 120) + ')' : '') +
       '. Say **swap to antigravity: ' + scrub(task).slice(0, 120) + '** to get a clean handoff prompt for your Antigravity account (Free or Pro).';
   }
-  window.MemoAntigravity = { command: command, taskFrom: taskFrom, scrub: scrub, handoffPrompt: handoffPrompt, panel: panel, swapAnswer: swapAnswer, backAnswer: backAnswer, continueTask: continueTask, continueHeader: continueHeader, isFailureOnly: isFailureOnly, failureOffer: failureOffer, OPEN_URL: OPEN_URL, QUOTA_URL: QUOTA_URL, PRICING_URL: PRICING_URL, PLAN_URL: PLAN_URL, MEMO_SMOOTH_PROMPT: MEMO_SMOOTH_PROMPT, KICKOFF_PROMPT: KICKOFF_PROMPT, version: 'v127' };
+  window.MemoAntigravity = { command: command, taskFrom: taskFrom, scrub: scrub, handoffPrompt: handoffPrompt, panel: panel, swapAnswer: swapAnswer, backAnswer: backAnswer, continueTask: continueTask, continueHeader: continueHeader, isFailureOnly: isFailureOnly, failureOffer: failureOffer, OPEN_URL: OPEN_URL, QUOTA_URL: QUOTA_URL, PRICING_URL: PRICING_URL, PLAN_URL: PLAN_URL, MEMO_SMOOTH_PROMPT: MEMO_SMOOTH_PROMPT, KICKOFF_PROMPT: KICKOFF_PROMPT, version: 'v128' };
 })();
