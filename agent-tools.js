@@ -593,9 +593,29 @@ export function isPreviewableHtml(lang = '', code = '') {
   if (['html', 'htm', 'xhtml', 'html5', 'web', 'webpage', 'page'].includes(key)) return /<[a-z][\s\S]*>/i.test(text);
   return false;
 }
+// v86: mask comments + raw-text elements (script/style/title/textarea/xmp)
+// with same-length spaces so tag searches only find REAL structural tags.
+// Before this, /<head[^>]*>/ also matched <header>, and a "<head>"/"</body>"
+// inside a script string or comment became the injection point — helpers
+// landed inside script/style text, leaked as visible code and truncated
+// the doc. Returns { masked, unclosed } where unclosed is a raw tag left
+// open at EOF (truncated model output) so the caller can close it first.
+function maskRawText(text) {
+  const chars = text.split('');
+  const blank = (a, b) => { for (let i = a; i < b && i < chars.length; i++) if (chars[i] !== '\n') chars[i] = ' '; };
+  const re = /<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea|xmp|iframe|noembed|noframes)(?=[\s/>])[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
+  let m; let unclosed = '';
+  while ((m = re.exec(text))) {
+    blank(m.index, m.index + m[0].length);
+    if (m[1] && !new RegExp(`</${m[1]}\\s*>$`, 'i').test(m[0])) unclosed = m[1].toLowerCase();
+    if (!m[0].length) re.lastIndex++;
+  }
+  return { masked: chars.join(''), unclosed };
+}
+const insertAt = (text, at, chunk) => text.slice(0, at) + chunk + text.slice(at); // slice, never replace(): $-patterns in chunk stay literal
 export function buildHtmlPreviewDoc(code = '') {
   let text = String(code || '');
-  if (!(/<!doctype\s+html/i.test(text) || /<html[\s>]/i.test(text))) {
+  if (!(/<!doctype\s+html/i.test(maskRawText(text).masked) || /<html(?=[\s>])/i.test(maskRawText(text).masked))) {
     // Fragment (e.g. a <style> + markup snippet): wrap it so it renders alone.
     text = `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Memo Ai preview</title>\n</head>\n<body>\n${text}\n</body>\n</html>`;
   }
@@ -603,20 +623,27 @@ export function buildHtmlPreviewDoc(code = '') {
   // and repair the two most common free-model 3D mistakes: bare 'three'
   // module imports with no import map, and THREE.* used with no library.
   const helpers = [];
+  const earlyHelpers = []; // importmap / THREE lib must precede body scripts
   if (/from\s*['"]three['"]/.test(text) && !/type\s*=\s*["']importmap["']/i.test(text)) {
-    helpers.push('<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}<\/script>');
+    earlyHelpers.push('<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}<\/script>');
   } else if (/\bTHREE\s*\./.test(text) && !/three(\.min)?\.js/i.test(text) && !/from\s*['"]three['"]/.test(text)) {
-    helpers.push('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>');
+    earlyHelpers.push('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>');
   }
 
   // v79 mobile-first guard: EVERY preview gets phone viewport, no overflow,
   // touch targets, capped DPR, pause-when-hidden, black-screen 2D fallback.
-  if (!/name\s*=\s*["']viewport["']/i.test(text)) {
-    text = text.replace(/<head[^>]*>/i, (m) => `${m}\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`);
-  } else {
-    text = text.replace(/<meta[^>]*name\s*=\s*["']viewport["'][^>]*>/i, '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">');
+  // v86: locate the real viewport meta / <head> on the masked doc only.
+  const viewportMeta = '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">';
+  {
+    const { masked } = maskRawText(text);
+    const vm = masked.match(/<meta(?=[\s/>])[^>]*name\s*=\s*["']viewport["'][^>]*>/i);
+    if (vm) text = text.slice(0, vm.index) + viewportMeta + text.slice(vm.index + vm[0].length);
+    else {
+      const hm = masked.match(/<head(?=[\s>])[^>]*>/i);
+      if (hm) text = insertAt(text, hm.index + hm[0].length, `\n${viewportMeta}`);
+    }
   }
-  helpers.push(`<style id="memo-mobile-guard">*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}html,body{max-width:100%;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch}body{margin:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}img,canvas,svg,video,iframe{max-width:100%}button,a,input,select,textarea{touch-action:manipulation}button,[role=button]{min-height:44px}input,select,textarea{font-size:16px}pre,table{max-width:100%;overflow-x:auto}@media(max-width:640px){body{font-size:16px}h1{font-size:clamp(22px,7vw,34px)}}</style>`);
+  helpers.push(`<style id="memo-mobile-guard">*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}html,body{max-width:100%;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}.memo-anchor-target{outline:3px solid #f97316!important;outline-offset:4px}body{margin:0;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}img,canvas,svg,video,iframe{max-width:100%}button,a,input,select,textarea{touch-action:manipulation}button,[role=button]{min-height:44px}input,select,textarea{font-size:16px}pre,table{max-width:100%;overflow-x:auto}@media(max-width:640px){body{font-size:16px}h1{font-size:clamp(22px,7vw,34px)}}</style>`);
   helpers.push(`<script>(function(){try{var orig=window.devicePixelRatio||1;var cap=window.innerWidth<=640?1.5:2;if(orig>cap){Object.defineProperty(window,'devicePixelRatio',{get:function(){return cap;}});}}catch(_){}
 var raf=window.requestAnimationFrame&&window.requestAnimationFrame.bind(window);if(raf){var last=0;window.requestAnimationFrame=function(cb){return raf(function(t){if(document.hidden){return raf(function(t2){window.requestAnimationFrame(cb);});}if(window.innerWidth<=640&&t-last<33){return raf(function(){window.requestAnimationFrame(cb);});}last=t;cb(t);});};}
 window.__memoMobile={dprCap:window.innerWidth<=640?1.5:2,touch:('ontouchstart' in window)||(typeof navigator!=='undefined'&&navigator.maxTouchPoints>0)};})();<\/script>`);
@@ -643,17 +670,64 @@ if(issues.some(function(i){return /black canvas|blank white|script error|almost 
 if(final||issues.length){sent=true;parent.postMessage({type:'memo-preview-quality',ok:issues.length===0,issues:issues},'*');}
 }catch(e){if(final){sent=true;parent.postMessage({type:'memo-preview-quality',ok:false,issues:['preview check failed']},'*');}}}
 setTimeout(function(){check(false);},900);setTimeout(function(){check(false);},2200);setTimeout(function(){check(true);},4200);})();<\/script>`);
+  // v86 anchor guard: in a blob/srcdoc preview, href="#hotelBox" resolves
+  // against the PARENT page URL (srcdoc) or reloads the blob — tapping
+  // Hotels navigated the iframe to Memo home. Intercept fragment links:
+  // preventDefault only (build's own click handlers still run), scroll
+  // inside the preview, emulate :target with a class. External links are
+  // kept from navigating the preview away from the build.
+  helpers.push(`<script>(function(){document.addEventListener('click',function(e){try{var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var href=a.getAttribute('href')||'';
+if(href.charAt(0)==='#'){e.preventDefault();var id=href.slice(1);try{id=decodeURIComponent(id);}catch(_){}
+var prev=document.querySelectorAll('.memo-anchor-target');for(var i=0;i<prev.length;i++)prev[i].classList.remove('memo-anchor-target');
+if(!id){window.scrollTo({top:0,behavior:'smooth'});return;}
+var t=document.getElementById(id);if(!t&&document.getElementsByName)t=document.getElementsByName(id)[0];
+if(t){t.classList.add('memo-anchor-target');var y=t.getBoundingClientRect().top+(window.scrollY||0)-64;window.scrollTo({top:Math.max(0,y),behavior:'smooth'});}return;}
+if(/^(https?:)?\\/\\//i.test(href)||/^[a-z][a-z0-9+.-]*:/i.test(href)){e.preventDefault();
+var d=document.getElementById('memo-preview-link');if(!d){d=document.createElement('div');d.id='memo-preview-link';d.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#111827;color:#fff;border-radius:12px;padding:10px 12px;font:13px/1.45 system-ui';document.body&&document.body.appendChild(d);}
+d.textContent='Link kept inside preview: '+href;setTimeout(function(){if(d)d.remove();},3500);}}catch(_){}},true);})();<\/script>`);
   helpers.push(`<script>window.addEventListener('error',function(e){try{if(document.getElementById('memo-preview-error'))return;var d=document.createElement('div');d.id='memo-preview-error';d.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;border-radius:12px;padding:10px 12px;font:13px/1.45 -apple-system,system-ui,sans-serif';d.textContent='Preview error: '+((e&&e.message)||'script failed to load')+' — tap Open above, or ask Memo Ai to fix it.';document.body&&document.body.appendChild(d);}catch(_){}},true);<\/script>`);
   const inject = helpers.join('\n');
+  const earlyInject = earlyHelpers.join('\n');
   // v79: ready signal LAST in body — parent knows preview JS truly ran.
   // If it never arrives, parent remounts via srcdoc fallback instead of
   // leaving inert controls with no error.
   const ready = `<script>(function(){function h(){try{parent.postMessage({type:'memo-preview-height',height:Math.max(document.documentElement.scrollHeight,document.body?document.body.scrollHeight:0)},'*');}catch(_){}}try{parent.postMessage({type:'memo-preview-ready'},'*');}catch(_){}window.addEventListener('load',h);window.addEventListener('resize',h);document.addEventListener('click',function(){setTimeout(h,60);setTimeout(h,350);},true);setTimeout(h,120);setTimeout(h,700);})();<\/script>`;
-  if (/<\/body>/i.test(text)) text = text.replace(/<\/body>/i, `${ready}</body>`);
-  else text += ready;
-  if (/<head[^>]*>/i.test(text)) return text.replace(/<head[^>]*>/i, (m) => `${m}\n${inject}`);
-  if (/<html[^>]*>/i.test(text)) return text.replace(/<html[^>]*>/i, (m) => `${m}\n<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${inject}</head>`);
-  return inject + '\n' + text;
+  // v86: all insertion points come from the masked doc (real tags only),
+  // inserted by slice so $-patterns / script text can never expand or leak.
+  // Truncated output with an unclosed raw element is closed first, else
+  // the ready script would be swallowed as script/style text.
+  {
+    const { unclosed } = maskRawText(text);
+    if (unclosed) text += `\n</${unclosed}>`;
+  }
+  {
+    const { masked } = maskRawText(text);
+    const bodyClose = [...masked.matchAll(/<\/body\s*>/gi)].pop();
+    const htmlClose = [...masked.matchAll(/<\/html\s*>/gi)].pop();
+    if (bodyClose) text = insertAt(text, bodyClose.index, `${ready}\n`);
+    else if (htmlClose) text = insertAt(text, htmlClose.index, `${ready}\n`);
+    else text += `\n${ready}`;
+  }
+  {
+    const { masked } = maskRawText(text);
+    const headOpen = masked.match(/<head(?=[\s>])[^>]*>/i);
+    const headClose = masked.match(/<\/head\s*>/i);
+    if (headOpen) {
+      // Main helpers before </head> (after charset/title, still before any
+      // body script); early helpers right after <head> for importmap/THREE.
+      if (headClose && headClose.index > headOpen.index) text = insertAt(text, headClose.index, `${inject}\n`);
+      else text = insertAt(text, headOpen.index + headOpen[0].length, `\n${inject}`);
+      if (earlyInject) {
+        const m2 = maskRawText(text).masked.match(/<head(?=[\s>])[^>]*>/i);
+        text = insertAt(text, m2.index + m2[0].length, `\n${earlyInject}`);
+      }
+      return text;
+    }
+    const htmlOpen = masked.match(/<html(?=[\s>])[^>]*>/i);
+    if (htmlOpen) return insertAt(text, htmlOpen.index + htmlOpen[0].length,
+      `\n<head><meta charset="utf-8">${viewportMeta}${earlyInject ? `\n${earlyInject}` : ''}\n${inject}</head>`);
+  }
+  return `${earlyInject ? `${earlyInject}\n` : ''}${inject}\n${text}`;
 }
 export function htmlPreviewFilename(code = '') {
   const title = String(code || '').match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || '';
