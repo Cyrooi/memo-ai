@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=68';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=69';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=68';
+} from './web-tools.js?v=69';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=68';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=68';
+} from './agent-tools.js?v=69';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=69';
 
-const APP_VERSION = 'v68';
+const APP_VERSION = 'v69';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe');
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -314,8 +314,6 @@ const DEFAULT_SETTINGS = {
   fallbackToInstant: true,
   agentMode: false,
   voiceOutput: false,
-  bunny: true,
-  bunnyVoiceReply: false,
   themeLock: 'auto'
 };
 
@@ -1163,7 +1161,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=68' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=69' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1820,7 +1818,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=68' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=69' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2004,7 +2002,7 @@ async function toggleVoiceNote(btn) {
     const rec = activeVoiceNote; activeVoiceNote = null;
     btn.classList.remove('recording');
     try {
-      bunnyState('thinking', 'Turning voice into text…');
+      
       showToast('Transcribing voice note…');
       const blob = await rec.stop();
       let text = '';
@@ -2026,7 +2024,7 @@ async function toggleVoiceNote(btn) {
     activeVoiceNote = await MP.startVoiceRecording();
     setTimeout(() => { if (activeVoiceNote) toggleVoiceNote(btn); }, 120000);
     btn.classList.add('recording');
-    try { bunny()?.applyMood('voice'); bunnyState('listening', 'Listening… tap mic to stop'); } catch {}
+    try { theme()?.applyMood('voice'); } catch {}
     showToast('Recording voice note… tap mic again to stop + transcribe');
   } catch (err) { showToast('Mic blocked or unavailable — allow microphone, or use keyboard mic'); toggleDictation(messageInput, btn); }
 }
@@ -2265,7 +2263,6 @@ function toggleSpeakMessage(msg, btn) {
   if (speakingMsgId === msg.id) {
     speechSynthesis.cancel();
     speakingMsgId = null;
-    try { bunny()?.speakEnd(); } catch {}
     if (btn) btn.textContent = 'Listen';
     return;
   }
@@ -2278,11 +2275,10 @@ function toggleSpeakMessage(msg, btn) {
   speakingMsgId = msg.id;
   if (btn) btn.textContent = 'Stop';
   const done = () => { if (speakingMsgId === msg.id) speakingMsgId = null; if (btn) btn.textContent = 'Listen'; };
-  utter.onstart = () => { try { bunny()?.speakStart(text); } catch {} };
-  const doneBunny = () => { done(); try { bunny()?.speakEnd(); } catch {} };
-  utter.onend = doneBunny;
-  utter.onerror = doneBunny;
-  try { bunny()?.speakStart(text); } catch {}
+  const doneSpeaking = () => { done(); };
+  utter.onend = doneSpeaking;
+  utter.onerror = doneSpeaking;
+  try { theme()?.applyMood('voice'); } catch {}
   speechSynthesis.speak(utter);
 }
 function renderAgentModeUi() {
@@ -2614,29 +2610,22 @@ function downloadBlobFile(name, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-// v66 bunny + adaptive colours (memo-bunny.js)
-function bunny() { return window.MemoBunny || null; }
-function bunnyState(state, caption) { try { bunny()?.setState(state, caption); } catch {} }
-function renderBunnySettingsUi() {
-  const b = el('bunnyToggleBtn'); if (b) b.textContent = settings.bunny === false ? 'Bunny: OFF' : 'Bunny: ON';
-  const v = el('bunnyVoiceBtn'); if (v) v.textContent = settings.bunnyVoiceReply ? 'Bunny voice reply: ON' : 'Bunny voice reply: OFF';
+// v69 task-adaptive colours + ideas (memo-theme.js)
+function theme() { return window.MemoTheme || null; }
+function renderThemeSettingsUi() {
   const s = el('themeLockSelect'); if (s) s.value = settings.themeLock || 'auto';
 }
-function applyBunnySettings() {
-  try {
-    bunny()?.setVisible(settings.bunny !== false);
-    bunny()?.setVoiceReply(Boolean(settings.bunnyVoiceReply));
-    bunny()?.setThemeLock(settings.themeLock || 'auto');
-  } catch {}
-  renderBunnySettingsUi();
+function applyThemeSettings() {
+  try { theme()?.setThemeLock(settings.themeLock || 'auto'); } catch {}
+  renderThemeSettingsUi();
 }
-function initBunny() {
+function initTheme() {
   try {
-    bunny()?.init({ onIdea: (idea) => {
+    theme()?.init({ onIdea: (idea) => {
       if (idea.action === 'voice') { el('voiceInputBtn')?.click(); return; }
       if (idea.prompt) { messageInput.value = idea.prompt; messageInput.dispatchEvent(new Event('input')); messageInput.focus(); }
     }});
-    applyBunnySettings();
+    applyThemeSettings();
   } catch {}
 }
 
@@ -4868,8 +4857,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
   activeAbortController = controller;
   try {
     const early = classifyTask(clean, { hasImages: attached.some((f) => f.imageDataUrl) });
-    bunny()?.taskStarted(early.kind, clean);
-  } catch { bunnyState('thinking'); }
+    theme()?.taskStarted(early.kind, clean);
+  } catch {}
   const sendStartedAt = performance.now();
 
   // Throttle DOM markdown updates (~35ms) for silky 60-120fps streaming on iOS Safari
@@ -5235,8 +5224,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
     assistantMsg.pending = false;
     connectionState = 'connected';
     updateConnectionUi();
-    try { bunny()?.taskDone(!assistantMsg.error, assistantMsg.provider && /quality/.test(assistantMsg.provider) ? 'Done — quality checked ✨' : 'Done! ✨'); } catch {}
-    if ((settings.voiceOutput || settings.bunnyVoiceReply) && assistantMsg.content) toggleSpeakMessage(assistantMsg, null);
+    try { theme()?.taskDone(!assistantMsg.error); } catch {}
+    if (settings.voiceOutput && assistantMsg.content) toggleSpeakMessage(assistantMsg, null);
   } catch (err) {
     assistantMsg.pending = false;
     if (controller.signal.aborted) {
@@ -5246,7 +5235,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       }
     } else {
       assistantMsg.error = true;
-      try { bunny()?.taskDone(false, 'Oops — check connection, try again'); } catch {}
+      try { theme()?.taskDone(false); } catch {}
       assistantMsg.content = assistantMsg.content
         ? `${assistantMsg.content}\n\n_Reply cut off: ${err.message || 'connection lost'}_`
         : err.message || 'Could not reach an AI provider. Check your connection in Setup.';
@@ -5428,7 +5417,7 @@ function toggleDictation(targetTextarea, btn) {
 
   recognition.onstart = () => {
     btn.classList.add('recording');
-    try { bunny()?.applyMood('voice'); bunnyState('listening', 'Listening…'); } catch {}
+    try { theme()?.applyMood('voice'); } catch {}
     showToast('Listening…');
   };
   const baseValue = targetTextarea.value;
@@ -5458,7 +5447,6 @@ function toggleDictation(targetTextarea, btn) {
   recognition.onend = () => {
     activeSpeech = null;
     btn.classList.remove('recording');
-    bunnyState('idle', null);
   };
 
   activeSpeech = recognition;
@@ -7003,26 +6991,11 @@ function bindEvents() {
     requestAppUpdateReload(pendingUpdateVersion, { force: true });
   });
 
-  resetCacheBtn.addEventListener('click', async () => {
-    try {
-      sessionStorage.removeItem(SW_RELOAD_GUARD_KEY);
-    } catch {
-      // ignore storage errors
-    }
-    try {
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      }
-      if ('serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister()));
-      }
-      showToast('Refreshing app…');
-      setTimeout(() => location.replace(`${location.pathname}?r=${Date.now()}`), 300);
-    } catch {
-      location.reload();
-    }
+  resetCacheBtn.addEventListener('click', () => {
+    // v69: one recovery path — ?reset=1 clears SW+caches, preserves chats/keys.
+    try { sessionStorage.removeItem('memo-ai:reset-done'); } catch {}
+    showToast('Refreshing app…');
+    setTimeout(() => location.replace(`${location.pathname}?reset=1`), 200);
   });
 
   clearAllDataBtn.addEventListener('click', () => {
@@ -7101,10 +7074,8 @@ function bindEvents() {
   });
   openSkillsSettingsBtn?.addEventListener('click', openSkillsModal);
   themeSettingsBtn?.addEventListener('click', toggleTheme);
-  el('bunnyToggleBtn')?.addEventListener('click', () => { settings.bunny = settings.bunny === false; saveJson(STORAGE_KEYS.settings, settings); applyBunnySettings(); showToast(settings.bunny ? 'Bunny ON 🐰' : 'Bunny hidden'); });
-  el('bunnyVoiceBtn')?.addEventListener('click', () => { settings.bunnyVoiceReply = !settings.bunnyVoiceReply; saveJson(STORAGE_KEYS.settings, settings); applyBunnySettings(); showToast(settings.bunnyVoiceReply ? 'Bunny will speak replies 🐰' : 'Bunny voice reply OFF'); });
-  el('themeLockSelect')?.addEventListener('change', (e) => { settings.themeLock = e.target.value; saveJson(STORAGE_KEYS.settings, settings); applyBunnySettings(); showToast(settings.themeLock === 'auto' ? 'Colours change by task ✨' : 'Colour locked'); });
-  el('themeResetBtn')?.addEventListener('click', () => { settings.themeLock = 'auto'; saveJson(STORAGE_KEYS.settings, settings); applyBunnySettings(); try { bunny()?.applyMood('chat'); } catch {} showToast('Colours reset to Auto ✨'); });
+  el('themeLockSelect')?.addEventListener('change', (e) => { settings.themeLock = e.target.value; saveJson(STORAGE_KEYS.settings, settings); applyThemeSettings(); showToast(settings.themeLock === 'auto' ? 'Colours change by task ✨' : 'Colour locked'); });
+  el('themeResetBtn')?.addEventListener('click', () => { settings.themeLock = 'auto'; saveJson(STORAGE_KEYS.settings, settings); applyThemeSettings(); try { theme()?.applyMood('chat'); } catch {} showToast('Colours reset to Auto ✨'); });
   activeSkillBtn?.addEventListener('click', openSkillsModal);
   clearSkillBtn?.addEventListener('click', () => setActiveSkill(null));
   closeSkillsModalBtn?.addEventListener('click', closeSkillsModal);
@@ -7142,7 +7113,7 @@ function requestAppUpdateReload(version = null, { force = false } = {}) {
   const guardKey = version || 'controllerchange';
   let alreadyReloadedForKey = false;
   try {
-    alreadyReloadedForKey = sessionStorage.getItem(SW_RELOAD_GUARD_KEY) === guardKey;
+    alreadyReloadedForKey = localStorage.getItem(SW_RELOAD_GUARD_KEY) === guardKey;
   } catch {
     alreadyReloadedForKey = false;
   }
@@ -7154,7 +7125,7 @@ function requestAppUpdateReload(version = null, { force = false } = {}) {
   }
 
   try {
-    sessionStorage.setItem(SW_RELOAD_GUARD_KEY, guardKey);
+    localStorage.setItem(SW_RELOAD_GUARD_KEY, guardKey);
   } catch {
     // ignore storage errors
   }
@@ -7325,7 +7296,7 @@ function init() {
   handleGoogleRedirect();
   // v67: heavy/non-essential work deferred until after first paint (stuck-app fix)
   afterFirstPaint(() => {
-    if (!SAFE_MODE) { try { initBunny(); } catch {} }
+    if (!SAFE_MODE) { try { initTheme(); } catch {} }
     try { persistMemos(); persistTasks(); persistCalendar(); } catch {}
     try { renderGithubTokenStatus(); renderWorkerStatus(); } catch {}
     whenIdle(() => { try { renderSettingsForm(); renderHealthPanel(); renderPendingMemories(); } catch {} }, 4000);
@@ -7350,7 +7321,7 @@ function init() {
   renderModelSelect();
   scheduleV65Background();
   window.__memoReady = true;
-  if (SAFE_MODE) setTimeout(() => showToast('Safe Mode — bunny, previews & background work paused'), 400);
+  if (SAFE_MODE) setTimeout(() => showToast('Safe Mode — previews & background work paused'), 400);
   renderActiveSkillPill();
   restoreComposerDraft();
   updateConnectionUi();

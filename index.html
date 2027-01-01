@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=68">
+  <link rel="manifest" href="./manifest.webmanifest?v=69">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=68">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=68">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=68">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=69">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=69">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=69">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,25 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=68">
+  <link rel="stylesheet" href="./styles.css?v=69">
+  <script>
+  // v69 ?reset=1 recovery: clear service worker + caches ONLY.
+  // Chats/keys in localStorage/IndexedDB are preserved. Runs before app code
+  // so a hung/mixed-cache installed PWA can always recover.
+  (function(){
+    var q=new URLSearchParams(location.search);
+    if(q.get('reset')!=='1')return;
+    if(sessionStorage.getItem('memo-ai:reset-done')==='1'){location.replace(location.pathname+'?safe=1');return;}
+    sessionStorage.setItem('memo-ai:reset-done','1');
+    document.documentElement.innerHTML='<head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Memo Ai</title></head><body style="font-family:system-ui;padding:24px"><h1>Refreshing Memo Ai…</h1><p>Clearing app cache. Your chats and keys stay on this device.</p></body>';
+    (async function(){
+      try{if(window.caches){var ks=await caches.keys();await Promise.all(ks.map(function(k){return caches.delete(k)}))}}catch(e){}
+      try{if(navigator.serviceWorker){var rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(function(r){return r.unregister()}))}}catch(e){}
+      try{sessionStorage.removeItem('memo-ai:reloaded-version')}catch(e){}
+      location.replace(location.pathname+'?safe=1&r='+Date.now());
+    })();
+  })();
+  </script>
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -544,12 +562,8 @@
               </section>
 
               <section class="settings-group">
-                <h2 class="settings-heading">🐰 Bunny &amp; colours</h2>
-                <p class="settings-desc">Memo changes colour by task — build, search, voice, map, game and more. The bunny reacts, listens and speaks with voice replies. Lock a colour if you prefer one look.</p>
-                <div class="settings-actions">
-                  <button class="btn-secondary" id="bunnyToggleBtn" type="button">Bunny: ON</button>
-                  <button class="btn-secondary" id="bunnyVoiceBtn" type="button">Bunny voice reply: OFF</button>
-                </div>
+                <h2 class="settings-heading">🎨 Task colours</h2>
+                <p class="settings-desc">Memo changes colour by task — build, search, voice, map, game and more. Lock a colour if you prefer one look.</p>
                 <div class="field">
                   <label for="themeLockSelect">Colour theme</label>
                   <select id="themeLockSelect">
@@ -850,18 +864,18 @@
     if(window.__memoReady)return;
     var d=document.createElement('div');d.id='memoWatchdog';
     d.style.cssText='position:fixed;inset:auto 12px 12px 12px;z-index:9999;background:#111;color:#fff;padding:14px;border-radius:16px;font:14px system-ui;box-shadow:0 8px 30px rgba(0,0,0,.35)';
-    d.innerHTML='<b>Memo is taking too long to start.</b><div style="margin:8px 0;opacity:.85">Safe mode skips bunny, previews and background work for one launch. Your chats and keys stay.</div><button id="memoSafeBtn" style="padding:10px 14px;border-radius:10px;border:0;margin-right:8px">Open Safe Mode</button><button id="memoResetBtn" style="padding:10px 14px;border-radius:10px;border:0">Reset cache</button>';
+    d.innerHTML='<b>Memo is taking too long to start.</b><div style="margin:8px 0;opacity:.85">Safe mode skips previews and background work for one launch. Your chats and keys stay.</div><button id="memoSafeBtn" style="padding:10px 14px;border-radius:10px;border:0;margin-right:8px">Open Safe Mode</button><button id="memoResetBtn" style="padding:10px 14px;border-radius:10px;border:0">Reset cache</button>';
     document.body.appendChild(d);
     document.getElementById('memoSafeBtn').onclick=function(){location.replace(location.pathname+'?safe=1');};
-    document.getElementById('memoResetBtn').onclick=async function(){try{if(window.caches){var ks=await caches.keys();await Promise.all(ks.map(function(k){return caches.delete(k)}))}if(navigator.serviceWorker){var rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(function(r){return r.unregister()}))}}catch(e){}location.replace(location.pathname+'?safe=1&r='+Date.now());};
+    document.getElementById('memoResetBtn').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1');};
   },8000);
   </script>
-  <script src="./memo-brain.js?v=68"></script>
-  <script src="./memo-ops.js?v=68"></script>
-  <script src="./memo-plus.js?v=68"></script>
-  <script src="./memo-connect.js?v=68"></script>
-  <script src="./sherpa-voice.js?v=68"></script>
-  <script src="./memo-bunny.js?v=68"></script>
-  <script type="module" src="./app.js?v=68"></script>
+  <script src="./memo-brain.js?v=69"></script>
+  <script src="./memo-ops.js?v=69"></script>
+  <script src="./memo-plus.js?v=69"></script>
+  <script src="./memo-connect.js?v=69"></script>
+  <script src="./sherpa-voice.js?v=69"></script>
+  <script src="./memo-theme.js?v=69"></script>
+  <script type="module" src="./app.js?v=69"></script>
 </body>
 </html>
