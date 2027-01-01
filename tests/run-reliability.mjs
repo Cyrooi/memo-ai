@@ -8,7 +8,7 @@ const idx = read('index.html'), app = read('app.js'), sw = read('sw.js');
 ok('kill-switch SW: no fetch, no precache, clears caches, push kept', () => {
   assert.ok(!/addEventListener\('fetch'/.test(sw));
   assert.ok(!/caches\.open|SHELL_ASSETS|networkFirst|cacheFirst/.test(sw));
-  assert.match(sw, /CACHE_VERSION = 'v82'/);
+  assert.match(sw, /CACHE_VERSION = 'v84'/);
   assert.match(sw, /caches\.delete/);
   assert.match(sw, /addEventListener\('push'/);
 });
@@ -27,10 +27,10 @@ ok('instant chat init: ready before deferred work', () => {
 ok('heavy modules lazy, theme colours stay blocking', () => {
   for (const f of ['memo-brain.js','memo-ops.js','memo-plus.js','memo-connect.js','sherpa-voice.js'])
     assert.ok(!idx.includes(`src="./${f}`), f + ' not blocking');
-  assert.ok(idx.includes('src="./memo-theme.js?v=82"'), 'colours kept');
+  assert.ok(idx.includes('src="./memo-theme.js?v=84"'), 'colours kept');
   assert.match(app, /LAZY_MODULES/);
   for (const f of ['memo-brain.js','memo-ops.js','memo-plus.js','memo-connect.js','sherpa-voice.js'])
-    assert.ok(app.includes(f + '?v=82'), f + ' lazy-loaded');
+    assert.ok(app.includes(f + '?v=84'), f + ' lazy-loaded');
 });
 ok('exact-error banner + watchdog with error text', () => {
   assert.match(idx, /__memoShowError/);
@@ -49,9 +49,9 @@ ok('fonts never block paint', () => {
 ok('version v75 consistent, no bunny', () => {
   for (const f of ['index.html','app.js','manifest.webmanifest']) {
     const refs = read(f).match(/\?v=[0-9a-z-]+/g) || [];
-    assert.ok(refs.every(r => r === '?v=82'), f + ' ' + refs.join(','));
+    assert.ok(refs.every(r => r === '?v=84'), f + ' ' + refs.join(','));
   }
-  assert.match(app, /APP_VERSION = 'v82'/);
+  assert.match(app, /APP_VERSION = 'v84'/);
   assert.ok(!/bunny/i.test(idx + app + sw));
 });
 ok('deploy stages lazy modules too', () => {

@@ -56,7 +56,7 @@ ok(/NO-JS FIRST CONTROLS/.test(buildScaffold(task, prompt)), 'scaffold teaches n
 const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
-ok(app.includes("APP_VERSION = 'v82'") && sw.includes("CACHE_VERSION = 'v82'") && idx.includes('app.js?v=82'), 'v81 version consistent');
-ok(idx.includes('memo-world.js?v=82') && fs.existsSync(new URL('../memo-world.js', import.meta.url)), 'v80 world hub included');
+ok(app.includes("APP_VERSION = 'v84'") && sw.includes("CACHE_VERSION = 'v84'") && idx.includes('app.js?v=84'), 'v81 version consistent');
+ok(idx.includes('memo-world.js?v=84') && fs.existsSync(new URL('../memo-world.js', import.meta.url)), 'v80 world hub included');
 ok(/62dvh/.test(fs.readFileSync(new URL('../styles.css', import.meta.url), 'utf8')), 'v79 mobile dvh preview included');
 console.log(`\nv81 no-JS: ${n}/${n} pass`);

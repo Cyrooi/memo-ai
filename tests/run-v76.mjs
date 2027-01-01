@@ -63,6 +63,6 @@ clickEl('swap');
 ok(els.from.value === 'Dubai (DXB)' && /Dubai \(DXB\) → Chennai/.test(els.results.innerHTML), 'swap + re-search works');
 
 // version / preserved
-ok(app.includes("APP_VERSION = 'v82'") && sw.includes("CACHE_VERSION = 'v82'") && idx.includes('app.js?v=82'), 'v77 version consistent');
+ok(app.includes("APP_VERSION = 'v84'") && sw.includes("CACHE_VERSION = 'v84'") && idx.includes('app.js?v=84'), 'v77 version consistent');
 ok(!/bunny/i.test(app + idx), 'no bunny');
 console.log(`v77 ${n}/${n} pass`);

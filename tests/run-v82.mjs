@@ -74,15 +74,15 @@ ok(html.includes('#tab-hotels:checked~#hotelBox{display:block}'), 'hotel CSS sib
 ok(html.includes('#tab-hotels:checked~#flightBox{display:none}'), 'flight hides on hotels');
 ok(!/\.hidden\s*=/.test(html), 'JS never sets hidden (collapsed bar cause)');
 ok(html.includes('id="hotelResults"') && html.includes('Search hotels') && html.includes('City Centre Hotel'), 'hotel form+results pre-rendered');
-ok(html.includes('min-height:320px'), 'form cannot collapse to white bar');
+ok(!html.includes('min-height:320px') && html.includes('overflow-y:auto'), 'form not clipped (v84)');
 
 // version + wiring
 const app = fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8');
 const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
 const wf = fs.readFileSync(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
-ok(app.includes("APP_VERSION = 'v82'") && sw.includes("CACHE_VERSION = 'v82'") && idx.includes('app.js?v=82'), 'v82 version consistent');
-ok(idx.includes('memo-plugins.js?v=82') && wf.includes('memo-plugins.js'), 'plugins staged in deploy (no 404)');
+ok(app.includes("APP_VERSION = 'v84'") && sw.includes("CACHE_VERSION = 'v84'") && idx.includes('app.js?v=84'), 'v82 version consistent');
+ok(idx.includes('memo-plugins.js?v=84') && wf.includes('memo-plugins.js'), 'plugins staged in deploy (no 404)');
 ok(app.includes('MemoPlugins?.detect') && app.includes('MemoPlugins?.recall'), 'app wired detect+recall');
 ok(idx.includes('preconnect" href="https://openrouter.ai"') && idx.includes('api.groq.com') && idx.includes('memo-ai-nvidia-proxy'), 'preconnect free providers');
 ok(app.includes('HEDGE_DELAY_MS = 900'), 'hedge race 900ms');

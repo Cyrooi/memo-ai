@@ -97,6 +97,6 @@ ok(els.from.value === 'Dubai (DXB)' && /Dubai \(DXB\) → Chennai/.test(els.resu
 timers.forEach((fn) => fn());
 ok(posted.some((m) => m.type === 'memo-preview-quality' && m.ok === true), 'quality probe ok — no banner');
 
-ok(app.includes("APP_VERSION = 'v82'") && sw.includes("CACHE_VERSION = 'v82'") && idx.includes('app.js?v=82'), 'v77 version consistent');
+ok(app.includes("APP_VERSION = 'v84'") && sw.includes("CACHE_VERSION = 'v84'") && idx.includes('app.js?v=84'), 'v77 version consistent');
 ok(!/bunny/i.test(app + idx), 'no bunny');
 console.log(`v77 ${n}/${n} pass`);

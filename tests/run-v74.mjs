@@ -32,7 +32,7 @@ for(const [pid,task] of [['openrouter',classifyTask('Build a game')],['nvidia',c
 }
 ok(TASK_LADDERS.reason.length>=5&&TASK_LADDERS.voice.length>=2,'reason+voice ladders');
 const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
-ok(app.includes("APP_VERSION = 'v82'")&&app.includes('quality.js?v=82'),'v74 version');
+ok(app.includes("APP_VERSION = 'v84'")&&app.includes('quality.js?v=84'),'v74 version');
 ok(app.includes('Switching model…')&&app.includes('onSwitch'),'switching status shown');
 ok(app.includes('Quality gate failed — switching'),'quality fail switches');
 ok(app.includes('previous model slow')&&app.includes('previous model rate-limited'),'slow/429 switch reasons');

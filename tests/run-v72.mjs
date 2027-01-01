@@ -28,6 +28,6 @@ assert.ok(assessAnswerQuality('Chennai airport code is MAA. It is in Meenambakka
 // app wiring
 const app=fs.readFileSync('app.js','utf8'),idx=fs.readFileSync('index.html','utf8'),wf=fs.readFileSync('.github/workflows/pages.yml','utf8');
 for(const x of ['MemoKnowledge','answerCache','quality ✓','FreeLLMAPI (laptop)','localhost','taskInfo.tier !== \'trivial\'']) assert.ok(app.includes(x),x);
-assert.ok(idx.includes('memo-knowledge.js?v=82')); assert.ok(wf.includes('memo-knowledge.js'));
+assert.ok(idx.includes('memo-knowledge.js?v=84')); assert.ok(wf.includes('memo-knowledge.js'));
 assert.ok(!/bunny/i.test(app+idx));
 console.log('v75 30 prompts + routing/gate/knowledge/freellmapi OK');
