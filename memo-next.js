@@ -7,7 +7,7 @@
   function splitMultiAsk(text) {
     var s = String(text || '').trim();
     if (!s) return [];
-    var parts = s.split(/\s*(?:;|\n+|\s\+\s|\s+and then\s+|\s+then\s+|\s+also\s+)\s*/i)
+    var parts = s.split(/\s*(?:;|\n+|\s\+\s|,\s*(?:and\s+)?|\s+and\s+(?=(?:what|convert|weather|time|capital|latest|search|remind|add)\b)|\s+and then\s+|\s+then\s+|\s+also\s+)\s*/i)
       .map(function (p) { return p.replace(/^\d+[.)]\s*/, '').trim(); })
       .filter(function (p) { return p.length > 2; });
     return parts.length > 1 ? parts.slice(0, 5) : [s];
