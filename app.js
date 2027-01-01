@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=135';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=136';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=135';
+} from './web-tools.js?v=136';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=135';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=135';
+} from './agent-tools.js?v=136';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=136';
 
-const APP_VERSION = 'v135';
+const APP_VERSION = 'v136';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1521,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=135' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=136' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=135' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=136' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5571,6 +5571,48 @@ ${fb.html}
   }
 }
 
+
+// v136 Antigravity laptop bridge: big work queued to laptop agy, never free models.
+const bridgePollers = new Set();
+function bridgeApplyJob(chatId, msgId, job) {
+  const chat = chats.find((c) => c.id === chatId); if (!chat) return;
+  const msg = chat.messages.find((m) => m.id === msgId); if (!msg) return;
+  msg.bridgeJobId = job.id; msg.bridgeStatus = job.status; msg.pending = false; msg.provider = '';
+  if (job.status === 'done') { msg.content = window.MemoBridge.resultContent(job); window.MemoBridge.forget(localStorage, job.id); }
+  else if (job.status === 'failed' || job.status === 'expired') { msg.content = window.MemoBridge.statusText(job); window.MemoBridge.forget(localStorage, job.id); }
+  else msg.content = window.MemoBridge.statusText(job);
+  chat.updatedAt = Date.now(); persistChats();
+  if (activeChatId === chatId) renderMessages();
+}
+async function bridgePoll(chatId, msgId, jobId) {
+  if (bridgePollers.has(jobId)) return; bridgePollers.add(jobId);
+  try {
+    for (let i = 0; i < 720; i++) { // up to ~1h while app open; reload resumes
+      const w = getWorkerConfig(); if (!w.key) return;
+      let job;
+      try { job = await window.MemoBridge.pollJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key, jobId }); }
+      catch { await new Promise((r) => setTimeout(r, 8000)); continue; }
+      bridgeApplyJob(chatId, msgId, job);
+      if (['done','failed','expired'].includes(job.status)) return;
+      await new Promise((r) => setTimeout(r, document.hidden ? 15000 : 5000));
+    }
+  } finally { bridgePollers.delete(jobId); }
+}
+function bridgeResume() {
+  if (!window.MemoBridge) return;
+  for (const e of window.MemoBridge.loadPending(localStorage)) {
+    if (e.jobId && e.chatId && e.msgId) bridgePoll(e.chatId, e.msgId, e.jobId);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) bridgeResumeOnce(); });
+}
+let bridgeResumeBound = false;
+function bridgeResumeOnce() {
+  if (!window.MemoBridge) return;
+  for (const e of window.MemoBridge.loadPending(localStorage)) {
+    if (e.jobId && e.chatId && e.msgId) bridgePoll(e.chatId, e.msgId, e.jobId);
+  }
+}
+
 async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
   if (activeAbortController) {
     if (allowStop) {
@@ -5688,6 +5730,34 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
         assistantMsg.taskKind = exactLocal.task.kind;
         assistantMsg.taskTier = 'build';
         assistantMsg.pending = false;
+        return;
+      }
+    }
+
+    // v136: big work -> Antigravity alone. Exact-local above already handled
+    // instant builds; everything big here is queued, NEVER free-model tried.
+    if (!attached.length && window.MemoBridge) {
+      const big = window.MemoBridge.classifyBigWork(clean);
+      if (big.big) {
+        const w = getWorkerConfig();
+        if (!w.key) {
+          assistantMsg.content = window.MemoBridge.setupText();
+          assistantMsg.pending = false;
+          return;
+        }
+        try {
+          const job = await window.MemoBridge.createJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key,
+            task: clean, kind: big.kind, idempotencyKey: assistantMsg.id });
+          window.MemoBridge.remember(localStorage, { jobId: job.id, chatId: targetChatId, msgId: assistantMsg.id, at: Date.now() });
+          assistantMsg.bridgeJobId = job.id; assistantMsg.bridgeStatus = job.status;
+          assistantMsg.content = window.MemoBridge.statusText(job);
+          assistantMsg.pending = false;
+          persistChats();
+          bridgePoll(targetChatId, assistantMsg.id, job.id);
+        } catch (err) {
+          assistantMsg.content = '🚀 **Queued for Antigravity**\nCould not reach the bridge queue just now (' + String(err.message || err).slice(0, 160) + '). No free model will attempt this big work — check connection and send again.';
+          assistantMsg.pending = false;
+        }
         return;
       }
     }
@@ -8419,7 +8489,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=135','./memo-world.js?v=135','./memo-plugins.js?v=135','./memo-next.js?v=135','./memo-max.js?v=135','./memo-brain.js?v=135','./memo-ops.js?v=135','./memo-plus.js?v=135','./memo-connect.js?v=135','./sherpa-voice.js?v=135'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=136','./memo-world.js?v=136','./memo-plugins.js?v=136','./memo-next.js?v=136','./memo-max.js?v=136','./memo-brain.js?v=136','./memo-ops.js?v=136','./memo-plus.js?v=136','./memo-connect.js?v=136','./sherpa-voice.js?v=136'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -8471,6 +8541,7 @@ function init() {
   afterFirstPaint(() => {
     // v71: keys restore from IndexedDB backup if localStorage lost them.
     restoreKeysFromIdb().catch(() => {});
+    try { bridgeResume(); } catch {}
     requestPersistentStorage();
     try { initVisualViewportSync(); } catch {}
     try { renderChatList(); } catch {}
