@@ -22,6 +22,15 @@ async function handle(raw){
    if(!parts.length)parts.push('That is not possible as stated, and I will not fake it. Tell me the goal behind it and I will build the closest real version.');
    return{content:'Honest answer — not possible as stated:\n\n'+parts.map((p,i)=>(i+1)+') '+p).join('\n\n')};
  }
+ // v163 instant math / percent / date-time (exact local)
+ const pm=s.match(/^(?:what is\s+)?(\d+(?:\.\d+)?)\s*(?:%|percent)\s+of\s+(\d+(?:\.\d+)?)\s*\??$/i);
+ if(pm){const v=(+pm[1])*(+pm[2])/100;return{content:`${pm[1]}% of ${pm[2]} = **${Number.isInteger(v)?v:+v.toFixed(2)}**`}; }
+ const mm=s.match(/^(?:what is|calculate|calc|solve)?\s*(-?\d+(?:\.\d+)?)\s*([x*+\-/]|plus|minus|times|divided by)\s*(-?\d+(?:\.\d+)?)\s*=?\s*\??$/i);
+ if(mm){const op={'plus':'+','minus':'-','times':'x','divided by':'/'}[mm[2].toLowerCase()]||mm[2];const v=mathEval(mm[1]+op+mm[3]);if(v!==null)return{content:`${mm[1]} ${op} ${mm[3]} = **${Number.isInteger(v)?v:+v.toFixed(4)}**`}; }
+ if(/^(what(?:'s| is) )?(the )?(date|day|time)( is it| today| now)?\??$/i.test(s)||/^today'?s date\??$/i.test(s)){
+   const now=new Date();const d=now.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+   const t=now.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
+   return{content:`Today is **${d}** · ${t} (your phone time).`}; }
  // Greeting local
  if(/^(hi|hello|hey|good (morning|afternoon|evening))[!., ]*$/i.test(s))return{content:'Hello Mukthar 👋 I am ready. Antigravity is first for your work inside Memo. What shall we do?'};
 

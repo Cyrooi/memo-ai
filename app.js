@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=162';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=163';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=162';
+} from './web-tools.js?v=163';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=162';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=162';
+} from './agent-tools.js?v=163';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=163';
 
-const APP_VERSION = 'v162';
+const APP_VERSION = 'v163';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1553,7 +1553,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=162' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=163' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2224,7 +2224,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=162' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=163' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3343,7 +3343,9 @@ function initTheme() {
 // Theme
 function applyTheme(theme) {
   // v96 iPhone status bar: theme-color always matches light/dark (incl. system) + task tint.
-  const resolved = theme === 'light' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', resolved);
+  const resolved = theme === 'light' ? 'light' : 'dark';
+  if (document.documentElement.getAttribute('data-theme') === resolved && applyTheme._done) return; // v163 no theme repaint flicker
+  applyTheme._done = true; document.documentElement.setAttribute('data-theme', resolved);
   const dark = resolved === 'dark';
   const color = dark ? '#050914' : '#FFFFFF';
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', color));
@@ -4680,11 +4682,16 @@ function renderProactiveHome() {
 let renderAllMessagesForChatId = '';
 const MESSAGE_RENDER_WINDOW = 30;
 const renderWindowByChat = new Map(); // v94 long chats load in batches
+const seenMsgIds = new Set(); // v163: enter animation once per message, never on re-render
 function renderMessages() {
   const chat = getActiveChat();
   const hasMsgs = chat && chat.messages.length > 0;
   chatEmptyState.hidden = hasMsgs;
   if (!hasMsgs) renderProactiveHome();
+  // v163: keep the user's scroll place on re-render (bridge polls etc.);
+  // only pin to bottom when already near it.
+  const keepScroll = hasMsgs && chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight > 160;
+  const prevScrollTop = chatScroll.scrollTop;
   messagesEl.innerHTML = ''; mountedPreviewCount = 0;
 
   if (!hasMsgs) return;
@@ -4700,11 +4707,15 @@ function renderMessages() {
     more.addEventListener('click', () => { renderWindowByChat.set(chat.id, win + MESSAGE_RENDER_WINDOW); renderMessages(); });
     messagesEl.appendChild(more);
   }
+  const chatSeenBefore = seenMsgIds.has('chat:' + chat.id); seenMsgIds.add('chat:' + chat.id);
   for (const msg of visible) {
-    messagesEl.appendChild(createMessageNode(msg));
+    const node = createMessageNode(msg);
+    // Animate only a genuinely new message in an already-open chat.
+    if (!seenMsgIds.has(msg.id)) { seenMsgIds.add(msg.id); if (chatSeenBefore) node.classList.add('msg-enter'); }
+    messagesEl.appendChild(node);
   }
-  shouldAutoScroll = true;
-  scrollToBottom();
+  if (keepScroll) { chatScroll.scrollTop = prevScrollTop; shouldAutoScroll = false; }
+  else { shouldAutoScroll = true; scrollToBottom(); }
 }
 
 
@@ -5395,7 +5406,8 @@ function updateStreamingNode(msg) {
     else if (fresh) node.querySelector('.msg-assistant-head')?.after(fresh);
   }
   const content = node.querySelector('.msg-content');
-  if (content && msg.content) {
+  if (content && msg.content && content._memoStreamSrc !== msg.content) {
+    content._memoStreamSrc = msg.content; // v163: no DOM rewrite when unchanged
     content.innerHTML = renderMarkdown(cleanBrowsingAnswer(msg.content, msg.sources), { streaming: true }).html;
   }
 }
@@ -5785,6 +5797,7 @@ function bridgeAppendLateResult(msg) {
 function bridgeApplyJob(chatId, msgId, job) {
   const { chat, msg } = bridgeMsg(chatId, msgId);
   if (!chat || !msg) return;
+  const prevSig = [msg.bridgeStatus, msg.content, msg.notice, msg.pending].join('|');
   msg.bridgeJobId = job.id; msg.bridgeStatus = job.status;
   if (job.status === 'done') {
     window.MemoBridge.forget(localStorage, job.id);
@@ -5807,6 +5820,8 @@ function bridgeApplyJob(chatId, msgId, job) {
     msg.pending = false; msg.provider = '';
     msg.content = window.MemoBridge.statusText(job) + (msg.bridgeKind==='airline' ? '\n\nHonest limits: Antigravity can build the app/demo, but real ticket booking, payments and Gmail login need real provider accounts, approvals and payment setup — no fake booking or fake payment will be shown.' : '');
   }
+  // v163: unchanged poll = no persist, no re-render, no flicker/scroll yank.
+  if ([msg.bridgeStatus, msg.content, msg.notice, msg.pending].join('|') === prevSig) return;
   chat.updatedAt = Date.now(); persistChats();
   if (activeChatId === chatId) renderMessages();
 }
@@ -6009,7 +6024,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     // v56 lag fix: re-rendering a huge HTML build every 36ms janks iPhone.
     // Slow the flush as the reply grows; final render is still instant.
     const len = assistantMsg.content?.length || 0;
-    const interval = len > 12000 ? 260 : len > 4000 ? 130 : 36;
+    const interval = len > 12000 ? 260 : len > 4000 ? 130 : 50; // v163: 50ms flush, still instant-feeling, less repaint
     const elapsed = performance.now() - lastRenderAt;
     if (elapsed >= interval) {
       if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
@@ -6085,7 +6100,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
         assistantMsg.bridgeStatus='queued'; assistantMsg.bridgeKind=route.kind; assistantMsg.bridgeTask=clean; assistantMsg.bridgeStartedAt=Date.now(); assistantMsg.pending=false; persistChats();
         if (activeChatId === targetChatId) renderMessages();
         try {
-          const ctl = new AbortController(); const timer=setTimeout(()=>ctl.abort(),12000);
+          const ctl = new AbortController(); const timer=setTimeout(()=>ctl.abort(),6000); // v163 faster queue-fail -> fallback
           let job;
           try { job = await window.MemoBridge.createJob({fetchImpl:fetch,workerUrl:w.url,key:w.key,task:clean,kind:route.kind,idempotencyKey:assistantMsg.id,signal:ctl.signal}); }
           finally { clearTimeout(timer); }
@@ -7351,9 +7366,10 @@ function autoSizeComposer(force = false) {
     const isEmpty = messageInput.value.trim().length === 0 && pendingFiles.length === 0;
     const emptyVal = isEmpty ? 'true' : 'false';
     if (sendBtn.dataset.empty !== emptyVal) sendBtn.dataset.empty = emptyVal;
+    const curH = messageInput.offsetHeight;
     messageInput.style.height = 'auto';
     const nextH = Math.min(messageInput.scrollHeight, 140);
-    messageInput.style.height = `${nextH}px`;
+    messageInput.style.height = `${Math.abs(nextH - curH) > 1 ? nextH : curH}px`; // v163 no 1px jitter
     composerForm.classList.toggle('multiline', nextH > 40);
   });
 }
@@ -8885,7 +8901,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=162','./memo-world.js?v=162','./memo-plugins.js?v=162','./memo-next.js?v=162','./memo-max.js?v=162','./memo-brain.js?v=162','./memo-ops.js?v=162','./memo-plus.js?v=162','./memo-connect.js?v=162','./sherpa-voice.js?v=162'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=163','./memo-world.js?v=163','./memo-plugins.js?v=163','./memo-next.js?v=163','./memo-max.js?v=163','./memo-brain.js?v=163','./memo-ops.js?v=163','./memo-plus.js?v=163','./memo-connect.js?v=163','./sherpa-voice.js?v=163'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -9040,4 +9056,4 @@ init();
 }catch(e){}})();
 
 /* v162 signature orb: mirrors Ultron state, tap opens voice */
-(function(){const orb=el('homeOrb');if(!orb)return;orb.addEventListener('click',()=>el('ultronBtn')?.click());el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());const sync=()=>{const st=el('ultronOrb')?.dataset.state||el('ultronBtn')?.dataset.wake||'idle';const next=/listen|wake/.test(st)?'listening':/think|speak|work/.test(st)?'thinking':'idle';if(orb.dataset.state!==next)orb.dataset.state=next;};new MutationObserver(sync).observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-state','data-wake']});sync();el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();
+(function(){const orb=el('homeOrb');if(!orb)return;orb.addEventListener('click',()=>el('ultronBtn')?.click());el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());const sync=()=>{const st=el('ultronOrb')?.dataset.state||el('ultronBtn')?.dataset.wake||'idle';const next=/listen|wake/.test(st)?'listening':/think|speak|work/.test(st)?'thinking':'idle';if(orb.dataset.state!==next)orb.dataset.state=next;};[el('ultronOrb'),el('ultronBtn')].forEach(n=>{if(n)new MutationObserver(sync).observe(n,{attributes:true,attributeFilter:['data-state','data-wake']});});sync(); /* v163 narrow observer */el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();

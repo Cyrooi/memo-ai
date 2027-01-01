@@ -55,8 +55,10 @@
       if (lock === 'off') mood = 'chat';
       else if (MOODS[lock]) mood = lock;
     }
+    if (typeof document !== 'undefined' && mood === currentMood && document.documentElement.getAttribute('data-mood') === mood && applyMood._dark === isDark()) return mood; // v163 no repaint
     currentMood = mood;
     if (typeof document === 'undefined') return mood;
+    applyMood._dark = isDark();
     var m = MOODS[mood];
     var rootEl = document.documentElement;
     rootEl.setAttribute('data-mood', mood);

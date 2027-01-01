@@ -1,6 +1,6 @@
 // Memo v157 Antigravity bridge: v155 speed + v156 skills router + touch-smooth client.
 // Rule: Antigravity first always. Free fallback only after failure,
-// offline, or slow: small queued >15s / running >40s, big >5min. Exact-local builds
+// offline, or slow: small queued >8s / running >25s, big >5min (v163 speed). Exact-local builds
 // (Tetris etc.) run before this in app.js and stay instant on-device.
 // No secrets here: pairing uses the existing Worker backend key already
 // saved on the phone; the laptop holds its own copy in a local config.
@@ -49,6 +49,12 @@
     if (/\d+(?:\.\d+)?\s*[A-Z]{3}\s+(?:to|in)\s+[A-Z]{3}/i.test(s)) return {route:'instant',kind:'currency'};
     if (/weather (?:in|at) [A-Za-z ]+/i.test(s) && s.length<80) return {route:'instant',kind:'weather'};
     if (/^(hi|hello|hey|thanks|thank you|ok|okay)[!. ]*$/i.test(s)) return {route:'instant',kind:'greeting'};
+    // v163 instant local (exact, no model, no queue): pure math, percent, date/time.
+    if (/^(what is|calculate|calc|solve)?\s*-?\d+(?:\.\d+)?\s*(?:[x*+\-/]|plus|minus|times|divided by)\s*-?\d+(?:\.\d+)?\s*=?\s*\??$/i.test(s)) return {route:'instant',kind:'math'};
+    if (/^(what is\s+)?\d+(?:\.\d+)?\s*(?:%|percent)\s+of\s+\d+(?:\.\d+)?\s*\??$/i.test(s)) return {route:'instant',kind:'math'};
+    if (/^(what(?:'s| is) )?(the )?(date|day|time)( is it| today| now)?\??$/i.test(s)||/^today'?s date\??$/i.test(s)) return {route:'instant',kind:'datetime'};
+    // v163: "build 3D aeroplane/car/..." exact-local instead of 5-min queue.
+    if (/\b(build|make|create|show|give me)\b[^.?!]{0,30}\b3d\b[^.?!]{0,30}\b(aeroplane|airplane|plane|car|rocket|globe|helicopter|cube|elephant)\b/i.test(s)&&!/\b(layout|interior|floor ?plan|design|walkthrough|website|app|game)\b/i.test(s)) return {route:'instant',kind:'object3d'};
     if (root.MemoStudio && root.MemoStudio.isStudioRequest(s)) return {route:'instant',kind:'studio'};
     if (root.MemoAnim && root.MemoAnim.isPromptRequest(s)) return {route:'instant',kind:'anim'};
     if (root.MemoAnim && root.MemoAnim.isBigVideo(s)) return {route:'antigravity',kind:'video'};
@@ -67,13 +73,14 @@
   }
   function slowThresholdMs(kind, task, status) {
     if (isBigKind(kind, task)) return 5 * 60 * 1000;
-    // Small chat: still queued at 15s means bridge busy/stuck; running
-    // gets 40s (measured agy small jobs 13-44s) before free fallback.
-    return status === 'running' ? 40 * 1000 : 15 * 1000;
+    // v163: small chat queued >8s = bridge busy/stuck; running >25s
+    // before free fallback (late Antigravity result still appended).
+    return status === 'running' ? 25 * 1000 : 8 * 1000;
   }
   // Client result poll: 3s early (1 KV read each), easing off later.
   function clientPollDelayMs(elapsedMs, hidden) {
     if (hidden) return 30000;
+    if (elapsedMs < 60000) return 2000;
     if (elapsedMs < 120000) return 3000;
     if (elapsedMs < 600000) return 5000;
     return 15000;
@@ -107,7 +114,7 @@
     var why = decision && decision.reason === 'failed' ? 'Antigravity failed'
       : decision && decision.reason === 'offline' ? 'Antigravity is offline'
       : decision && decision.reason === 'timeout' ? 'Antigravity timed out'
-      : 'Antigravity is slow (' + (big ? '>5 min' : '>' + Math.round(((decision&&decision.thresholdMs)||15000)/1000) + 's') + ')';
+      : 'Antigravity is slow (' + (big ? '>5 min' : '>' + Math.round(((decision&&decision.thresholdMs)||8000)/1000) + 's') + ')';
     return why + ' — using free fallback models now. If Antigravity finishes later, its result will be added here.';
   }
   // v157 skills/prompts/styles/plugins auto-router (merged v156): detect job type, attach only relevant
@@ -249,5 +256,5 @@
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge poll failed (' + res.status + ')'));
     return data.job;
   }
-  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, isBigKind: isBigKind, slowThresholdMs: slowThresholdMs, clientPollDelayMs: clientPollDelayMs, fallbackDecision: fallbackDecision, fallbackNotice: fallbackNotice, routeSkills: routeSkills, skillsBrief: skillsBrief, SKILL_CATALOG: SKILL_CATALOG, PENDING_KEY: PENDING_KEY, version: 'v160' };
+  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, isBigKind: isBigKind, slowThresholdMs: slowThresholdMs, clientPollDelayMs: clientPollDelayMs, fallbackDecision: fallbackDecision, fallbackNotice: fallbackNotice, routeSkills: routeSkills, skillsBrief: skillsBrief, SKILL_CATALOG: SKILL_CATALOG, PENDING_KEY: PENDING_KEY, version: 'v163' };
 })(typeof window !== 'undefined' ? window : globalThis);
