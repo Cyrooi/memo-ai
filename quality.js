@@ -211,6 +211,33 @@ export function modelQualityRank(providerId, model, task = null) {
   return best;
 }
 
+
+// v164: house design is a SUBJECT, not a chart/dashboard template.
+// A cost-estimate chart inside a house task must never hijack the whole
+// result into the generic Sales Chart. House work goes to Antigravity;
+// local templates and free-model fallbacks must refuse it, and any
+// returned result is subject-verified before it is shown.
+export function isHouseDesignTask(prompt=''){
+  const low=String(prompt||'').toLowerCase();
+  const subject=/\b(house|home|residence|villa|bungalow|apartment|flat|building|hospital|hotel|school|mall|office building)\b/.test(low);
+  const work=/\b(design|layout|interior|floor ?plan|walkthrough|elevation|architecture|architectural|bedroom|kitchen|living room|bathroom|sq ?ft|square feet|vastu|cost estimate|construction cost|estimate|3d|rooms?|floors?|storeys?|stories)\b/.test(low);
+  const build=/\b(build|make|create|design|draw|plan|give me|show me|i want|need)\b/.test(low);
+  return subject && work && (build || /\b(design|layout|floor ?plan|interior|cost estimate)\b/.test(low));
+}
+export function verifyResultSubject(prompt='', content=''){
+  const low=String(prompt||'').toLowerCase(), out=String(content||'').toLowerCase();
+  if(!isHouseDesignTask(prompt)) return {ok:true,issues:[]};
+  const issues=[];
+  if(/\bsales chart\b/.test(out) && !/\bsales\b/.test(low)) issues.push('Sales Chart substitute for house design');
+  const hasHouse=/\b(house|home|residence|villa|floor ?plan|layout|interior)\b/.test(out);
+  const rooms=(out.match(/\b(bedroom|kitchen|living|bathroom|dining|pooja|balcony|parking|staircase|hall)\b/g)||[]).length;
+  if(!hasHouse) issues.push('house subject missing');
+  if(/\b(layout|floor ?plan|interior|bedroom|kitchen|rooms?|floors?)\b/.test(low) && rooms<2) issues.push('labelled rooms/layout missing');
+  if(/\b(cost|estimate|budget)\b/.test(low) && !/\b(cost|estimate|budget|₹|rs\.?|inr|lakh|crore)\b/.test(out)) issues.push('cost estimate missing');
+  if(/\b3d\b/.test(low) && !/(canvas|svg|3d|walkthrough|rotate|drag)/.test(out)) issues.push('3D/walkthrough missing');
+  return {ok:issues.length===0,issues};
+}
+
 export function classifyTask(text = '', opts = {}) {
   const { hasSources = false, hasImages = false, previousWasBuild = false,
     previousBuildKind = '', fileChars = 0 } = opts;
@@ -231,6 +258,7 @@ export function classifyTask(text = '', opts = {}) {
   if (previousWasBuild && editFollowUp && t.length < 400) {
     return { tier: 'build', kind: previousBuildKind || 'build', reason: 'edit previous build' };
   }
+  if (isHouseDesignTask(t)) return { tier:'build', kind:'house', reason:'house design subject (never chart template)' };
   let kind = 'chat';
   if (/\bcube\b/.test(lower) && /\bgame\b/.test(lower)) kind = 'game';
   else if (/\bcube\b/.test(lower) && /\b(website|web ?page|landing page)\b/.test(lower)) kind = 'website';
@@ -358,7 +386,9 @@ export function buildScaffold(task, prompt = '') {
     '- LIGHT 3D: canvas software renderer preferred (no CDN/WebGL), DPR cap 1.5, low polygon count, pause when document.hidden, bright sky, working labelled 3D always — never black screen, never empty fallback, never lag.',
     '- Design: system font stack, 8px spacing scale, cards radius 16px with soft shadow, clear primary/secondary buttons, empty/error states where relevant.'
   ];
-  if (kind === 'map3d') {
+  if (kind === 'house') {
+    common.push('- HOUSE DESIGN (exact subject): labelled floor plan/layout for every floor asked, room names + dimensions, interior view/sections, circulation/light/ventilation, touch rotate/zoom if 3D asked, and a clearly labelled construction cost-estimate table/chart ONLY as one section inside the house result. NEVER a generic Sales Chart/dashboard substitute.');
+  } else if (kind === 'map3d') {
     common.push(
       '- MAP DATA: use these real simplified India outline [lon,lat] points, projected x=(lon-82.5)*1.6, z=-(lat-21.5)*1.6, extruded THREE.Shape (depth 0.35, warm land colour #f2c879, darker edge), soft blue sea plane. Outline MUST look like India (Kashmir top, Gujarat left, Kanyakumari bottom tip, Northeast right).',
       `INDIA_OUTLINE=${JSON.stringify(INDIA_OUTLINE)}`,
@@ -493,6 +523,7 @@ export function assessBuildQuality(code = '', task = {}, prompt = '') {
     if (/hotel[^;]{0,80}display\s*:\s*none/i.test(html) && !/(:checked\s*~\s*#hotel\w*\s*\{[^}]*display\s*:\s*(block|grid|flex)|hotel\w*\.style\.display\s*=)/i.test(html)) fail('Hotels panel hidden with no way to reveal it (blank below tabs)', 40, true);
     if (!/(Search flights|flightResults|results)/i.test(html)) fail('travel build missing flight search/results', 30, true);
   }
+  if (isHouseDesignTask(prompt)) { const v=verifyResultSubject(prompt, html); for (const i of v.issues) fail(i,45,true); }
   // v122 subject exactness: substitute builds are hard fails
   const subjChecks=[[/\btetris\b/i,/tetris/i,'Tetris'],[/\bflappy\b/i,/flappy/i,'Flappy'],[/\bracing\b/i,/racing|race/i,'Racing'],[/\bcricket\b/i,/cricket/i,'Cricket'],[/\bphysics\b/i,/physics|gravity|bounce/i,'Physics'],[/\btimer\b/i,/timer|countdown/i,'Timer'],[/\bdashboard\b/i,/(kpi|dashboard)/i,'Dashboard'],[/\bhelicopter\b/i,/helicopter/i,'Helicopter'],[/\btrain\b/i,/train/i,'Train'],[/\belephant\b/i,/elephant/i,'Elephant']];
   for(const [want,has,name] of subjChecks){ if(want.test(prompt)&&!has.test(html)) fail(name+' asked but substitute returned',45,true); }
@@ -668,6 +699,7 @@ export function exactLocalBuild(prompt = '') {
   }
   const low = p.toLowerCase().replace(/[’]/g, "'");
   if (!low) return null;
+  if (isHouseDesignTask(p)) return null; // v164 Antigravity only, no local template
   // v126 intent guards: exact-local must never hijack numbered/batch,
   // creative, plugin, code-language, factual or unsupported asks.
   if ((low.match(/(?:^|\s)(?:q?\d+|\(\d+\))\s*[).:\-]/g) || []).length >= 2) return null;
@@ -758,6 +790,7 @@ export function exactLocalBuild(prompt = '') {
 // Deterministic known-good fallbacks: if free models fail the gate after
 // repairs, Mukthar gets a working build for known kinds, not scrap.
 export function fallbackBuild(task = {}, prompt = '') {
+  if (isHouseDesignTask(prompt) || task.kind==='house') return null; // v164 never Sales Chart for house
   const kind = task.kind || 'build';
   if (/\bcube\b/i.test(prompt) && /\bgame\b/i.test(prompt)) return { title: '3D Cube Game', html: cubeGameHtml() };
   if (/\bcube\b/i.test(prompt) && /\b(website|web ?page|landing page)\b/i.test(prompt)) return { title: '3D Cube Website', html: cubeWebsiteHtml() };

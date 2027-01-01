@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=163';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=164';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=163';
+} from './web-tools.js?v=164';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=163';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=163';
+} from './agent-tools.js?v=164';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=164';
 
-const APP_VERSION = 'v163';
+const APP_VERSION = 'v164';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1553,7 +1553,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=163' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=164' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2224,7 +2224,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=163' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=164' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3344,7 +3344,7 @@ function initTheme() {
 function applyTheme(theme) {
   // v96 iPhone status bar: theme-color always matches light/dark (incl. system) + task tint.
   const resolved = theme === 'light' ? 'light' : 'dark';
-  if (document.documentElement.getAttribute('data-theme') === resolved && applyTheme._done) return; // v163 no theme repaint flicker
+  if (document.documentElement.getAttribute('data-theme') === resolved && applyTheme._done) return; // v164 no theme repaint flicker
   applyTheme._done = true; document.documentElement.setAttribute('data-theme', resolved);
   const dark = resolved === 'dark';
   const color = dark ? '#050914' : '#FFFFFF';
@@ -4682,13 +4682,13 @@ function renderProactiveHome() {
 let renderAllMessagesForChatId = '';
 const MESSAGE_RENDER_WINDOW = 30;
 const renderWindowByChat = new Map(); // v94 long chats load in batches
-const seenMsgIds = new Set(); // v163: enter animation once per message, never on re-render
+const seenMsgIds = new Set(); // v164: enter animation once per message, never on re-render
 function renderMessages() {
   const chat = getActiveChat();
   const hasMsgs = chat && chat.messages.length > 0;
   chatEmptyState.hidden = hasMsgs;
   if (!hasMsgs) renderProactiveHome();
-  // v163: keep the user's scroll place on re-render (bridge polls etc.);
+  // v164: keep the user's scroll place on re-render (bridge polls etc.);
   // only pin to bottom when already near it.
   const keepScroll = hasMsgs && chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight > 160;
   const prevScrollTop = chatScroll.scrollTop;
@@ -5407,7 +5407,7 @@ function updateStreamingNode(msg) {
   }
   const content = node.querySelector('.msg-content');
   if (content && msg.content && content._memoStreamSrc !== msg.content) {
-    content._memoStreamSrc = msg.content; // v163: no DOM rewrite when unchanged
+    content._memoStreamSrc = msg.content; // v164: no DOM rewrite when unchanged
     content.innerHTML = renderMarkdown(cleanBrowsingAnswer(msg.content, msg.sources), { streaming: true }).html;
   }
 }
@@ -5794,12 +5794,44 @@ function bridgeAppendLateResult(msg) {
   if (!String(msg.content || '').includes('Antigravity finished later')) msg.content = String(msg.content || '') + late;
   msg.bridgeLateAppended = true;
 }
+
+async function bridgeRepairJob(chatId, msgId, task, issues) {
+  try {
+    let w = getWorkerConfig();
+    if (!w.key) { try { await restoreKeysFromIdb(); } catch {} w = getWorkerConfig(); }
+    if (!w.key) throw new Error('not connected');
+    const repairTask = task + '\n\nREPAIR: previous result was wrong subject (' + (issues || []).join('; ') + '). Redo the exact house design: labelled floor plan/layout, rooms with dimensions, interior, cost estimate section if asked. No generic Sales Chart.';
+    const job = await window.MemoBridge.createJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key, task: repairTask, kind: 'house', idempotencyKey: msgId + '-repair1' });
+    const { msg } = bridgeMsg(chatId, msgId); if (!msg) return;
+    msg.bridgeJobId = job.id; msg.bridgeKind = 'house'; msg.bridgeStatus = job.status; msg.bridgeStartedAt = Date.now(); msg.pending = false;
+    window.MemoBridge.remember(localStorage, { jobId: job.id, chatId, msgId, at: msg.bridgeStartedAt, kind: 'house', task });
+    persistChats(); bridgePoll(chatId, msgId, job.id);
+  } catch (err) {
+    const { msg } = bridgeMsg(chatId, msgId);
+    if (msg) { msg.content = '⚠️ Antigravity repair could not queue. Send the house task again inside Memo.'; msg.pending = false; persistChats(); if (activeChatId === chatId) renderMessages(); }
+  }
+}
 function bridgeApplyJob(chatId, msgId, job) {
   const { chat, msg } = bridgeMsg(chatId, msgId);
   if (!chat || !msg) return;
   const prevSig = [msg.bridgeStatus, msg.content, msg.notice, msg.pending].join('|');
   msg.bridgeJobId = job.id; msg.bridgeStatus = job.status;
   if (job.status === 'done') {
+    const _task = bridgeTaskFor(chat, msg);
+    const _content = window.MemoBridge.resultContent(job);
+    const _verify = window.MemoBridge.verifyResultSubject ? window.MemoBridge.verifyResultSubject(_task, _content) : verifyResultSubject(_task, _content);
+    if (!_verify.ok && !msg.bridgeFallbackStarted && (msg.bridgeRepairAttempts || 0) < 1) {
+      msg.bridgeRepairAttempts = (msg.bridgeRepairAttempts || 0) + 1;
+      msg.bridgeStatus = 'queued'; msg.pending = false;
+      msg.content = '🚀 **Antigravity is fixing the result**\nWorking inside Memo. Result will appear here in this chat.';
+      msg.notice = ''; persistChats(); if (activeChatId === chatId) renderMessages();
+      bridgeRepairJob(chatId, msgId, _task, _verify.issues); return;
+    }
+    if (!_verify.ok && !msg.bridgeFallbackStarted) {
+      window.MemoBridge.forget(localStorage, job.id);
+      msg.content = '⚠️ Antigravity returned the wrong result for this house task, so Memo did not show it. Send the house task again and it will retry inside Memo.';
+      msg.pending = false; persistChats(); if (activeChatId === chatId) renderMessages(); return;
+    }
     window.MemoBridge.forget(localStorage, job.id);
     if (msg.bridgeFallbackStarted) {
       // Keep both: fallback answer stays, late Antigravity result is added.
@@ -5820,7 +5852,7 @@ function bridgeApplyJob(chatId, msgId, job) {
     msg.pending = false; msg.provider = '';
     msg.content = window.MemoBridge.statusText(job) + (msg.bridgeKind==='airline' ? '\n\nHonest limits: Antigravity can build the app/demo, but real ticket booking, payments and Gmail login need real provider accounts, approvals and payment setup — no fake booking or fake payment will be shown.' : '');
   }
-  // v163: unchanged poll = no persist, no re-render, no flicker/scroll yank.
+  // v164: unchanged poll = no persist, no re-render, no flicker/scroll yank.
   if ([msg.bridgeStatus, msg.content, msg.notice, msg.pending].join('|') === prevSig) return;
   chat.updatedAt = Date.now(); persistChats();
   if (activeChatId === chatId) renderMessages();
@@ -6024,7 +6056,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     // v56 lag fix: re-rendering a huge HTML build every 36ms janks iPhone.
     // Slow the flush as the reply grows; final render is still instant.
     const len = assistantMsg.content?.length || 0;
-    const interval = len > 12000 ? 260 : len > 4000 ? 130 : 50; // v163: 50ms flush, still instant-feeling, less repaint
+    const interval = len > 12000 ? 260 : len > 4000 ? 130 : 50; // v164: 50ms flush, still instant-feeling, less repaint
     const elapsed = performance.now() - lastRenderAt;
     if (elapsed >= interval) {
       if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
@@ -6100,7 +6132,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
         assistantMsg.bridgeStatus='queued'; assistantMsg.bridgeKind=route.kind; assistantMsg.bridgeTask=clean; assistantMsg.bridgeStartedAt=Date.now(); assistantMsg.pending=false; persistChats();
         if (activeChatId === targetChatId) renderMessages();
         try {
-          const ctl = new AbortController(); const timer=setTimeout(()=>ctl.abort(),6000); // v163 faster queue-fail -> fallback
+          const ctl = new AbortController(); const timer=setTimeout(()=>ctl.abort(),6000); // v164 faster queue-fail -> fallback
           let job;
           try { job = await window.MemoBridge.createJob({fetchImpl:fetch,workerUrl:w.url,key:w.key,task:clean,kind:route.kind,idempotencyKey:assistantMsg.id,signal:ctl.signal}); }
           finally { clearTimeout(timer); }
@@ -7369,7 +7401,7 @@ function autoSizeComposer(force = false) {
     const curH = messageInput.offsetHeight;
     messageInput.style.height = 'auto';
     const nextH = Math.min(messageInput.scrollHeight, 140);
-    messageInput.style.height = `${Math.abs(nextH - curH) > 1 ? nextH : curH}px`; // v163 no 1px jitter
+    messageInput.style.height = `${Math.abs(nextH - curH) > 1 ? nextH : curH}px`; // v164 no 1px jitter
     composerForm.classList.toggle('multiline', nextH > 40);
   });
 }
@@ -8901,7 +8933,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=163','./memo-world.js?v=163','./memo-plugins.js?v=163','./memo-next.js?v=163','./memo-max.js?v=163','./memo-brain.js?v=163','./memo-ops.js?v=163','./memo-plus.js?v=163','./memo-connect.js?v=163','./sherpa-voice.js?v=163'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=164','./memo-world.js?v=164','./memo-plugins.js?v=164','./memo-next.js?v=164','./memo-max.js?v=164','./memo-brain.js?v=164','./memo-ops.js?v=164','./memo-plus.js?v=164','./memo-connect.js?v=164','./sherpa-voice.js?v=164'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -9056,4 +9088,4 @@ init();
 }catch(e){}})();
 
 /* v162 signature orb: mirrors Ultron state, tap opens voice */
-(function(){const orb=el('homeOrb');if(!orb)return;orb.addEventListener('click',()=>el('ultronBtn')?.click());el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());const sync=()=>{const st=el('ultronOrb')?.dataset.state||el('ultronBtn')?.dataset.wake||'idle';const next=/listen|wake/.test(st)?'listening':/think|speak|work/.test(st)?'thinking':'idle';if(orb.dataset.state!==next)orb.dataset.state=next;};[el('ultronOrb'),el('ultronBtn')].forEach(n=>{if(n)new MutationObserver(sync).observe(n,{attributes:true,attributeFilter:['data-state','data-wake']});});sync(); /* v163 narrow observer */el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();
+(function(){const orb=el('homeOrb');if(!orb)return;orb.addEventListener('click',()=>el('ultronBtn')?.click());el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());const sync=()=>{const st=el('ultronOrb')?.dataset.state||el('ultronBtn')?.dataset.wake||'idle';const next=/listen|wake/.test(st)?'listening':/think|speak|work/.test(st)?'thinking':'idle';if(orb.dataset.state!==next)orb.dataset.state=next;};[el('ultronOrb'),el('ultronBtn')].forEach(n=>{if(n)new MutationObserver(sync).observe(n,{attributes:true,attributeFilter:['data-state','data-wake']});});sync(); /* v164 narrow observer */el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();

@@ -1,6 +1,6 @@
 // Memo v157 Antigravity bridge: v155 speed + v156 skills router + touch-smooth client.
 // Rule: Antigravity first always. Free fallback only after failure,
-// offline, or slow: small queued >8s / running >25s, big >5min (v163 speed). Exact-local builds
+// offline, or slow: small queued >8s / running >25s, big >5min (v164 speed). Exact-local builds
 // (Tetris etc.) run before this in app.js and stay instant on-device.
 // No secrets here: pairing uses the existing Worker backend key already
 // saved on the phone; the laptop holds its own copy in a local config.
@@ -40,20 +40,38 @@
     return { big: true, kind: 'general' };
   }
 
+
+  function isHouseDesignTask(text){
+    var low=String(text||'').toLowerCase();
+    return /\b(house|home|residence|villa|bungalow|apartment|flat|building|hospital|hotel|school|mall)\b/.test(low) &&
+      /\b(design|layout|interior|floor ?plan|walkthrough|elevation|architecture|bedroom|kitchen|living room|bathroom|sq ?ft|square feet|vastu|cost estimate|construction cost|estimate|3d|rooms?|floors?)\b/.test(low);
+  }
+  function verifyResultSubject(task, content){
+    var low=String(task||'').toLowerCase(), out=String(content||'').toLowerCase();
+    if(!isHouseDesignTask(task)) return {ok:true,issues:[]};
+    var issues=[];
+    if(/\bsales chart\b/.test(out)&&!/\bsales\b/.test(low)) issues.push('Sales Chart substitute for house design');
+    if(!/\b(house|home|residence|villa|floor ?plan|layout|interior)\b/.test(out)) issues.push('house subject missing');
+    var rooms=(out.match(/\b(bedroom|kitchen|living|bathroom|dining|pooja|balcony|parking|staircase|hall)\b/g)||[]).length;
+    if(/\b(layout|floor ?plan|interior|bedroom|kitchen|rooms?|floors?)\b/.test(low)&&rooms<2) issues.push('labelled rooms/layout missing');
+    if(/\b(cost|estimate|budget)\b/.test(low)&&!/\b(cost|estimate|budget|₹|rs\.?|inr|lakh|crore)\b/.test(out)) issues.push('cost estimate missing');
+    return {ok:issues.length===0,issues:issues};
+  }
   function classifyRoute(text) {
     var s = String(text || '').trim(); var low=s.toLowerCase();
     if (!s) return {route:'local',kind:'empty'};
+    if (isHouseDesignTask(s)) return {route:'antigravity',kind:'house'}; // v164 before chart/3D/studio hijacks
     if (/square circle|perpetual motion|exact winning lottery|predict.*lottery/i.test(s)) return {route:'instant',kind:'impossible'};
     if (/^\s*1\)/.test(s) && /(capital of france|weather)/i.test(s) && /\d+\s*[x*]\s*\d+/.test(s)) return {route:'instant',kind:'numbered'};
     if (/\btetris\b/i.test(s) && /\b(build|make|create|play|game|website)\b/i.test(s)) return {route:'instant',kind:'tetris'};
     if (/\d+(?:\.\d+)?\s*[A-Z]{3}\s+(?:to|in)\s+[A-Z]{3}/i.test(s)) return {route:'instant',kind:'currency'};
     if (/weather (?:in|at) [A-Za-z ]+/i.test(s) && s.length<80) return {route:'instant',kind:'weather'};
     if (/^(hi|hello|hey|thanks|thank you|ok|okay)[!. ]*$/i.test(s)) return {route:'instant',kind:'greeting'};
-    // v163 instant local (exact, no model, no queue): pure math, percent, date/time.
+    // v164 instant local (exact, no model, no queue): pure math, percent, date/time.
     if (/^(what is|calculate|calc|solve)?\s*-?\d+(?:\.\d+)?\s*(?:[x*+\-/]|plus|minus|times|divided by)\s*-?\d+(?:\.\d+)?\s*=?\s*\??$/i.test(s)) return {route:'instant',kind:'math'};
     if (/^(what is\s+)?\d+(?:\.\d+)?\s*(?:%|percent)\s+of\s+\d+(?:\.\d+)?\s*\??$/i.test(s)) return {route:'instant',kind:'math'};
     if (/^(what(?:'s| is) )?(the )?(date|day|time)( is it| today| now)?\??$/i.test(s)||/^today'?s date\??$/i.test(s)) return {route:'instant',kind:'datetime'};
-    // v163: "build 3D aeroplane/car/..." exact-local instead of 5-min queue.
+    // v164: "build 3D aeroplane/car/..." exact-local instead of 5-min queue.
     if (/\b(build|make|create|show|give me)\b[^.?!]{0,30}\b3d\b[^.?!]{0,30}\b(aeroplane|airplane|plane|car|rocket|globe|helicopter|cube|elephant)\b/i.test(s)&&!/\b(layout|interior|floor ?plan|design|walkthrough|website|app|game)\b/i.test(s)) return {route:'instant',kind:'object3d'};
     if (root.MemoStudio && root.MemoStudio.isStudioRequest(s)) return {route:'instant',kind:'studio'};
     if (root.MemoAnim && root.MemoAnim.isPromptRequest(s)) return {route:'instant',kind:'anim'};
@@ -73,7 +91,7 @@
   }
   function slowThresholdMs(kind, task, status) {
     if (isBigKind(kind, task)) return 5 * 60 * 1000;
-    // v163: small chat queued >8s = bridge busy/stuck; running >25s
+    // v164: small chat queued >8s = bridge busy/stuck; running >25s
     // before free fallback (late Antigravity result still appended).
     return status === 'running' ? 25 * 1000 : 8 * 1000;
   }
@@ -202,6 +220,7 @@
       'If the result is visual/interactive (house layout, website, game, design), write ONE self-contained mobile-first HTML file named result.html in the current folder (inline CSS/JS, no external requests, touch-friendly, labels never clipped, works at 390px width) and keep your text reply to a short plain summary.\n' +
       'Rules: free/Pro quota only, nothing paid, never delete features or data, exact subject asked, outstanding quality not basic boxes.\n' +
       skillsBrief(task, kind) +
+      ((kind==='house'||isHouseDesignTask(task)) ? 'HOUSE SUBJECT LOCK: result must be the house design itself — labelled floor plan/layout, rooms with dimensions, interior, and cost estimate as one section if asked. A generic Sales Chart/dashboard is a WRONG result and will be rejected and repaired. Verify subject before finishing.\n' : '') +
       ((kind==='video' && root.MemoAnim) ? root.MemoAnim.briefFor(task) : '') +
       ((kind==='video'||kind==='design'||kind==='website') ? 'Video/design tools brief: Remotion for programmatic video (free for individuals/teams up to 3, renders on laptop/desktop - do not claim phone rendering); Frontend Design skill principles for distinctive non-generic UI; Whisper/sherpa for captions/transcript; Openverse for free sounds/images only with licence + attribution checked per item; PlugKit is PAID social posting ($49/mo Creator, 7-day trial) - catalogue only, never auto-post or start trial without Mukthar approval.\n' : '') +
       '\nTask (' + (kind || 'big') + '):\n' + scrub(task);
@@ -256,5 +275,5 @@
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge poll failed (' + res.status + ')'));
     return data.job;
   }
-  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, isBigKind: isBigKind, slowThresholdMs: slowThresholdMs, clientPollDelayMs: clientPollDelayMs, fallbackDecision: fallbackDecision, fallbackNotice: fallbackNotice, routeSkills: routeSkills, skillsBrief: skillsBrief, SKILL_CATALOG: SKILL_CATALOG, PENDING_KEY: PENDING_KEY, version: 'v163' };
+  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, isBigKind: isBigKind, slowThresholdMs: slowThresholdMs, clientPollDelayMs: clientPollDelayMs, fallbackDecision: fallbackDecision, fallbackNotice: fallbackNotice, routeSkills: routeSkills, isHouseDesignTask: isHouseDesignTask, verifyResultSubject: verifyResultSubject, skillsBrief: skillsBrief, SKILL_CATALOG: SKILL_CATALOG, PENDING_KEY: PENDING_KEY, version: 'v164' };
 })(typeof window !== 'undefined' ? window : globalThis);
