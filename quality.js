@@ -628,7 +628,7 @@ export function cubeWebsiteHtml() {
 <script>${cubeCanvasScript('website')}</script></body></html>`;
 }
 
-// v124 exact-local router: EVERY phrasing of a known build (Tetris game,
+// v125 exact-local router: EVERY phrasing of a known build (Tetris game,
 // Tetris website, bare "tetris game website", racing/snake/flappy/cricket/
 // physics/cube, ANY 3D, dashboard/calculator/timer/chart/quiz, India map,
 // travel website) is answered on-device from checked built-ins BEFORE any
@@ -889,7 +889,7 @@ render();
       : /rocket|spaceship/.test(low3) ? 'rocket'
       : /house|home|building/.test(low3) ? 'house'
       : /globe|earth|planet|world/.test(low3) ? 'globe' : /cube|box/.test(low3) ? 'cube' : 'generic';
-    // v124: unknown 3D subject still gets a local labelled 3D result —
+    // v125: unknown 3D subject still gets a local labelled 3D result —
     // never a model call / rate-limit dead end for an exact 3D ask.
     const rawSubj = (low3.match(/\b3d\b\s+(?:interactive\s+|rotating\s+|animated\s+)?([a-z][a-z -]{0,28})/)?.[1] || 'scene')
       .replace(/\b(game|website|web page|app|scene|model|object|please|with|and|for|me)\b.*$/, '').trim();

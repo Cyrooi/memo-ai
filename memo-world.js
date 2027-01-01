@@ -1,4 +1,4 @@
-/* Memo Ai v118 world-data hub: free, no-key live tools, mobile-first.
+/* Memo Ai v125 world-data hub: free, no-key live tools, mobile-first.
    Weather Open-Meteo, currency ExchangeRate-API (single source, same as web-tools), country REST Countries,
    news GDELT, time Intl, airports local. Every live answer carries sources. */
 (function(root){"use strict";
@@ -60,10 +60,11 @@ async function answer(text,opts={}){const d=detect(text);if(!d)return null;const
 // v117 numbered/batch live parts: whole reply stays one, but live parts
 // (weather/currency/news/time/airport) MUST hit live tools. Creative parts
 // (haiku about rain) never trigger weather.
-function numberedParts(text){const t=String(text||"");const out=[];const re=/(?:^|\s)(\d{1,2})[.)]\s+/g;let m,last=null;
- while((m=re.exec(t))){if(last)out.push({number:last.number,text:t.slice(last.end,m.index).trim()});last={number:Number(m[1]),end:re.lastIndex};}
- if(last)out.push({number:last.number,text:t.slice(last.end).trim()});
- return out.length>=2?out.filter(x=>x.text):[];}
+function numberedParts(text){const t=String(text||"");const cand=[];const re=/\(?(?:q\s*)?(\d{1,2})\s*[.)\]:-]\s+|\bq\s*(\d{1,2})\s+/gi;let m;
+ while((m=re.exec(t))){if(m.index>0&&!/[\s;]/.test(t[m.index-1]))continue;cand.push({number:Number(m[1]||m[2]),start:m.index,end:re.lastIndex});}
+ const chain=[];let want=1;for(const c of cand){if(c.number===want){chain.push(c);want++;}}
+ if(chain.length<2)return[];
+ return chain.map((c,i)=>({number:c.number,start:c.start,text:t.slice(c.end,i+1<chain.length?chain[i+1].start:t.length).replace(/[;\s]+$/,"").trim()})).filter(x=>x.text);}
 async function answerNumberedLive(text,opts={}){const segs=numberedParts(text);if(!segs.length)return null;
  const parts=[],sources=[];
  for(const seg of segs){const d=detect(seg.text);if(!d||!["weather","currency","news","time","airport","country"].includes(d.kind))continue;
@@ -95,20 +96,86 @@ function arithmetic(text){let t=clean(text).replace(/^(?:what is|calculate|compu
  function term(){let v=factor();for(;;){if(eat("*"))v*=factor();else if(eat("/"))v/=factor();else if(eat("%"))v%=factor();else return v;}}
  function factor(){while(t[i]===" ")i++;if(eat("(")){const v=expr();if(!eat(")"))throw 0;return v;}if(eat("-"))return -factor();if(eat("+"))return factor();const m=t.slice(i).match(/^\d+(?:\.\d+)?/);if(!m)throw 0;i+=m[0].length;return Number(m[0]);}
  try{const v=expr();while(t[i]===" ")i++;if(i!==t.length||!Number.isFinite(v))return null;return Math.round(v*1e10)/1e10;}catch(e){return null;}}
-async function exactPart(seg,opts){const cap=capitalOf(seg.text);if(cap)return{number:seg.number,kind:"capital",content:cap.capital};
- const math=arithmetic(seg.text);if(math!==null)return{number:seg.number,kind:"math",content:String(math)};
+
+// v125 numbered combo exact-local: common GK / word-math / units / date
+// answered on-device, no model call, no network.
+function capitalVariant(text){const t=clean(text);
+ let m=t.match(/^([a-zA-Z .'-]{2,40}?)(?:'s)?\s+capital(?:\s+city)?\??$/i)||t.match(/\bcapital\s+(?:city\s+)?(?:of\s+)?([a-zA-Z .'-]{2,40}?)(?:\?|$)/i);
+ if(m){const name=clean(m[1]).toLowerCase().replace(/^the\s+/,"").replace(/^(what is|what's|name)\s+/,"");if(CAPITALS[name])return CAPITALS[name];}
+ const rev=t.match(/^([a-zA-Z .'-]{2,40}?)\s+is\s+(?:the\s+)?capital\s+(?:city\s+)?of\s+(?:which|what)\s+country\??$/i);
+ if(rev){const cap=clean(rev[1]).toLowerCase();const hit=Object.entries(CAPITALS).find(([,v])=>v.toLowerCase()===cap);if(hit)return title(hit[0]==="usa"?"United States":hit[0]==="uk"?"United Kingdom":hit[0]==="uae"?"United Arab Emirates":hit[0]);}
+ return null;}
+function wordMath(text){let t=clean(text).toLowerCase().replace(/\?$/,"").replace(/^(what is|calculate|compute|solve)\s+/,"");
+ let m;
+ if(m=t.match(/^square of (-?[\d.]+)$/))return String(Math.round((+m[1])**2*1e10)/1e10);
+ if(m=t.match(/^cube of (-?[\d.]+)$/))return String(Math.round((+m[1])**3*1e10)/1e10);
+ if(m=t.match(/^(?:square root of|sqrt of|sqrt)\s*\(?(-?[\d.]+)\)?$/))return +m[1]>=0?String(Math.round(Math.sqrt(+m[1])*1e10)/1e10):null;
+ if(m=t.match(/^(half|double|triple) of (-?[\d.]+)$/))return String(Math.round((+m[2])*({half:.5,double:2,triple:3}[m[1]])*1e10)/1e10);
+ if(m=t.match(/^(-?[\d.]+)\s*(?:%|percent)\s+of\s+(-?[\d.]+)$/))return String(Math.round((+m[1])/100*(+m[2])*1e10)/1e10);
+ t=t.replace(/(\d+(?:\.\d+)?)\s+(?:times|multiplied by)\s+/g,"$1*").replace(/(\d+(?:\.\d+)?)\s+divided by\s+/g,"$1/").replace(/(\d+(?:\.\d+)?)\s+plus\s+/g,"$1+").replace(/(\d+(?:\.\d+)?)\s+minus\s+/g,"$1-");
+ const v=arithmetic(t);return v===null?null:String(v);}
+function unitConvert(text){const m=clean(text).toLowerCase().match(/^(?:convert\s+)?(-?[\d.]+)\s*(km|kilometres?|kilometers?|miles?|kg|kilograms?|lbs?|pounds?|cm|centimetres?|centimeters?|inch(?:es)?|metres?|meters?|feet|foot|ft|celsius|fahrenheit|°c|°f)\s+(?:to|in)\s+(km|kilometres?|kilometers?|miles?|kg|kilograms?|lbs?|pounds?|cm|centimetres?|centimeters?|inch(?:es)?|metres?|meters?|feet|foot|ft|celsius|fahrenheit|°c|°f)\??$/);if(!m)return null;
+ const v=+m[1],a=m[2],b=m[3];const norm=u=>({kilometre:"km",kilometres:"km",kilometer:"km",kilometers:"km",mile:"miles",kilogram:"kg",kilograms:"kg",lb:"lbs",pound:"lbs",pounds:"lbs",centimetre:"cm",centimetres:"cm",centimeter:"cm",centimeters:"cm",inches:"inch",metre:"meters",metres:"meters",meter:"meters",foot:"feet",ft:"feet","°c":"celsius","°f":"fahrenheit"}[u]||u);
+ const A=norm(a),B=norm(b);const F={"km>miles":.621371,"miles>km":1.60934,"kg>lbs":2.20462,"lbs>kg":.453592,"cm>inch":.393701,"inch>cm":2.54,"meters>feet":3.28084,"feet>meters":.3048,"km>meters":1000,"meters>km":.001,"cm>meters":.01,"meters>cm":100};
+ let out=null,unit=B;
+ if(A==="celsius"&&B==="fahrenheit"){out=v*9/5+32;unit="°F";}else if(A==="fahrenheit"&&B==="celsius"){out=(v-32)*5/9;unit="°C";}
+ else if(F[A+">"+B])out=v*F[A+">"+B];else return null;
+ return (Math.round(out*100)/100).toLocaleString("en-IN")+" "+unit;}
+const LOCAL_FACTS=[
+ [/colou?r of (?:the )?sky/i,"Blue"],[/colou?r of (?:the )?grass/i,"Green"],
+ [/days? (?:are there )?in (?:a|one) week/i,"7"],[/months? (?:are there )?in (?:a|one) year/i,"12"],
+ [/days? (?:are there )?in (?:a|one) (?:normal )?year/i,"365"],[/days? in (?:a )?leap year/i,"366"],
+ [/hours? in (?:a|one) day/i,"24"],[/minutes? in (?:an|one) hour/i,"60"],[/seconds? in (?:a|one) minute/i,"60"],
+ [/(?:how many )?continents/i,"7"],[/(?:how many )?oceans/i,"5"],
+ [/largest ocean/i,"Pacific Ocean"],[/largest planet/i,"Jupiter"],[/red planet/i,"Mars"],
+ [/(?:closest|nearest) planet to (?:the )?sun/i,"Mercury"],[/planet (?:we live on|earth is)/i,"Earth"],
+ [/chemical formula (?:of|for) water|formula of water|water chemical formula/i,"H₂O"],
+ [/boiling point of water/i,"100°C"],[/freezing point of water/i,"0°C"],
+ [/speed of light/i,"About 300,000 km/s"],
+ [/sides? (?:does )?(?:a |an )?triangle/i,"3"],[/sides? (?:does )?(?:a |an )?square/i,"4"],
+ [/sides? (?:does )?(?:a |an )?pentagon/i,"5"],[/sides? (?:does )?(?:a |an )?hexagon/i,"6"],
+ [/legs? (?:does )?(?:a |an )?spider/i,"8"],[/first prime number/i,"2"],
+ [/largest (?:land )?animal/i,"African elephant"],[/fastest land animal/i,"Cheetah"],
+ [/tallest mountain/i,"Mount Everest"],[/longest river in (?:the )?world/i,"Nile"],
+ [/longest river in india/i,"Ganga"],[/national animal of india/i,"Bengal tiger"],
+ [/national bird of india/i,"Indian peacock"],[/currency of india/i,"Indian rupee (INR)"],
+ [/currency of japan/i,"Japanese yen (JPY)"],[/currency of (?:the )?usa|united states/i,"US dollar (USD)"],
+ [/who wrote (?:the )?national anthem of india/i,"Rabindranath Tagore"],
+ [/first prime minister of india/i,"Jawaharlal Nehru"],[/father of (?:the )?nation.*india/i,"Mahatma Gandhi"]];
+function localFact(text,opts={}){const t=clean(text);
+ for(const [re,a] of LOCAL_FACTS)if(re.test(t))return a;
+ const now=opts.now||new Date();
+ if(/\b(?:today'?s date|date today|what(?:'s| is) the date)\b/i.test(t))return new Intl.DateTimeFormat("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(now);
+ if(/\b(?:tomorrow'?s date|date tomorrow)\b/i.test(t))return new Intl.DateTimeFormat("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date(now.getTime()+864e5));
+ if(/\b(?:what day is (?:it )?today|day today)\b/i.test(t))return new Intl.DateTimeFormat("en-IN",{weekday:"long"}).format(now);
+ return null;}
+async function exactPart(seg,opts){const cap=capitalOf(seg.text);if(cap)return{number:seg.number,kind:"capital",content:cap.capital,local:true};
+ const cv=capitalVariant(seg.text);if(cv)return{number:seg.number,kind:"capital",content:cv,local:true};
+ const wm=wordMath(seg.text);if(wm!==null)return{number:seg.number,kind:"math",content:wm,local:true};
+ const lf=localFact(seg.text,opts);if(lf)return{number:seg.number,kind:"fact",content:lf,local:true};
+ const uc=unitConvert(seg.text);if(uc)return{number:seg.number,kind:"unit",content:uc,local:true};
  const d=detect(seg.text);if(!d)return null;
- if(d.kind==="country"){try{const hit=await answer(seg.text,opts);const m=hit?.content?.match(/\*\*Capital:\*\*\s*([^\n]+)/);if(m)return{number:seg.number,kind:"capital",content:clean(m[1]),sources:hit.sources||[]};}catch(e){if(opts.signal?.aborted)throw e;}return null;}
- if(!["weather","currency","time","airport"].includes(d.kind))return null;
- try{const hit=await answer(seg.text,opts);if(!hit?.content)return null;
+ if(d.kind==="country"){try{const hit=await answer(seg.text,opts);
+   const field=/currency/i.test(seg.text)?"Currency":/language/i.test(seg.text)?"Languages":/population/i.test(seg.text)?"Population":"Capital";
+   const m=hit?.content?.match(new RegExp("\\*\\*"+field+":\\*\\*\\s*([^\\n]+)"));if(m)return{number:seg.number,kind:"country",content:clean(m[1]),sources:hit.sources||[]};}catch(e){if(opts.signal?.aborted)throw e;}
+   return{number:seg.number,kind:"country",content:"Live country data unavailable right now — try again in a moment.",local:true};}
+ if(!["weather","currency","time","airport","news"].includes(d.kind))return null;
+ try{const hit=await answer(seg.text,opts);if(!hit?.content)throw new Error("unavailable");
   let c=compactLive(hit.content);
-  if(d.kind==="weather"){const temp=c.match(/-?\d+\s*°C[^.]*?(?:humidity|km\/h)?/);c=c.replace(/\s*Live from Open-Meteo.*$/,"");}
-  return{number:seg.number,kind:d.kind,content:c,sources:hit.sources||[]};}catch(e){if(opts.signal?.aborted)throw e;return null;}}
-async function answerNumberedExact(text,opts={}){const segs=numberedParts(text);if(!segs.length)return null; if(!segs.every((x,i)=>x.number===i+1))return null; const pre=String(text).slice(0,String(text).search(/\b1[.)]\s/)).trim(); if(pre&&!/^(do all|answer|reply|numbered|in one reply|please)[\s\d\w,.:-]*$/i.test(pre))return null; if(/\b(old|former|previous|tamil|hindi|translate)\b/i.test(text))return null;
+  if(d.kind==="weather")c=c.replace(/\s*Live from Open-Meteo.*$/,"");
+  return{number:seg.number,kind:d.kind,content:c,sources:hit.sources||[]};}catch(e){if(opts.signal?.aborted)throw e;
+  // v125: live part failed — answer the combo locally, never fall to a model that would guess/rate-limit.
+  const label={weather:"Live weather unavailable right now — try again in a moment.",currency:"Live exchange rate unavailable right now — try again in a moment.",news:"Live headlines unavailable right now — try again in a moment.",time:"Time unavailable right now.",airport:"Airport code unavailable right now."}[d.kind];
+  return{number:seg.number,kind:d.kind,content:label,local:true};}}
+async function answerNumberedExact(text,opts={}){const segs=numberedParts(text);if(!segs.length)return null;
+ const pre=String(text).slice(0,segs[0].start).trim();
+ if(pre.length>120||/\b(build|write|code|haiku|poem|story|essay|song|translate|old|former|previous|tamil|hindi)\b/i.test(pre))return null;
+ if(/\b(old|former|previous|tamil|hindi|translate)\b/i.test(text))return null;
+ const last=segs[segs.length-1];last.text=last.text.replace(/\b(?:answer|reply|show|give)\b[^.?!]{0,40}\b(?:numbered|exact|in order|one reply)\b.*$/i,"").trim();
  const parts=[],sources=[];
  for(const seg of segs){const hit=await exactPart(seg,opts);if(!hit)return null;parts.push(hit);sources.push(...(hit.sources||[]));}
- return{parts,sources,content:parts.map(p=>p.number+") "+p.content).join("\n")};}
+ return{parts,sources,local:true,noModelCall:true,content:parts.map(p=>p.number+") "+p.content).join("\n")};}
 
-const api={detect,answer,numberedParts,answerNumberedLive,answerNumberedExact,capitalOf,arithmetic,repairNumberedLiveAnswer,compactLive,AIRPORTS,TZ,CAPITALS,version:"120"};
+const api={detect,answer,numberedParts,answerNumberedLive,answerNumberedExact,capitalOf,capitalVariant,arithmetic,wordMath,localFact,unitConvert,repairNumberedLiveAnswer,compactLive,AIRPORTS,TZ,CAPITALS,version:"125"};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;root.MemoWorld=api;
 })(typeof window!=="undefined"?window:globalThis);
