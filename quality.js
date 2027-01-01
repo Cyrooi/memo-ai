@@ -302,7 +302,7 @@ export function systemPromptForTask(task = {}) {
     '- Before finishing, silently check: exact question answered? numbers/dates consistent? anything unsupported or missing?'
   ];
   const rubrics = {
-    browse: 'BROWSING: use only the numbered sources for current facts. Cite every specific factual claim as [1], [2] matching the source cards. Direct answer first, then at most 5 short bullets unless detail was asked. If sources conflict or are old, say so with dates. If the answer is not in the sources, say that plainly. Never raw URLs, source lists, excerpts, JSON or code dump.',
+    browse: 'BROWSING: use only the numbered sources for current facts. Cite every specific factual claim as [1], [2] matching the hidden sources in More. Direct answer first, then at most 5 short bullets unless detail was asked. If sources conflict or are old, say so with dates. If the answer is not in the sources, say that plainly. Never raw URLs, source lists, excerpts, JSON or code dump.',
     code: 'CODE: one fenced runnable block backend-only (never shown in chat), handle edge cases; chat text is only the result/question.',
     writing: 'WRITING: output the actual draft first, matching audience, tone, purpose and length. Placeholders only for truly missing names/numbers.',
     complex: 'COMPLEX: structure the answer (short headings or steps), show working/criteria, give a recommendation where a choice is asked, note risks and common mistakes.',

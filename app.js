@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=129';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=127';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=129';
+} from './web-tools.js?v=127';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=129';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=129';
+} from './agent-tools.js?v=127';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=127';
 
-const APP_VERSION = 'v129';
+const APP_VERSION = 'v127';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -441,24 +441,6 @@ const DIRECT_PROVIDERS = [
 // Keyless public OpenAI-compatible gateways verified with CORS * ($0, no API key or signup)
 const INSTANT_PROVIDERS = [
   {
-    id: 'kilo-particle',
-    name: 'Kilo Particle Free',
-    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
-    defaultModel: 'particle-ai/particle-1:free'
-  },
-  {
-    id: 'kilo-solar',
-    name: 'Kilo Solar Mini Free',
-    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
-    defaultModel: 'upstage/solar-mini-4-5-free'
-  },
-  {
-    id: 'kilo-flint',
-    name: 'Kilo Flint Free',
-    baseUrl: 'https://api.kilo.ai/api/gateway/v1',
-    defaultModel: 'recursive/flint-v1.1:free'
-  },
-  {
     id: 'kilo-auto',
     name: 'Kilo Auto Free',
     baseUrl: 'https://api.kilo.ai/api/gateway/v1',
@@ -477,10 +459,10 @@ const INSTANT_PROVIDERS = [
     defaultModel: 'nvidia/nemotron-3.5-lightning:free'
   },
   {
-    id: 'ovh-llama',
-    name: 'OVH Llama 3.3 70B',
-    baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
-    defaultModel: 'Meta-Llama-3_3-70B-Instruct'
+    id: 'pollinations',
+    name: 'Pollinations Free',
+    baseUrl: 'https://text.pollinations.ai/openai',
+    defaultModel: 'openai'
   },
   {
     id: 'ovh-qwen',
@@ -489,10 +471,10 @@ const INSTANT_PROVIDERS = [
     defaultModel: 'Qwen3.8-27B'
   },
   {
-    id: 'pollinations',
-    name: 'Pollinations Free',
-    baseUrl: 'https://text.pollinations.ai/openai',
-    defaultModel: 'openai'
+    id: 'ovh-llama',
+    name: 'OVH Llama 3.3 70B',
+    baseUrl: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1',
+    defaultModel: 'Meta-Llama-3_3-70B-Instruct'
   }
 ];
 
@@ -1539,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=129' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=127' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2210,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=129' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=127' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2801,7 +2783,7 @@ function artifactCardTitle(code) {
 // behind the Code button) instead of dumping code the user must save/open.
 
 // v57: browsing answers must read as a proper result, not a dump.
-// Source cards (below) carry title/snippet/link, so strip the model's
+// Sources stay hidden in More (v127), so strip the model's
 // duplicate Sources list, raw URLs and search-result/JSON code fences,
 // and turn long inline citations into small [n] markers.
 function cleanBrowsingAnswer(raw, sources) {
@@ -2843,6 +2825,7 @@ function cleanBrowsingAnswer(raw, sources) {
     if (n) return `${pre}[${n}]`;
     try { return pre + new URL(url).hostname.replace(/^www\./, ''); } catch { return pre; }
   });
+  if (sources.length) text = text.replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, ''); // v127 citation markers hidden with sources in More
   text = text.replace(/\n{3,}/g, '\n\n').trim();
   // v96: never shorten answers automatically — full text always shown.
   return text;
@@ -3723,17 +3706,7 @@ function buildInstantTargets(chosen = 'auto', isBackup = false, task = null) {
     if (task && task.tier !== 'trivial') {
       // v72: quality first for EVERY non-trivial task. Llama-70B/Qwen-27B
       // keyless before unknown routers; pollinations (weak/unknown) excluded.
-      const qRank = {
-        'kilo-particle': 0,
-        'kilo-solar': 1,
-        'kilo-flint': 2,
-        'ovh-llama': 3,
-        'ovh-qwen': 4,
-        'kilo-auto': 5,
-        'kilo-nemotron': 6,
-        'kilo-router': 7,
-        'pollinations': 8
-      };
+      const qRank = { 'ovh-llama': 0, 'ovh-qwen': 1, 'pollinations': 2, 'kilo-auto': 3, 'kilo-router': 4, 'kilo-nemotron': 5 };
       ordered = [...ordered].sort((a, b) => (qRank[a.id] ?? 9) - (qRank[b.id] ?? 9));
     }
   }
@@ -3873,22 +3846,13 @@ const STREAM_IDLE_TIMEOUT_MS = 20000;
 const HEDGE_DELAY_MS = 700; // v85 speed: race sooner, first token wins
 const MAX_RACE_ATTEMPTS = 3;
 
-async function streamOnce({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null, allowFallbackTargets = false }) {
+async function streamOnce({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
   let targets = getCompletionTargets(task);
   const capability = capabilityForTask(task);
-  // v75: capable models run first; on retry rounds (or if none match), keep
-  // remaining free targets as a last-resort fallback so Memo never dead-ends.
+  // v75: only capability-matched models may run; weak/incapable never final.
   const capable = capableTargets(targets, task);
-  if (capable.length) {
-    if (allowFallbackTargets) {
-      const capKeys = new Set(capable.map((t) => `${t.id}::${t.model}`));
-      targets = [...capable, ...targets.filter((t) => !capKeys.has(`${t.id}::${t.model}`))];
-    } else {
-      targets = capable;
-    }
-  } else if (!allowFallbackTargets && task && task.tier !== 'trivial') {
-    throw new Error(`No capable free ${capabilityLabel(capability)} model available with your keys right now. Add a free key in Settings or retry.`);
-  }
+  if (capable.length) targets = capable;
+  else if (task && task.tier !== 'trivial') throw new Error(`No capable free ${capabilityLabel(capability)} model available with your keys right now. Add a free key in Settings or retry.`);
   targets.forEach(t => { t.capability = capability; });
   if (excludeModels?.size) {
     const filtered = targets.filter((t) => !excludeModels.has(`${t.id}::${t.model}`));
@@ -4070,7 +4034,7 @@ async function streamOnce({ messages, onToken, onMeta, signal, images = [], task
             messages: messagesFor(target),
             stream: true,
             temperature: task?.tier === 'build' ? 0.35 : task?.tier === 'complex' ? (task.kind === 'writing' ? 0.6 : 0.35) : task?.tier === 'trivial' ? 0.3 : 0.4,
-            max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : target.id === 'pollinations' ? 4000 : 12000) : task?.tier === 'complex' ? (target.id === 'pollinations' ? 4000 : 6000) : 3000,
+            max_tokens: task?.tier === 'build' ? (target.id === 'groq' ? 6000 : 12000) : task?.tier === 'complex' ? 6000 : 3000,
             ...(target.id === 'groq' && /gpt-oss/.test(target.model)
               ? { reasoning_effort: task?.tier === 'trivial' ? 'low' : 'medium' } : {}),
             ...(target.id === 'openrouter'
@@ -4172,10 +4136,6 @@ async function streamOnce({ messages, onToken, onMeta, signal, images = [], task
             setSlotCooldown(coolKey, 60000, '');
           }
         }
-        const rawMsg = err?.message || String(err);
-        if (!rawMsg.startsWith(`${target.label}:`) && /load failed|failed to fetch|networkerror|connection|reset|stalled/i.test(rawMsg)) {
-          throw new Error(`${target.label}: ${rawMsg}`);
-        }
         throw err;
       } finally {
         clearAttemptTimeout();
@@ -4197,27 +4157,18 @@ async function streamChatCompletion(opts) {
   if (!INF) return streamOnce(opts);
   let emitted = false;
   const families = [];
-  const canReset = typeof opts.onReset === 'function';
+  const wrapped = { ...opts,
+    onToken: (t) => { emitted = true; opts.onToken(t); },
+    onSwitch: (label) => { if (opts.onSwitch) opts.onSwitch(label); } };
   let lastErr = null;
   for (let round = 1; round <= INF.MAX_ROUNDS; round++) {
-    emitted = false;
-    const wrapped = {
-      ...opts,
-      allowFallbackTargets: round >= 2 || Boolean(opts.allowFallbackTargets),
-      onToken: (t) => { emitted = true; opts.onToken(t); },
-      onSwitch: (label) => { if (opts.onSwitch) opts.onSwitch(label); }
-    };
     try { return await streamOnce(wrapped); }
     catch (err) {
       lastErr = err;
-      const msg = err?.message || '';
-      const nonRetry = /\b(401|403|400|no api key|invalid api key)\b/i.test(msg);
-      const netDrop = /load failed|failed to fetch|network|stream ended|stalled|slow first token|timed out|timeout|reset|connection/i.test(msg);
-      const retryableAfterEmit = canReset && netDrop;
-      if (opts.signal?.aborted || nonRetry || (emitted && !retryableAfterEmit)) throw err;
-      if (!INF.shouldRetry(round, false, emitted && !retryableAfterEmit)) break;
-      if (emitted && canReset) { try { opts.onReset(); } catch { /* ignore */ } }
-      const fam = INF.familyOf('', msg);
+      const nonRetry=/\b(401|403|400|no api key|no capable model|invalid api key)\b/i.test(err?.message||'');
+      if (opts.signal?.aborted || emitted || nonRetry) throw err;
+      if (!INF.shouldRetry(round, false, emitted)) break;
+      const fam = INF.familyOf('', err?.message || '');
       if (fam && !families.includes(fam)) families.push(fam);
       if (opts.onSwitch) opts.onSwitch(INF.progress(round + 1, families));
       await new Promise((res, rej) => {
@@ -5002,15 +4953,17 @@ function createMessageNode(msg) {
     }
   }
 
+  let sourcesWrap = null;
   if (Array.isArray(msg.sources) && msg.sources.length > 0) {
-    // v57: proper source cards — number, site, title, short snippet, Open.
-    // Shown as soon as browsing finishes, even while the answer streams.
+    // v127: sources backend-only in chat; cards live in More if needed.
     const valid = msg.sources.filter((s) => {
       try { const u = new URL(s.url); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; }
     });
     if (valid.length) {
       const wrap = document.createElement('div');
       wrap.className = 'msg-sources-wrap';
+      wrap.hidden = true;
+      wrap.dataset.moreSources = '1';
       const head = document.createElement('div');
       head.className = 'msg-sources-head';
       head.textContent = `Sources · ${valid.length}`;
@@ -5060,7 +5013,7 @@ function createMessageNode(msg) {
         });
         wrap.appendChild(more);
       }
-      wrapper.appendChild(wrap);
+      sourcesWrap = wrap;
     }
   }
   if (!msg.pending && msg.content) {
@@ -5150,9 +5103,10 @@ function createMessageNode(msg) {
     // v117 no clutter: Copy + More only; rest hidden until More tapped.
     const moreBtn=document.createElement('button');moreBtn.type='button';moreBtn.className='msg-action-btn';moreBtn.textContent='More';moreBtn.setAttribute('aria-expanded','false');
     [...meta.children].slice(1).forEach(el=>{el.hidden=true;el.dataset.moreAction='1';});
-    moreBtn.addEventListener('click',()=>{const open=moreBtn.getAttribute('aria-expanded')==='true';moreBtn.setAttribute('aria-expanded',String(!open));moreBtn.textContent=open?'More':'Less';meta.querySelectorAll('[data-more-action]').forEach(el=>el.hidden=open);});
+    moreBtn.addEventListener('click',()=>{const open=moreBtn.getAttribute('aria-expanded')==='true';moreBtn.setAttribute('aria-expanded',String(!open));moreBtn.textContent=open?'More':'Less';meta.querySelectorAll('[data-more-action]').forEach(el=>el.hidden=open);if(sourcesWrap)sourcesWrap.hidden=open;});
     meta.appendChild(moreBtn);
     wrapper.appendChild(meta);
+    if (sourcesWrap) wrapper.appendChild(sourcesWrap); // v127 only inside More
 
     // Follow-up chips (v28): only under the latest reply, so tapping one
     // continues this conversation. Built locally, no extra AI call.
@@ -5469,7 +5423,6 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
       messages, task, signal, images, excludeModels,
       onSwitch: (label) => setStatus(label),
       onMeta: (label) => { meta = label; },
-      onReset: () => { text = ''; meta = ''; if (task.tier === 'standard') { assistantMsg.content = ''; onUi?.(); } },
       onToken: (tok) => { text += tok; if (task.tier === 'standard') { assistantMsg.content = text; onUi?.(); } }
     });
     return { text, meta, winner };
@@ -6196,13 +6149,10 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       hour: '2-digit',
       minute: '2-digit'
     });
-    const prevAssistant = [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.id !== assistantMsg.id && m.content && !m.stopped && !m.error);
-    const rebuildFollowUp = /^(again\s+)?(re)?(build|make|create|redo)\s+(it|that|this)(\s+now|\s+again)?[.!?]*$/i.test(clean);
-    const prevBuildUser = rebuildFollowUp ? [...prevUserTexts].reverse().find((t) => classifyTask(t).tier === 'build' && !/^(again\s+)?(re)?(build|make|create|redo)\s+(it|that|this)/i.test(String(t || '').trim())) : '';
-    const effectiveClean = prevBuildUser || clean;
-    const previousWasBuild = Boolean((prevAssistant && extractHtmlBlock(prevAssistant.content)) || prevBuildUser);
-    const taskInfo = classifyTask(effectiveClean, {
-      hasSources: !prevBuildUser && (collectedSources.length > 0 || wantSearch),
+    const prevAssistant = [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.id !== assistantMsg.id && m.content);
+    const previousWasBuild = Boolean(prevAssistant && extractHtmlBlock(prevAssistant.content));
+    const taskInfo = classifyTask(clean, {
+      hasSources: collectedSources.length > 0 || wantSearch,
       hasImages: attached.some((f) => f.imageDataUrl),
       previousWasBuild,
       previousBuildKind: prevAssistant?.taskKind || '',
@@ -6214,7 +6164,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     if (settings.systemPrompt?.trim() && !/calm, sharp(, and concise)? personal assistant/.test(settings.systemPrompt)) {
       sysParts.push(`User instruction: ${settings.systemPrompt.trim()}`);
     }
-    if (taskInfo.tier === 'build') sysParts.push(buildScaffold(taskInfo, effectiveClean));
+    if (taskInfo.tier === 'build') sysParts.push(buildScaffold(taskInfo, clean));
     sysParts.push(
       `Current local date & time: ${nowLabel} (${userTz}). Memo Ai has built-in live internet search, news, weather, currency rates, URL reading (mode: ${webMode}), and free image generation directly from the user's connection. Never say you lack internet access or cannot generate images (users can ask "Generate an image of ..." to create one). Answer directly and accurately like a real-time search engine. When a user asks for Excel or spreadsheet files, output a clean Markdown table — Memo Ai automatically adds a one-tap CSV/Excel download button to every table.`
     );
@@ -6226,7 +6176,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use light pure-canvas software rendering with touch drag/pinch rotate and labels — NEVER Three.js/WebGL/CDN 3D (heavy/black on phones)). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain or show code in chat ever, even if asked — only the result; files download from More. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with ONE fenced block so Memo shows it as a result card with Run — code stays backend-only and never appears in chat ever, even if asked; only results/questions, download from More. DESIGN BAR: premium, calm, exact subject, real content/data, beautiful typography/spacing, one accent, soft shadows, no generic template, no placeholder, first screen instantly usable on phone, every control works. MOBILE APP RESULTS: Memo is a mobile app (iOS/Android). Always give the result first in plain words, mobile-first and touch-friendly (44px targets, safe areas, no horizontal scroll, works portrait). Never dump coding data, JSON, stack traces, file paths or setup steps into chat; keep those backend. MUSE LOOP: work exactly as understand -> plan -> tools/agents -> build -> test -> verify -> repair if weak -> result only. Work process, steps, plans, tool names, provider/model and checks are backend-only and hidden; do not narrate them — give only the verified result, and say plainly if you could not verify or finish.');
     if (settings.agentMode) {
       sysParts.push('TEAM MODE (planner+builder+reviewer+fixer together, backend only): Planner plans exact mobile result; Builder builds complete working result whatever asked; Reviewer checks visible/mobile/touch/no-empty/no-black/no-clutter; Fixer repairs same turn before showing. User sees ONLY exact result in chat, auto-loaded preview, no code/clutter ever. If free models fail after infinity rounds, offer Antigravity handoff; antigravity failed: <task> auto-continues. Never empty fallback, never tap-to-load.');
-      sysParts.push('Agent mode is ON: work in plan → tool → check style backend-only (never show plan/process/checks), use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, and show only the result. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue in small steps, max 8 tool calls total. External tools (web_search, read_url, github_repo) need user approval each time; local create_task/remember are undoable with "undo last agent action". Also create_task {title}, remember {text}, list_tasks {}. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — source cards are shown by the app.');
+      sysParts.push('Agent mode is ON: work in plan → tool → check style backend-only (never show plan/process/checks), use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, and show only the result. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue in small steps, max 8 tool calls total. External tools (web_search, read_url, github_repo) need user approval each time; local create_task/remember are undoable with "undo last agent action". Also create_task {title}, remember {text}, list_tasks {}. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — sources stay hidden in More.');
     } else {
       sysParts.push('Memo tools exist (tasks, reminders, memos, GitHub read, files, builds preview, slash commands). Mention only when relevant.');
     }
@@ -6274,7 +6224,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
         searchQuery && isRetryMessage(clean)
           ? `\n(Note: User asked to re-check their earlier request about "${searchQuery}".)`
           : '';
-      const groundedUserContent = `${githubContext ? `[GitHub tool result]\n${githubContext}\n\n` : ''}${fileContext ? `[Attached files]\n${fileContext}\n\n` : ''}[Live internet results retrieved just now — use these to answer accurately, cite inline as [1], [2] matching the numbered results, and never claim you lack internet access. BROWSING ANSWER FORMAT (strict, except numbered asks keep exact numbering and answer every part): first line = direct answer; then at most 5 short bullets (or a small table only when comparing); under 220 words unless the user asked for detail; NEVER paste raw URLs, a Sources/References list, excerpts, JSON or code blocks for a browsing answer — Memo Ai already shows proper source cards with title, snippet and link under your answer, so do not repeat them; do not dump everything you found, give the proper result only. If a specific proprietary figure is absent from the public results, report what the public sources show and note only that missing detail.]\n\n${webContextParts.join('\n\n')}${resolvedNote}\n\nUser message: ${clean}`;
+      const groundedUserContent = `${githubContext ? `[GitHub tool result]\n${githubContext}\n\n` : ''}${fileContext ? `[Attached files]\n${fileContext}\n\n` : ''}[Live internet results retrieved just now — use these to answer accurately, cite inline as [1], [2] matching the numbered results, and never claim you lack internet access. BROWSING ANSWER FORMAT (strict, except numbered asks keep exact numbering and answer every part): first line = direct answer; then at most 5 short bullets (or a small table only when comparing); under 220 words unless the user asked for detail; NEVER paste raw URLs, a Sources/References list, excerpts, JSON or code blocks for a browsing answer — Memo Ai keeps sources hidden in More, so do not repeat them; do not dump everything you found, give the proper result only. If a specific proprietary figure is absent from the public results, report what the public sources show and note only that missing detail.]\n\n${webContextParts.join('\n\n')}${resolvedNote}\n\nUser message: ${clean}`;
       apiMessages.push({ role: 'user', content: groundedUserContent });
     } else if (githubContext || fileContext) {
       apiMessages.push({
@@ -6285,11 +6235,6 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       apiMessages.push({
         role: 'user',
         content: `(User is asking to check again about: "${searchQuery}".)\n\n${clean}`
-      });
-    } else if (prevBuildUser) {
-      apiMessages.push({
-        role: 'user',
-        content: `(User wants to rebuild their earlier request now: "${prevBuildUser}".)\n\n${clean}`
       });
     } else {
       apiMessages.push({ role: 'user', content: clean });
@@ -6313,7 +6258,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
         } else {
           await runQualityPipeline({
             apiMessages: [...apiMessages, { role: 'assistant', content: assistantMsg.content }, { role: 'user', content: 'Rewrite your last answer properly to top quality: direct, concrete, no filler.' }],
-            assistantMsg, clean: effectiveClean, task: taskInfo, signal: controller.signal,
+            assistantMsg, clean, task: taskInfo, signal: controller.signal,
             images: [], onUi: () => { if (activeChatId === targetChatId) updateStreamingNode(assistantMsg); }
           });
         }
@@ -6322,7 +6267,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       await runQualityPipeline({
         apiMessages,
         assistantMsg,
-        clean: effectiveClean,
+        clean,
         task: taskInfo,
         signal: controller.signal,
         images: attached.map((f) => f.imageDataUrl).filter(Boolean),
@@ -8459,7 +8404,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=129','./memo-world.js?v=129','./memo-plugins.js?v=129','./memo-next.js?v=129','./memo-max.js?v=129','./memo-brain.js?v=129','./memo-ops.js?v=129','./memo-plus.js?v=129','./memo-connect.js?v=129','./sherpa-voice.js?v=129'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=127','./memo-world.js?v=127','./memo-plugins.js?v=127','./memo-next.js?v=127','./memo-max.js?v=127','./memo-brain.js?v=127','./memo-ops.js?v=127','./memo-plus.js?v=127','./memo-connect.js?v=127','./sherpa-voice.js?v=127'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

@@ -59,7 +59,7 @@
     return [
       ['Chat & reasoning', 'best free model auto-switch, reviewed answers'],
       ['Build', 'mobile websites, games, dashboards, maps, 3D previews'],
-      ['Browse & world', 'live search, source cards, weather, currency, news, airports'],
+      ['Browse & world', 'live search, weather, currency, news, airports'],
       ['Files & docs', 'PDF/text/photo OCR, tables to CSV/Excel, Word/Slides, zip'],
       ['Image & voice', 'free image generation, vision, dictation, voice notes, sherpa offline'],
       ['Memory & projects', 'approval-first memory, projects with instructions, people, goals'],

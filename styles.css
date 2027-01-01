@@ -3110,3 +3110,7 @@ button{min-width:44px}
 
 /* v122 audit P0: result card not code block, mobile measure, quiet chrome */
 .result-card{background:var(--surface);color:var(--ink);border:1px solid var(--border);box-shadow:none}.result-card-head{background:var(--surface-subtle)}.artifact-card-title{color:var(--ink)!important}.result-primary{background:var(--accent)!important;color:var(--accent-ink,#fff)!important;border:0!important}.msg-content h1{font-size:24px}.msg-content h2{font-size:20px}.msg-content h3{font-size:17px}.msg-content img{border-radius:14px}.msg-content table td,.msg-content table th{white-space:normal;min-width:96px}@media(max-width:640px){.messages,.chat-scroll{padding-left:0;padding-right:0}.msg-assistant .msg-content,.msg-meta,.msg-sources{padding-left:0!important}.model-select{display:none!important}.composer button{min-width:40px}}
+
+/* v127 sources in More only */
+.msg-sources-wrap[hidden]{display:none!important}
+.msg-sources-wrap{margin-top:10px}
