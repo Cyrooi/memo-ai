@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=116';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=117';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=116';
+} from './web-tools.js?v=117';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=116';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=116';
+} from './agent-tools.js?v=117';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=117';
 
-const APP_VERSION = 'v116';
+const APP_VERSION = 'v117';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1521,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=116' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=117' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=116' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=117' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2546,6 +2546,7 @@ function buildAgentPlan(clean, { hasFiles = false, github = null, wantSearch = f
   return steps;
 }
 function renderAgentSteps(msg) {
+  return null; // v117 backend-only process, result only in chat
   if (!Array.isArray(msg.agentSteps) || !msg.agentSteps.length) return null;
   const wrap = document.createElement('div');
   wrap.className = 'agent-steps';
@@ -2557,9 +2558,9 @@ function renderAgentSteps(msg) {
   ).join('');
   return wrap;
 }
-// v116 Muse Loop: visible short progress. Pending = steps expanded;
-// done = one collapsed ✓ line (tap to expand). Result stays clean.
+// v117 work process backend-only: loop data kept internal, never shown.
 function renderLoopSteps(msg) {
+  return null; // hidden backend process — result only in chat
   if (!Array.isArray(msg.loopSteps) || !msg.loopSteps.length) return null;
   const icon = { done: '✓', running: '…', waiting: '○', failed: '✕', skipped: '–' };
   const rows = msg.loopSteps.map((st) =>
@@ -4594,7 +4595,7 @@ let htmlPreviewObserver = null;
 let mountedPreviewCount = 0;
 function showTapToLoadPreview(box, code) { mountHtmlPreview(box, code); }
 function maybeMountPreview(box, code) {
-  // v116: exact result auto-loads in chat. Never tap-to-load, never paused
+  // v117: exact result auto-loads in chat. Never tap-to-load, never paused
   // placeholder. Older heavy previews unmount off-screen (observer), the
   // newest/visible result always mounts immediately.
   mountHtmlPreview(box, code);
@@ -4611,7 +4612,7 @@ function observeHtmlPreview(box, code) {
     }, { rootMargin: '320px' });
   }
   htmlPreviewObserver.observe(box);
-  mountHtmlPreview(box, code); // v116 immediate auto-load, IO only for off-screen heavy pause
+  mountHtmlPreview(box, code); // v117 immediate auto-load, IO only for off-screen heavy pause
   // v56: boxes are observed while detached (before append/replaceWith) and
   // inside content-visibility subtrees; iOS Safari may then never fire IO.
   // Fallback: after insertion, mount directly if already near the screen.
@@ -4695,15 +4696,7 @@ function createMessageNode(msg) {
   label.textContent = 'Memo Ai';
   head.appendChild(avatar);
   head.appendChild(label);
-  if (msg.provider) {
-    const prov = document.createElement('span');
-    prov.className = 'msg-provider-inline';
-    const srcCount = Array.isArray(msg.sources) ? msg.sources.length : 0;
-    prov.title = msg.provider;
-    const speed = !msg.pending && Number(msg.elapsedMs) >= 400 ? ` · ${(msg.elapsedMs / 1000).toFixed(1)}s` : '';
-    prov.textContent = `${displayProviderLabel(msg.provider)}${!msg.pending && srcCount > 0 ? ` · ${srcCount} sources` : ''}${speed}`;
-    head.appendChild(prov);
-  }
+  // v117 provider/model/process hidden backend-only; result only.
   wrapper.appendChild(head);
   const loopEl = renderLoopSteps(msg);
   if (loopEl) wrapper.appendChild(loopEl);
@@ -5083,7 +5076,7 @@ function createMessageNode(msg) {
       meta.appendChild(saveMemoBtn);
     }
 
-    // v116 no clutter: Copy + More only; rest hidden until More tapped.
+    // v117 no clutter: Copy + More only; rest hidden until More tapped.
     const moreBtn=document.createElement('button');moreBtn.type='button';moreBtn.className='msg-action-btn';moreBtn.textContent='More';moreBtn.setAttribute('aria-expanded','false');
     [...meta.children].slice(1).forEach(el=>{el.hidden=true;el.dataset.moreAction='1';});
     moreBtn.addEventListener('click',()=>{const open=moreBtn.getAttribute('aria-expanded')==='true';moreBtn.setAttribute('aria-expanded',String(!open));moreBtn.textContent=open?'More':'Less';meta.querySelectorAll('[data-more-action]').forEach(el=>el.hidden=open);});
@@ -5145,7 +5138,7 @@ function updateStreamingNode(msg) {
   }
   // During streaming: update text/provider IN PLACE (zero avatar/button teardown jank!)
   const provEl = node.querySelector('.msg-provider-inline');
-  if (msg.provider) {
+  if (false && msg.provider) { // v117 provider hidden backend-only
     if (provEl) {
       const shortProv = displayProviderLabel(msg.provider);
       provEl.title = msg.provider;
@@ -5815,6 +5808,9 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (!attached.length && window.MemoPower?.detect(clean)) { const ph=window.MemoPower.answer(clean); if (ph) { assistantMsg.provider=ph.provider; assistantMsg.content=ph.content; assistantMsg.sources=ph.sources||[]; assistantMsg.pending=false; return; } }
     if (!attached.length && window.MemoBest?.command(clean)) { assistantMsg.provider='Memo Best · on this device'; assistantMsg.content=window.MemoBest.answer(); assistantMsg.pending=false; return; }
     const bestGuard = !attached.length && window.MemoBest?.guard(clean); // v113 numbered/creative/code/diagnosis stay whole
+    // v117 numbered/batch live parts (weather/currency/news/time/airport)
+    // MUST use live tools even though the whole ask stays one reply.
+    const numberedLive = !attached.length && !isWorstTask && window.MemoWorld?.answerNumberedLive ? await window.MemoWorld.answerNumberedLive(clean, { signal: controller.signal }) : null;
     const maxCmd = !attached.length && !isWorstTask && !bestGuard ? window.MemoMax?.command(clean) : '';
     if (maxCmd) {
       assistantMsg.agentSteps = window.MemoNext?.planSteps(clean) || [];
@@ -5910,6 +5906,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       }
       assistantMsg.notice = 'live data busy — trying web search / free models';
     }
+    if (numberedLive?.sources?.length) assistantMsg.sources = [...numberedLive.sources];
     const airportHit = !attached.length && !isWorstTask && !bestGuard ? lookupAirportCode(clean) : null;
     if (airportHit) {
       assistantMsg.provider = 'Memo Knowledge · instant, on this device';
@@ -5978,8 +5975,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
     const pastedUrls = webMode !== 'off' ? extractUrls(clean, 2) : [];
     const wantSearch = shouldSearchWeb(clean, webMode, prevUserTexts);
     let searchQuery = '';
-    const webContextParts = [];
-    const collectedSources = [];
+    const webContextParts = numberedLive?.parts?.length ? [`[Live tool results for numbered parts — use exactly for those parts, keep numbering, never say you lack live data]\n${numberedLive.parts.map((p) => `${p.number}) ${p.content}`).join('\n\n')}`] : [];
+    const collectedSources = numberedLive?.sources?.length ? [...numberedLive.sources] : [];
 
     if (pastedUrls.length || wantSearch) {
       assistantMsg.provider = pastedUrls.length && !wantSearch ? 'Reading link…' : 'Searching the web…';
@@ -6002,7 +5999,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
             .catch(() => { assistantMsg.searchFailed = true; })
         );
       }
-      tasks.push(
+      if (!numberedLive?.parts?.some((p) => p.kind === 'weather')) tasks.push(
         fetchLiveWeatherIfRelevant(lookupText, controller.signal)
           .then((w) => {
             if (w) {
@@ -6012,7 +6009,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
           })
           .catch(() => { assistantMsg.searchFailed = true; })
       );
-      tasks.push(
+      if (!numberedLive?.parts?.some((p) => p.kind === 'currency')) tasks.push(
         fetchLiveCurrencyIfRelevant(lookupText, controller.signal)
           .then((fx) => {
             if (fx) {
@@ -6110,10 +6107,10 @@ async function sendMessage(text, { allowStop = false } = {}) {
         'A live web search returned no results for this query (possible temporary network limit). Do not say Memo Ai lacks internet access — answer with what you know and suggest retrying or checking the connection.'
       );
     }
-    sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use light pure-canvas software rendering with touch drag/pinch rotate and labels — NEVER Three.js/WebGL/CDN 3D (heavy/black on phones)). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with ONE fenced block so Memo shows it as a result card with Run — code stays backend-only and never appears in chat unless the user asks to show code. MOBILE APP RESULTS: Memo is a mobile app (iOS/Android). Always give the result first in plain words, mobile-first and touch-friendly (44px targets, safe areas, no horizontal scroll, works portrait). Never dump coding data, JSON, stack traces, file paths or setup steps into chat; keep those backend. MUSE LOOP: work exactly as understand -> plan -> tools/agents -> build -> test -> verify -> repair if weak -> result only. Memo shows the short progress steps itself; do not narrate steps, plans, tool names or checks in your reply — give only the verified result, and say plainly if you could not verify or finish.');
+    sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use light pure-canvas software rendering with touch drag/pinch rotate and labels — NEVER Three.js/WebGL/CDN 3D (heavy/black on phones)). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with ONE fenced block so Memo shows it as a result card with Run — code stays backend-only and never appears in chat unless the user asks to show code. MOBILE APP RESULTS: Memo is a mobile app (iOS/Android). Always give the result first in plain words, mobile-first and touch-friendly (44px targets, safe areas, no horizontal scroll, works portrait). Never dump coding data, JSON, stack traces, file paths or setup steps into chat; keep those backend. MUSE LOOP: work exactly as understand -> plan -> tools/agents -> build -> test -> verify -> repair if weak -> result only. Work process, steps, plans, tool names, provider/model and checks are backend-only and hidden; do not narrate them — give only the verified result, and say plainly if you could not verify or finish.');
     if (settings.agentMode) {
       sysParts.push('TEAM MODE (planner+builder+reviewer+fixer together, backend only): Planner plans exact mobile result; Builder builds complete working result whatever asked; Reviewer checks visible/mobile/touch/no-empty/no-black/no-clutter; Fixer repairs same turn before showing. User sees ONLY exact result in chat, auto-loaded preview, no code/clutter unless asked. If free models fail after infinity rounds, offer Antigravity handoff; antigravity failed: <task> auto-continues. Never empty fallback, never tap-to-load.');
-      sysParts.push('Agent mode is ON: work in plan → tool → check style. State a short plan first when the task has multiple steps, use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, then end with a brief check of what was verified and what remains. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue in small steps, max 8 tool calls total. External tools (web_search, read_url, github_repo) need user approval each time; local create_task/remember are undoable with "undo last agent action". Also create_task {title}, remember {text}, list_tasks {}. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — source cards are shown by the app.');
+      sysParts.push('Agent mode is ON: work in plan → tool → check style backend-only (never show plan/process/checks), use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, and show only the result. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue in small steps, max 8 tool calls total. External tools (web_search, read_url, github_repo) need user approval each time; local create_task/remember are undoable with "undo last agent action". Also create_task {title}, remember {text}, list_tasks {}. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — source cards are shown by the app.');
     } else {
       sysParts.push('Memo tools exist (tasks, reminders, memos, GitHub read, files, builds preview, slash commands). Mention only when relevant.');
     }
@@ -6161,7 +6158,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         searchQuery && isRetryMessage(clean)
           ? `\n(Note: User asked to re-check their earlier request about "${searchQuery}".)`
           : '';
-      const groundedUserContent = `${githubContext ? `[GitHub tool result]\n${githubContext}\n\n` : ''}${fileContext ? `[Attached files]\n${fileContext}\n\n` : ''}[Live internet results retrieved just now — use these to answer accurately, cite inline as [1], [2] matching the numbered results, and never claim you lack internet access. BROWSING ANSWER FORMAT (strict): first line = direct answer; then at most 5 short bullets (or a small table only when comparing); under 220 words unless the user asked for detail; NEVER paste raw URLs, a Sources/References list, excerpts, JSON or code blocks for a browsing answer — Memo Ai already shows proper source cards with title, snippet and link under your answer, so do not repeat them; do not dump everything you found, give the proper result only. If a specific proprietary figure is absent from the public results, report what the public sources show and note only that missing detail.]\n\n${webContextParts.join('\n\n')}${resolvedNote}\n\nUser message: ${clean}`;
+      const groundedUserContent = `${githubContext ? `[GitHub tool result]\n${githubContext}\n\n` : ''}${fileContext ? `[Attached files]\n${fileContext}\n\n` : ''}[Live internet results retrieved just now — use these to answer accurately, cite inline as [1], [2] matching the numbered results, and never claim you lack internet access. BROWSING ANSWER FORMAT (strict, except numbered asks keep exact numbering and answer every part): first line = direct answer; then at most 5 short bullets (or a small table only when comparing); under 220 words unless the user asked for detail; NEVER paste raw URLs, a Sources/References list, excerpts, JSON or code blocks for a browsing answer — Memo Ai already shows proper source cards with title, snippet and link under your answer, so do not repeat them; do not dump everything you found, give the proper result only. If a specific proprietary figure is absent from the public results, report what the public sources show and note only that missing detail.]\n\n${webContextParts.join('\n\n')}${resolvedNote}\n\nUser message: ${clean}`;
       apiMessages.push({ role: 'user', content: groundedUserContent });
     } else if (githubContext || fileContext) {
       apiMessages.push({
@@ -6226,6 +6223,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         }
       });
     }
+    if (numberedLive?.parts?.length && assistantMsg.content && window.MemoWorld?.repairNumberedLiveAnswer) assistantMsg.content = window.MemoWorld.repairNumberedLiveAnswer(assistantMsg.content, numberedLive);
     try {
       if (assistantMsg.qualityState === 'passed' && assistantMsg.content && !assistantMsg.sources?.length && clean.length <= 220 && !isBuildPrompt(clean)) {
         const cache = loadJson(ANSWER_CACHE_KEY, {});
@@ -8340,7 +8338,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=116','./memo-world.js?v=116','./memo-plugins.js?v=116','./memo-next.js?v=116','./memo-max.js?v=116','./memo-brain.js?v=116','./memo-ops.js?v=116','./memo-plus.js?v=116','./memo-connect.js?v=116','./sherpa-voice.js?v=116'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=117','./memo-world.js?v=117','./memo-plugins.js?v=117','./memo-next.js?v=117','./memo-max.js?v=117','./memo-brain.js?v=117','./memo-ops.js?v=117','./memo-plus.js?v=117','./memo-connect.js?v=117','./sherpa-voice.js?v=117'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

@@ -394,7 +394,7 @@ const WEATHER_CODES = {
 export async function fetchLiveWeatherIfRelevant(text, externalSignal = null) {
   const raw = String(text || '');
   // v59: both "weather in Chennai" and "Chennai weather today".
-  const m = raw.match(/\b(?:weather|temperature|temp|forecast|rain|humidity)\s+(?:in|at|for|of)\s+([a-zA-Z\s,.-]{2,40}?)(?:\s+(?:today|tomorrow|now|this week|please|\?)|[?.!,]|$)/i)
+  const m = raw.match(/\b(?:weather|temperature|temp|forecast|rain|humidity)\s+(?:in|at|for|of)\s+([a-zA-Z\s,.-]{2,40}?)(?:\s+(?:today|tomorrow|now|this week|please|\?)|\s+\d+[.)]\s|[?.!,]|$)/i)
     || raw.match(/^\s*([a-zA-Z][a-zA-Z\s,.-]{1,38}?)\s+(?:weather|temperature|forecast)\b/i);
   if (!m) return null;
   const place = m[1].trim().replace(/[?.!,]+$/, '').replace(/^(?:what is|what's|how is|tell me)\s+/i, '');

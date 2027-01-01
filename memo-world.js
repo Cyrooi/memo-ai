@@ -1,4 +1,4 @@
-/* Memo Ai v112 world-data hub: free, no-key live tools, mobile-first.
+/* Memo Ai v117 world-data hub: free, no-key live tools, mobile-first.
    Weather Open-Meteo, currency ExchangeRate-API (single source, same as web-tools), country REST Countries,
    news GDELT, time Intl, airports local. Every live answer carries sources. */
 (function(root){"use strict";
@@ -22,7 +22,7 @@ function detect(text){const t=clean(text),l=t.toLowerCase();
 async function jget(url,signal,fetchFn,ms=9000){const f=fetchFn||root.fetch;const c=new AbortController();const timer=setTimeout(()=>c.abort(),ms);const onAbort=()=>c.abort();signal?.addEventListener?.("abort",onAbort,{once:true});
  try{const r=await f(url,{signal:c.signal,headers:{Accept:"application/json"}});if(!r.ok)throw new Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(timer);signal?.removeEventListener?.("abort",onAbort);}}
 const src=(titleText,url,snippet)=>({title:titleText,url,domain:new URL(url).hostname,snippet:snippet||"",excerpt:snippet||""});
-async function weather(q,signal,f){let place=(q.match(/\b(?:weather|forecast|temperature|rain|humidity)\s+(?:in|at|for|of)\s+([a-zA-Z\s,.-]{2,40}?)(?:\s+(?:today|tomorrow|now|please)|[?.!,]|$)/i)||q.match(/^\s*([a-zA-Z][a-zA-Z\s,.-]{1,38}?)\s+(?:weather|temperature|forecast)\b/i)||[])[1];place=clean(place||"Chennai");
+async function weather(q,signal,f){let place=(q.match(/\b(?:weather|forecast|temperature|rain|humidity)\s+(?:in|at|for|of)\s+([a-zA-Z\s,.-]{2,40}?)(?:\s+(?:today|tomorrow|now|please)|\s+\d+[.)]\s|[?.!,]|$)/i)||q.match(/^\s*([a-zA-Z][a-zA-Z\s,.-]{1,38}?)\s+(?:weather|temperature|forecast)\b/i)||[])[1];place=clean(place||"Chennai");
  const geo=await jget("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name="+encodeURIComponent(place),signal,f);const loc=geo.results?.[0];if(!loc)throw new Error("place not found");
  const u=`https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3`;
  const d=await jget(u,signal,f),c=d.current||{},days=(d.daily?.time||[]).map((day,i)=>`- ${day}: ${Math.round(d.daily.temperature_2m_min[i])}–${Math.round(d.daily.temperature_2m_max[i])}°C, rain ${d.daily.precipitation_probability_max?.[i]??"—"}%`).join("\n");
@@ -56,6 +56,32 @@ function hotels(q){const l=q.toLowerCase();const city=Object.keys(AIRPORTS).sort
  return{content:`**Hotels in ${C}**\n\n${lines}\n\nExample options with sample prices, not live availability. Tell me dates + guests and Memo will search live options with sources.`,provider:"Memo World · hotels",sources:[src("Hotels in "+C+" — search","https://www.google.com/travel/search?q="+encodeURIComponent("hotels in "+C),"Live hotel search for "+C)]};}
 async function answer(text,opts={}){const d=detect(text);if(!d)return null;const{signal,fetchFn,now}=opts;
  try{if(d.kind==="weather")return await weather(d.query,signal,fetchFn);if(d.kind==="currency")return await currency(d.query,signal,fetchFn);if(d.kind==="country")return await country(d.query,signal,fetchFn);if(d.kind==="time")return time(d.query,now);if(d.kind==="news")return await news(d.query,signal,fetchFn);if(d.kind==="airport")return airport(d.query);if(d.kind==="hotels")return hotels(d.query);}catch(e){if(signal?.aborted)throw e;return null;}return null;}
-const api={detect,answer,AIRPORTS,TZ,version:"91"};
+
+// v117 numbered/batch live parts: whole reply stays one, but live parts
+// (weather/currency/news/time/airport) MUST hit live tools. Creative parts
+// (haiku about rain) never trigger weather.
+function numberedParts(text){const t=String(text||"");const out=[];const re=/(?:^|\s)(\d{1,2})[.)]\s+/g;let m,last=null;
+ while((m=re.exec(t))){if(last)out.push({number:last.number,text:t.slice(last.end,m.index).trim()});last={number:Number(m[1]),end:re.lastIndex};}
+ if(last)out.push({number:last.number,text:t.slice(last.end).trim()});
+ return out.length>=2?out.filter(x=>x.text):[];}
+async function answerNumberedLive(text,opts={}){const segs=numberedParts(text);if(!segs.length)return null;
+ const parts=[],sources=[];
+ for(const seg of segs){const d=detect(seg.text);if(!d||!["weather","currency","news","time","airport","country"].includes(d.kind))continue;
+  try{const hit=await answer(seg.text,opts);if(hit?.content){parts.push({number:seg.number,kind:d.kind,query:seg.text,content:hit.content});sources.push(...(hit.sources||[]));}}catch(e){if(opts.signal?.aborted)throw e;}}
+ return parts.length?{parts,sources}:null;}
+function compactLive(content){return String(content||"").replace(/\*\*/g,"").split("\n").map(x=>x.trim()).filter(Boolean).slice(0,3).join(" ");}
+function repairNumberedLiveAnswer(content,live){let out=String(content||"");if(!live?.parts?.length)return out;
+ for(const part of live.parts){const compact=compactLive(part.content);
+  const key=(compact.match(/-?\d+(?:\.\d+)?\s*°C/)||compact.match(/=\s*[\d,]+(?:\.\d+)?\s*[A-Z]{3}/)||[])[0];
+  const hasKey=key?out.replace(/\s+/g," ").includes(key.replace(/\s+/g," ")):false;
+  const refusal=part.kind==="weather"&&/\b(?:don'?t|do not|can'?t|cannot|lack|no)\b[^.\n]{0,60}\b(?:live|real[- ]?time)\b[^.\n]{0,40}\b(?:weather|data|information)\b/i.test(out);
+  const existing=(out.match(new RegExp("^\\s*"+part.number+"[.)]\\s+.*$","m"))||[""])[0];
+  const distinctive=compact.match(/\b[A-Z][a-z]{3,}\b/g)||[];
+  if(!refusal&&(hasKey||distinctive.some(w=>existing.includes(w))))continue;
+  const lineRe=new RegExp("^\\s*"+part.number+"[.)]\\s+.*$","m");
+  if(lineRe.test(out))out=out.replace(lineRe,part.number+") "+compact);
+  else out=out.trimEnd()+"\n"+part.number+") "+compact;}
+ return out;}
+const api={detect,answer,numberedParts,answerNumberedLive,repairNumberedLiveAnswer,compactLive,AIRPORTS,TZ,version:"117"};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;root.MemoWorld=api;
 })(typeof window!=="undefined"?window:globalThis);

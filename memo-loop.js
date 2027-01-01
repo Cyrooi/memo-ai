@@ -1,6 +1,6 @@
-/* Memo Ai v116 Muse Loop — exactly: understand -> plan -> tools/agents ->
+/* Memo Ai v117 Muse Loop — exactly: understand -> plan -> tools/agents ->
    build -> test -> verify -> repair if weak -> result only.
-   Visible SHORT progress in chat; code/backend data stays hidden unless asked.
+   Work process backend-only, hidden; chat shows only the result.
    Honest: "verify" = quality gate + preview probe + sources when present;
    it never fakes a live check that did not happen. */
 (function (root) {
@@ -126,20 +126,9 @@
   }
   function command(s) { return /^\/?(loop|muse loop|how do you work|how memo works)\b/i.test(clean(s)); }
   function panel() {
-    return "🔁 **Memo Loop v116 — exactly how I work**\n\n" +
-      "1. **Understand** your ask (build / tool / chat / approval)\n" +
-      "2. **Plan** the smallest working mobile result\n" +
-      "3. **Tools / agents** — local tools, live data, best free model; approval before external changes\n" +
-      "4. **Build** the result (code stays backend, hidden)\n" +
-      "5. **Test** — quality gate, build checks, golden routing\n" +
-      "6. **Verify** — preview probe / sources / gate; never fake a live check\n" +
-      "7. **Repair** same turn if weak — switch model family, built-in fallback, Antigravity last\n" +
-      "8. **Result only** in chat — tap Show code only if you want code\n\n" +
-      "Every reply shows these steps short while working, then one ✓ line. " +
-      "If a result fails verify, Memo says so — it never claims a broken result is done.\n\n" +
-      "Try: `build 3D aeroplane` · `weather in Chennai` · `worst: build a physics game`";
+    return "Memo works backend-only and shows only the result in chat. Code, plans, tools, provider and checks stay hidden unless you ask for code.";
   }
-  const api = { PHASES, route, planNote, start, set, advance, infer, verifyResult, finish, summary, command, panel, version: "115" };
+  const api = { PHASES, route, planNote, start, set, advance, infer, verifyResult, finish, summary, command, panel, version: "117" };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.MemoLoop = api;
 })(typeof window !== "undefined" ? window : globalThis);

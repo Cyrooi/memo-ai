@@ -3079,7 +3079,7 @@ button,a,input,textarea,select{min-height:44px}img,video,iframe{max-width:100%}b
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 button{min-width:44px}
-/* v116 Muse Loop progress — short, mobile, result stays clean */
+/* loop/agent process styles kept backend-only, hidden in v117 */
 .loop-steps{margin:2px 0 8px 30px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--accent-soft);display:flex;flex-direction:column;gap:5px;max-width:100%;box-sizing:border-box}
 .loop-step{display:flex;gap:8px;align-items:flex-start;font-size:.84rem;color:var(--ink-muted);line-height:1.35;min-width:0}
 .loop-step b{color:var(--ink);font-weight:600}
@@ -3093,3 +3093,6 @@ button{min-width:44px}
 .loop-steps-done>div{display:flex;flex-direction:column;gap:5px;padding-top:6px}
 @media (max-width:520px){.loop-steps{margin-left:0}}
 @media (prefers-reduced-motion:reduce){.loop-step-running .loop-step-icon{animation:none}}
+
+/* v117 result only: work process/provider hidden backend */
+.loop-steps,.agent-steps,.msg-provider-inline{display:none!important}
