@@ -1,4 +1,4 @@
-// Memo v69 cache + theme tests — node tests/run-cache.mjs
+// Memo v70 cache + theme tests — node tests/run-cache.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -30,18 +30,16 @@ ok('no bunny anywhere in shell', () => {
     assert.ok(!/bunny/i.test(read(f)), f);
   assert.ok(!fs.existsSync(new URL('../memo-bunny.js', import.meta.url)));
 });
-ok('sw network-first shell, cache-first static only', () => {
+ok('sw kill-switch: no fetch interception, clears old caches', () => {
   const sw = read('sw.js');
-  assert.match(sw, /CACHE_VERSION = 'v69'/);
-  assert.match(sw, /networkFirst\(request, SHELL_CACHE/);
-  assert.match(sw, /cacheFirst\(request, STATIC_CACHE\)/);
-  assert.ok(!/stale-while-revalidate/i.test(sw));
-  assert.match(sw, /Promise\.allSettled/); // precache miss never blocks activation
+  assert.match(sw, /CACHE_VERSION = 'v70'/);
+  assert.ok(!/addEventListener\('fetch'/.test(sw), 'no fetch handler');
+  assert.ok(!/caches\.open|cache\.put|SHELL_ASSETS/.test(sw), 'no precache');
   assert.match(sw, /skipWaiting/);
   assert.match(sw, /clients\.claim/);
-  assert.match(sw, /KEEP_CACHES\.includes/); // old caches deleted on activate
-  assert.match(sw, /searchParams\.has\('reset'\)/);
-  assert.match(sw, /Offline/); // offline fallback
+  assert.match(sw, /caches\.delete/);
+  assert.match(sw, /memo-sherpa-engine/); // voice engine preserved
+  assert.match(sw, /addEventListener\('push'/); // push still works
 });
 ok('reset preserves chats/keys', () => {
   const idx = read('index.html');
@@ -51,21 +49,22 @@ ok('reset preserves chats/keys', () => {
   assert.ok(!/localStorage\.clear|indexedDB\.deleteDatabase/.test(idx));
   assert.match(read('app.js'), /\?reset=1/);
 });
-ok('version consistent ?v=69 everywhere', () => {
+ok('version consistent ?v=70 everywhere', () => {
   for (const f of ['index.html','app.js','manifest.webmanifest']) {
     const refs = read(f).match(/\?v=[0-9a-z-]+/g) || [];
     assert.ok(refs.length > 0, f);
-    assert.ok(refs.every(r => r === '?v=69'), f + ' ' + refs.join(','));
+    assert.ok(refs.every(r => r === '?v=70'), f + ' ' + refs.join(','));
   }
-  assert.match(read('app.js'), /APP_VERSION = 'v69'/);
+  assert.match(read('app.js'), /APP_VERSION = 'v70'/);
 });
 ok('deploy stages every shell file', () => {
   const wf = read('.github/workflows/pages.yml');
   for (const f of ['quality.js','memo-brain.js','memo-ops.js','memo-plus.js','memo-connect.js','sherpa-voice.js','memo-theme.js'])
     assert.ok(wf.includes(f), f);
 });
-ok('reload guard once per version', () => {
-  assert.match(read('app.js'), /localStorage\.getItem\(SW_RELOAD_GUARD_KEY\)/);
-  assert.match(read('app.js'), /localStorage\.setItem\(SW_RELOAD_GUARD_KEY/);
+ok('no auto-reload on update', () => {
+  const app = read('app.js');
+  assert.ok(!/controllerchange/.test(app), 'no controllerchange reload');
+  assert.ok(!/MEMO_AI_SW_UPDATED/.test(app), 'no SW-updated reload');
 });
 console.log(`\n${n}/${n} cache+theme tests passed`);
