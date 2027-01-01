@@ -8,7 +8,7 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=138">
+  <link rel="manifest" href="./manifest.webmanifest?v=140">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0C10">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,9 +16,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=138">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=138">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=138">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=140">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=140">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=140">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -31,25 +31,25 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
   <script>try{var t=localStorage.getItem("memo-ai:v1:theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-  <link rel="stylesheet" href="./styles.css?v=138">
-  <link rel="modulepreload" href="./quality.js?v=138">
-  <link rel="modulepreload" href="./agent-tools.js?v=138">
-  <link rel="modulepreload" href="./web-tools.js?v=138">
-  <link rel="modulepreload" href="./skills-data.js?v=138">
-  <script src="./memo-heal.js?v=138"></script>
-  <script src="./memo-repair.js?v=138"></script>
-  <script src="./memo-antigravity.js?v=138"></script>
-  <script src="./memo-bridge.js?v=138"></script>
-  <script src="./memo-hard.js?v=138"></script>
-  <script src="./memo-infinity.js?v=138"></script>
-  <script src="./memo-worst.js?v=138"></script>
-  <script src="./memo-batch.js?v=138"></script>
-  <script src="./memo-mobile.js?v=138"></script>
-  <script src="./memo-fresh.js?v=138"></script>
-  <script src="./memo-mega.js?v=138"></script>
-  <script src="./memo-best.js?v=138"></script>
-  <script src="./memo-power.js?v=138"></script>
-  <script src="./memo-loop.js?v=138"></script>
+  <link rel="stylesheet" href="./styles.css?v=140">
+  <link rel="modulepreload" href="./quality.js?v=140">
+  <link rel="modulepreload" href="./agent-tools.js?v=140">
+  <link rel="modulepreload" href="./web-tools.js?v=140">
+  <link rel="modulepreload" href="./skills-data.js?v=140">
+  <script src="./memo-heal.js?v=140"></script>
+  <script src="./memo-repair.js?v=140"></script>
+  <script src="./memo-antigravity.js?v=140"></script>
+  <script src="./memo-bridge.js?v=140"></script>
+  <script src="./memo-hard.js?v=140"></script>
+  <script src="./memo-infinity.js?v=140"></script>
+  <script src="./memo-worst.js?v=140"></script>
+  <script src="./memo-batch.js?v=140"></script>
+  <script src="./memo-mobile.js?v=140"></script>
+  <script src="./memo-fresh.js?v=140"></script>
+  <script src="./memo-mega.js?v=140"></script>
+  <script src="./memo-best.js?v=140"></script>
+  <script src="./memo-power.js?v=140"></script>
+  <script src="./memo-loop.js?v=140"></script>
   <script>
   // v75 exact-error banner: never hang silently.
   window.__memoErrors=[];
@@ -276,6 +276,11 @@
                 </div>
                 <h2 class="empty-title" id="emptyTitle">Ask Memo Ai anything</h2>
                 <p class="empty-subtitle" id="emptySubtitle">Instant answers, clean writing, and saved memos right on your phone.</p>
+                <div class="ag-home-bar" id="agHomeBar" aria-label="Antigravity quick actions">
+                  <a class="ag-home-primary" href="https://antigravity.google.com/remote" target="_blank" rel="noopener noreferrer">Open Antigravity</a>
+                  <button class="ag-home-btn" id="agHomeSwapBtn" type="button">Swap prompt</button>
+                  <button class="ag-home-btn" id="agHomeSetupBtn" type="button">Setup</button>
+                </div>
                 <div class="fresh-gk-slot" id="freshKnowledge" aria-label="General knowledge"></div>
 
                 <div class="setup-banner" id="setupBanner" hidden>
@@ -608,6 +613,40 @@
         <section class="view" id="viewSettings" aria-label="Settings">
           <div class="page-scroll">
             <div class="page-inner settings-stack">
+              <section class="settings-group" id="antigravitySetupSection">
+                <h2 class="settings-heading">Antigravity setup</h2>
+                <p class="settings-desc">First in Settings for one-tap mobile use. Consumer Antigravity logins cannot plug directly into third-party apps (Google blocks it &amp; scraping risks your account). For <strong>direct in-app Gemini replies</strong> on your phone with no laptop, add a free Google AI Studio key below; for full Antigravity coding/repo tasks, tap <strong>Open Antigravity</strong>.</p>
+                <div class="ag-setup-card">
+                  <div class="mode-segmented" role="radiogroup" aria-label="Antigravity plan">
+                    <button class="mode-btn active" type="button" role="radio" aria-checked="true" data-ag-plan="free" id="agPlanFreeBtn">Free plan (weekly)</button>
+                    <button class="mode-btn" type="button" role="radio" aria-checked="false" data-ag-plan="pro" id="agPlanProBtn">Google AI Pro (5h)</button>
+                  </div>
+                  <p class="field-hint" id="agPlanHint">Weekly rate limit · Gemini Helium &amp; Hydrogen</p>
+                  <div class="settings-actions ag-actions">
+                    <a class="btn-primary ag-link-btn" href="https://antigravity.google.com/remote" target="_blank" rel="noopener noreferrer">Open Antigravity</a>
+                    <a class="btn-secondary ag-link-btn" href="https://antigravity.google.com/remote?settingsOpen=true&amp;settingsScreen=Usage" target="_blank" rel="noopener noreferrer">Live quota</a>
+                  </div>
+                  <div class="settings-actions ag-actions">
+                    <button class="btn-secondary" id="copyAntigravityPromptBtn" type="button">Copy kickoff prompt</button>
+                    <button class="btn-secondary" id="copyAntigravitySwapBtn" type="button">Copy last-chat swap</button>
+                  </div>
+                  <textarea id="agCopyFallback" class="ag-fallback-box" rows="4" readonly hidden aria-label="Copied Antigravity prompt fallback"></textarea>
+                  <div class="ag-divider"></div>
+                  <p class="field-hint" style="margin:0;"><strong>Direct Gemini inside Memo (phone only, free, no card):</strong></p>
+                  <div class="settings-actions ag-actions">
+                    <a class="btn-primary ag-link-btn" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get free Gemini key</a>
+                    <button class="btn-secondary" id="agJumpKeyPoolBtn" type="button">Paste key in Key Pool</button>
+                  </div>
+                  <div class="ag-divider"></div>
+                  <p class="field-hint" style="margin:0;"><strong>Quick chat commands</strong> (tap to use in chat):</p>
+                  <div class="ag-chip-row">
+                    <button class="ag-chip" type="button" data-ag-cmd="antigravity" data-ag-send="true">antigravity</button>
+                    <button class="ag-chip" type="button" data-ag-cmd="swap to antigravity: " data-ag-send="false">swap to antigravity: …</button>
+                    <button class="ag-chip" type="button" data-ag-cmd="antigravity failed" data-ag-send="true">antigravity failed</button>
+                  </div>
+                </div>
+              </section>
+
               <section class="settings-group">
                 <h2 class="settings-heading">Quick access</h2>
                 <p class="settings-desc">Jump to your chats, saved memos, skills, or appearance.</p>
@@ -731,6 +770,10 @@
                 <div class="field">
                   <label for="systemPromptInput">System prompt</label>
                   <textarea id="systemPromptInput" rows="3" placeholder="Helpful, concise, and clear."></textarea>
+                  <p class="field-hint">Smooth default keeps replies direct, practical, and mobile-friendly without unnecessary filler.</p>
+                </div>
+                <div class="settings-actions">
+                  <button class="btn-secondary" id="enableSmoothPromptBtn" type="button">Reset smooth prompt</button>
                 </div>
               </section>
 
@@ -952,7 +995,7 @@
     document.getElementById('memoResetBtn').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1');};
   },5000);
   </script>
-  <script src="./memo-theme.js?v=138"></script>
-  <script type="module" src="./app.js?v=138"></script>
+  <script src="./memo-theme.js?v=140"></script>
+  <script type="module" src="./app.js?v=140"></script>
 </body>
 </html>

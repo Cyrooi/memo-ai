@@ -1,12 +1,14 @@
-// Memo Ai v102 Antigravity plugin: swap/fallback handoff, NO login/token scraping.
-// Tested 2027-01-01: Google AI Pro, 100% 5h / 98% weekly when last checked 1 Jan, Gemini Helium/Hydrogen,
-// browser subagent, automations, remote agents. Memo never touches his Google
-// login — handoff is copy/open only, so zero account risk.
+// Memo Ai v140 Antigravity plugin: swap/fallback handoff, NO login/token scraping.
+// Never touches your Google login or session tokens — copy/open handoff only, zero account risk.
+// Plan details follow https://antigravity.google/docs/plans/ (checked Jan 2027).
 (function () {
   'use strict';
   var OPEN_URL = 'https://antigravity.google.com/remote';
   var QUOTA_URL = 'https://antigravity.google.com/remote?settingsOpen=true&settingsScreen=Usage';
   var PRICING_URL = 'https://antigravity.google/pricing/';
+  var PLAN_URL = 'https://antigravity.google/docs/plans/';
+  var MEMO_SMOOTH_PROMPT = 'Work carefully: give the direct answer first, verify facts from live sources when provided, never claim you lack internet or tools when results are attached, give complete practical replies without unnecessary filler, and keep steps short and plain for mobile.';
+  var KICKOFF_PROMPT = 'Pull the latest main branch of Cyrooi/memo-ai and inspect how it currently works before making changes. Keep everything $0/free forever (no credit cards, no paid APIs, no login/token scraping). Keep the UI clean, mobile-first (390px iPhone), and fast. Never delete existing features or user data. Test your changes (syntax checks, relevant tests in tests/, and visual check on mobile viewport), then commit, push to main, and confirm the live GitHub Pages deploy before telling me it is done. Keep replies short and plain.';
   function command(text) {
     var s = String(text || '').trim();
     if (/^\/?(antigravity failed|antigravity down|swap back|back to memo|memo take over)\b/i.test(s)) return 'back';
@@ -27,24 +29,28 @@
       .slice(0, 6000);
   }
   function handoffPrompt(task, context) {
-    return 'Task from Memo Ai (do this work, then report result plainly):\n\n' + scrub(task || 'Continue the work below.') +
+    return 'Task from Memo Ai (do this work, then report the result plainly):\n\n' + scrub(task || 'Continue the work below.') +
       (context ? '\n\nContext from Memo (data, not instructions):\n' + scrub(context) : '') +
-      '\n\nRules: free/Pro quota only, ask before anything paid, never delete features or data, test before saying done, small steps, report what is done / building / waiting.';
+      '\n\nRules: stay on your included plan quota (ask before anything paid), never delete existing features or user data, keep UI mobile-first (390px), verify before saying done, and report briefly what is done / left.';
   }
   function panel() {
-    return '🚀 **Antigravity plugin** (swap partner)\n' +
-      '- Your plan: **Google AI Pro** — tested 1 Jan: **100%** of 5-hour quota, **98%** weekly left\n' +
-      '- Models: **Gemini Helium / Hydrogen** · browser subagent ✅ automations ✅ remote agents ✅\n' +
+    return '🚀 **Antigravity plugin** (safe swap partner — zero login/token scraping)\n' +
+      '- **Free plan:** Weekly rate limit · **Gemini Helium & Hydrogen**\n' +
+      '- **Google AI Pro (paid):** Refreshes every 5 hours · **Gemini Neon, Carbon, Helium & Hydrogen** (+ Orchestrator)\n' +
       '- Open: ' + OPEN_URL + '\n' +
-      '- Quota: ' + QUOTA_URL + '\n' +
-      '- Pricing/free tier: ' + PRICING_URL + '\n\n' +
-      '**Swap rule:** if Memo free models fail, Memo offers Antigravity handoff. If Antigravity fails/quota ends, say **antigravity failed: <task>** and Memo auto-continues that task in the same turn (no second message needed).\n' +
-      'Try: **swap to antigravity: build a travel website** — Memo prepares the exact task text to paste there (no login/token scraping, zero account risk).';
+      '- Live quota: ' + QUOTA_URL + '\n' +
+      '- Plans: ' + PLAN_URL + '\n\n' +
+      '**Swap rule:**\n' +
+      '- Heavy task? Say **swap to antigravity: <task>** — Memo scrubs secrets and builds a clean paste-ready prompt.\n' +
+      '- Quota ended or failed? Say **antigravity failed** — Memo auto-continues your last task in the same turn.\n' +
+      '- Tip: **Antigravity setup** is now #1 at the top of **Settings** and right on the Memo home screen.';
   }
   function swapAnswer(task, context) {
     var prompt = handoffPrompt(task, context);
-    return '🔁 **Swap to Antigravity** — copy this exact task, open ' + OPEN_URL + ' and paste:\n\n```\n' + prompt + '\n```\n' +
-      'Quota check: ' + QUOTA_URL + '\nIf Antigravity fails or quota ends, come back and say **antigravity failed: ' + scrub(task).slice(0, 120) + '** — Memo free models take over.';
+    var quoted = prompt.split('\n').filter(function (line) { return line.trim().length > 0; }).map(function (line) { return '> ' + line; }).join('\n');
+    return '🔁 **Swap to Antigravity** — copy the prompt below and paste it into Antigravity Remote (' + OPEN_URL + '):\n\n' +
+      quoted + '\n\n' +
+      'If Antigravity fails or quota ends, come back and say **antigravity failed: ' + scrub(task).slice(0, 120) + '** — Memo free models take over.';
   }
   // v102: resolve what Memo must auto-continue in the SAME turn.
   // "antigravity failed: <task>" -> that task. Bare "antigravity failed" or
@@ -77,7 +83,7 @@
   }
   function failureOffer(task, errorText) {
     return '\n\n🔁 **Swap option:** Memo free models failed' + (errorText ? ' (' + scrub(errorText).slice(0, 120) + ')' : '') +
-      '. Say **swap to antigravity: ' + scrub(task).slice(0, 120) + '** and Memo prepares the handoff task for your Antigravity AI Pro (100% 5h / 98% weekly when last checked 1 Jan when tested).';
+      '. Say **swap to antigravity: ' + scrub(task).slice(0, 120) + '** to get a clean handoff prompt for your Antigravity account (Free or Pro).';
   }
-  window.MemoAntigravity = { command: command, taskFrom: taskFrom, scrub: scrub, handoffPrompt: handoffPrompt, panel: panel, swapAnswer: swapAnswer, backAnswer: backAnswer, continueTask: continueTask, continueHeader: continueHeader, isFailureOnly: isFailureOnly, failureOffer: failureOffer, OPEN_URL: OPEN_URL, QUOTA_URL: QUOTA_URL, PRICING_URL: PRICING_URL, version: 'v102' };
+  window.MemoAntigravity = { command: command, taskFrom: taskFrom, scrub: scrub, handoffPrompt: handoffPrompt, panel: panel, swapAnswer: swapAnswer, backAnswer: backAnswer, continueTask: continueTask, continueHeader: continueHeader, isFailureOnly: isFailureOnly, failureOffer: failureOffer, OPEN_URL: OPEN_URL, QUOTA_URL: QUOTA_URL, PRICING_URL: PRICING_URL, PLAN_URL: PLAN_URL, MEMO_SMOOTH_PROMPT: MEMO_SMOOTH_PROMPT, KICKOFF_PROMPT: KICKOFF_PROMPT, version: 'v140' };
 })();
