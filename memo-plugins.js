@@ -24,14 +24,14 @@
   function detect(text) {
     const t = clean(text), l = t.toLowerCase();
     const x = t.match(X_RE);
-    if (x) return { kind: "social-read", query: x[2], handle: x[1] };
-    let m = t.match(/^\/?(?:social|xkit)[:\s]+(.+)$/i) || t.match(/^(?:what(?:'s| is)?\s+(?:trending|people saying|happening)\s+(?:on\s+)?(?:x|twitter)(?:\s+about)?|trending\s+on\s+(?:x|twitter)(?:\s+about)?|live\s+social(?:\s+about)?)[:\s]+(.+)$/i);
+    if (x && (t.replace(X_RE,"").trim().length < 24 || /^(read|open|show|what does|check)\b/i.test(t))) return { kind: "social-read", query: x[2], handle: x[1] };
+    let m = t.match(/^\/?(?:social|xkit):\s*(.+)$/i) || t.match(/^(?:what(?:'s| is)?\s+(?:trending|people saying|happening)\s+(?:on\s+)?(?:x|twitter)(?:\s+about)?|trending\s+on\s+(?:x|twitter)(?:\s+about)?|live\s+social(?:\s+about)?)[:\s]+(.+)$/i);
     if (m) return { kind: "social", query: clean(m[1].replace(/\?$/, "")) };
-    m = t.match(/^\/?(?:reach|agent-reach)[:\s]+(.+)$/i) || t.match(/^(?:research\s+across\s+(?:platforms|the\s+internet|web)|multi-platform\s+research(?:\s+on)?)[:\s]+(.+)$/i);
+    m = t.match(/^\/?(?:reach|agent-reach):\s*(.+)$/i) || t.match(/^(?:research\s+across\s+(?:platforms|the\s+internet|web)|multi-platform\s+research(?:\s+on)?)[:\s]+(.+)$/i);
     if (m) return { kind: "reach", query: clean(m[1].replace(/\?$/, "")) };
-    m = t.match(/^\/?(?:scout|skill-scout)[:\s]+(.+)$/i) || t.match(/^(?:find|search)\s+(?:a\s+)?(?:vetted\s+)?(?:skill|plugin)s?\s+(?:for\s+)?(.+)$/i);
+    m = t.match(/^\/?(?:scout|skill-scout):\s*(.+)$/i) || t.match(/^(?:find|search)\s+(?:a\s+)?(?:vetted\s+)?(?:skill|plugin)s?\s+(?:for\s+)?(.+)$/i);
     if (m) return { kind: "scout", query: clean(m[1].replace(/\?$/, "")) };
-    m = t.match(/^\/?learn[:\s]+(.+)$/i) || t.match(/^(?:learn\s+this|remember\s+(?:this\s+)?method|save\s+(?:this\s+)?method)[:\s]+(.+)$/i);
+    m = t.match(/^\/?learn:\s*(.+)$/i) || t.match(/^(?:learn\s+this|remember\s+(?:this\s+)?method|save\s+(?:this\s+)?method)[:\s]+(.+)$/i);
     if (m) return { kind: "learn-save", query: clean(m[1]) };
     if (/^\/?(?:methods|lessons|my\s+methods|what\s+have\s+you\s+learned)\??$/i.test(t)) return { kind: "learn-list", query: "" };
     m = t.match(/^(?:forget|delete)\s+(?:method|lesson)\s+(\d+)$/i);

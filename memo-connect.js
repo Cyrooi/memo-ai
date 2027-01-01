@@ -40,6 +40,7 @@
     calendarEvents: 'https://www.googleapis.com/auth/calendar.events'
   };
   var DEFAULT_SCOPES = [SCOPES.gmailReadonly, SCOPES.calendarReadonly];
+  var WRITE_SCOPES = DEFAULT_SCOPES.concat([SCOPES.gmailSend, SCOPES.calendarEvents]);
 
   /* ---------------------------------------------------------------- errors */
 
@@ -420,7 +421,9 @@
       scope: scopes.join(' '),
       include_granted_scopes: 'true'
     });
-    if (opts.state) params.set('state', String(opts.state));
+    var oauthState = opts.state ? String(opts.state) : ('memo-' + Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function(b){return b.toString(16).padStart(2,'0')}).join(''));
+    params.set('state', oauthState);
+    try { sessionStorage.setItem('memo-oauth-state', oauthState); } catch (e) {}
     if (opts.prompt) params.set('prompt', String(opts.prompt));
     if (opts.loginHint) params.set('login_hint', String(opts.loginHint));
     return GOOGLE_AUTH + '?' + params.toString();
@@ -452,6 +455,13 @@
     }
     var accessToken = params.get('access_token');
     if (!accessToken) return null;
+    try {
+      var expectedState = sessionStorage.getItem('memo-oauth-state');
+      if (!expectedState || params.get('state') !== expectedState) {
+        throw MemoConnectError('Google sign-in state did not match. Nothing was connected — tap Connect Google again.', 'oauth_state_mismatch');
+      }
+      sessionStorage.removeItem('memo-oauth-state');
+    } catch (e) { if (e && e.code === 'oauth_state_mismatch') throw e; }
     var expiresIn = parseInt(params.get('expires_in') || '', 10);
     if (!isFinite(expiresIn) || expiresIn < 0) expiresIn = 3600;
     return {
@@ -578,11 +588,13 @@
     var body = {
       summary: String(summary),
       start: normalizeEventTime(event.start, 'start'),
-      end: normalizeEventTime(event.end || event.start, 'end')
+      end: normalizeEventTime(event.end || (typeof event.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(event.start)
+        ? new Date(Date.parse(event.start + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10) : event.start), 'end')
     };
     if (event.description) body.description = String(event.description);
     if (event.location) body.location = String(event.location);
-    if (event.timeZone) { body.start.timeZone = event.timeZone; body.end.timeZone = event.timeZone; }
+    var tz = event.timeZone || (typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : '');
+    if (tz && body.start.dateTime) { body.start.timeZone = tz; body.end.timeZone = tz; }
     var calendarId = (opts && opts.calendarId) || event.calendarId || 'primary';
     var r = await requestJson('Google',
       CALENDAR_API + '/calendars/' + encodeURIComponent(calendarId) + '/events',
@@ -743,6 +755,7 @@
     version: '1.0.0',
     SCOPES: SCOPES,
     DEFAULT_SCOPES: DEFAULT_SCOPES.slice(),
+    WRITE_SCOPES: WRITE_SCOPES.slice(),
     DEFAULT_REDIRECT_URI: DEFAULT_REDIRECT_URI,
     MemoConnectError: MemoConnectError,
     configure: configure,

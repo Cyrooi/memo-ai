@@ -57,9 +57,9 @@
     if ((m = t.match(/^\/?(?:design check|pro design)[:\s]+(.+)$/i))) return { kind: "design", q: m[1] };
     if (/^\/?(briefing|morning briefing|jarvis briefing|day briefing)\??$/i.test(t)) return { kind: "briefing", q: "" };
     if ((m = t.match(/^\/?(?:free tools|free-for-dev|free for dev)(?:[:\s]+(.+))?$/i))) return { kind: "free", q: m[1] || "" };
-    if ((m = t.match(/^\/?(?:token saver|pdf saver|summarize long|chunk)[:\s]+(.+)$/i))) return { kind: "pdf", q: m[1] };
+    if ((m = t.match(/^\/?(?:token saver|pdf saver):\s*(.+)$/i))) return { kind: "pdf", q: m[1] };
     if ((m = t.match(/^\/?meeting follow ?up[:\s]+(.+)$/i))) return { kind: "meeting", q: m[1] };
-    if ((m = t.match(/^\/?(?:video director|film director|nightfall|storytime)[:\s]+(.+)$/i))) return { kind: "video", q: m[1], style: /nightfall/i.test(l) ? "nightfall" : /storytime/i.test(l) ? "storytime" : "hyperframes" };
+    if ((m = t.match(/^\/?(?:video director|film director|nightfall):\s*(.+)$/i))) return { kind: "video", q: m[1], style: /nightfall/i.test(l) ? "nightfall" : /storytime/i.test(l) ? "storytime" : "hyperframes" };
     if ((m = t.match(/^\/?github map[:\s]+(\S+)$/i))) return { kind: "githubmap", q: m[1] };
     if (/^\/?(protect app|bla check|anti-clone)\??$/i.test(t)) return { kind: "bla", q: "" };
     return null;
@@ -70,7 +70,7 @@
   function list() {
     const inst = PLUGINS.filter((p) => p.status === "installed");
     const cat = PLUGINS.filter((p) => p.status !== "installed");
-    return hit("⚡ **Memo Power Plugins v125 — installed**\n\n" +
+    return hit("⚡ **Memo Power Plugins v126 — installed**\n\n" +
       inst.map((p) => `- ✅ **${p.name}** — ${p.does}\n  Try: \`${p.cmd}\``).join("\n") +
       "\n\n**Catalogue only (not installed, honest):**\n" + cat.map((p) => `- 📦 ${p.name} — ${p.does}`).join("\n") +
       "\n\nEvery build now auto-uses Superpowers plan + GSD checkpoint + security + pro-design checks in the backend. Results in chat, code never in chat.");
@@ -88,7 +88,7 @@
     try { (opts?.storage || root.localStorage)?.setItem("memo-ai:v114:gsd", JSON.stringify({ task, phase: 0, at: Date.now() })); } catch {}
     return hit(`🧭 **GSD checkpoint — ${task}**\n\n${phases.map((p, i) => `${i + 1}. ${p}${i === 0 ? " ← you are here" : ""}`).join("\n")}\n\nCheckpoint saved on this phone, so a long task keeps context across chats/updates. Say **worst: ${task}** to execute with checkpoints.`);
   }
-  function security(text) {
+  function security(text) { if(!String(text||"").trim()) return hit("🔒 **Security check**\n\nNothing to check yet — paste the page/code text after **security check:** and I will check it. No score claimed.");
     const checks = [
       ["No secrets in code/chat", !/(sk-|nvapi-|gsk_|ghp_|api[_-]?key\s*[:=]\s*['"][^'"]+)/i.test(text)],
       ["No eval / unsafe code run", !/\beval\s*\(|new Function/i.test(text)],

@@ -628,7 +628,7 @@ export function cubeWebsiteHtml() {
 <script>${cubeCanvasScript('website')}</script></body></html>`;
 }
 
-// v125 exact-local router: EVERY phrasing of a known build (Tetris game,
+// v126 exact-local router: EVERY phrasing of a known build (Tetris game,
 // Tetris website, bare "tetris game website", racing/snake/flappy/cricket/
 // physics/cube, ANY 3D, dashboard/calculator/timer/chart/quiz, India map,
 // travel website) is answered on-device from checked built-ins BEFORE any
@@ -651,6 +651,15 @@ export function exactLocalBuild(prompt = '') {
   }
   const low = p.toLowerCase().replace(/[’]/g, "'");
   if (!low) return null;
+  // v126 intent guards: exact-local must never hijack numbered/batch,
+  // creative, plugin, code-language, factual or unsupported asks.
+  if ((low.match(/(?:^|\s)(?:q?\d+|\(\d+\))\s*[).:\-]/g) || []).length >= 2) return null;
+  if (/^(do all|batch\b|answer all|combo test)/.test(low)) return null;
+  if (/\b(story|poem|haiku|song|essay)\b/.test(low) && !/\b(website|web ?app|app)\b/.test(low)) return null;
+  if (/^(youtube|yt|learn|security check|meeting|token saver|social|reach|scout|best|power|mega|infinity|connectors?|calendar|gmail|email)\b/.test(low)) return null;
+  if (/\b(in|using|with)\s+(python|javascript|typescript|java|rust|golang|sql|php|swift|kotlin)\b/.test(low)) return null;
+  if (/\b(multiplayer|leaderboard|login|sign ?up|payment|database|backend|api)\b/.test(low)) return null;
+  if (!/\b(build|make|create|design|develop|generate|draw|code|program|give me|show me|i want|play|open)\b/.test(low) && /\b(score|price|news|today|live|in (the )?garden|near me|weather)\b/.test(low)) return null;
   if (/\b(don't|do not|never|no need to|stop)\b[^.]{0,24}\b(build|make|create)\b/.test(low)) return null;
   const buildVerb = /\b(build|make|create|design|develop|generate|draw|code|program|give me|show me|i want|i need|i'd like|can you|could you|would you|can u|play|open|launch|start|how to (build|make|create))\b/.test(low);
   const explainy = /\b(how does|how do|why does|why do|why is|explain|what is|what are|tell me about|history of|rules of|difference between|who (made|invented|created))\b/.test(low);
@@ -666,7 +675,8 @@ export function exactLocalBuild(prompt = '') {
     ['travel', /\b(makemytrip|make my trip|skytrip)\b|\btravel\b[^.]{0,24}\b(website|site|web ?app|app|demo)\b|\b(website|site|demo)\b[^.]{0,24}\b(travel|flights? (and|&) hotels?)\b/],
     ['object3d', /\b3d\b|three[- ]dimensional/]
   ];
-  const found = defs.map(([name, re]) => { const m = low.match(re); return m ? { name, at: m.index } : null; })
+  const negated = new Set([...low.matchAll(/\b(?:no|not|without|never)\s+(tetris|racing|snake|flappy|cricket|physics|cube|dashboard|calculator|timer|chart|quiz)\b/g)].map((m) => m[1]));
+  const found = defs.map(([name, re]) => { const m = low.match(re); return m && !negated.has(name) ? { name, at: m.index } : null; })
     .filter(Boolean).sort((a, b) => a.at - b.at);
   if (!found.length) return null;
   const words = low.replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean);
@@ -722,7 +732,8 @@ export function exactLocalBuild(prompt = '') {
   } else if (isWebsite && name === 'cube') {
     task = { tier: 'build', kind: 'website', reason: 'exact local cube website' };
   }
-  const gate = assessBuildQuality(fb.html, task, core.length ? p.replace(/\b3d\b/gi, '') : p);
+  const gatePrompt = (core.length ? p.replace(/\b3d\b/gi, '') : p).replace(/\b(?:no|not|without|never)\s+(tetris|racing|snake|flappy|cricket|physics|cube|dashboard|calculator|timer|chart|quiz)\b/gi, '');
+  const gate = assessBuildQuality(fb.html, task, gatePrompt);
   if (!gate.ok) return null;
   return { ...fb, task, gate, local: true, noModelCall: true };
 }
@@ -737,7 +748,7 @@ export function fallbackBuild(task = {}, prompt = '') {
   const shell=(title,body,script)=>({title,html:`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${title}</title><style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:linear-gradient(#eff6ff,#fff);color:#111827;text-align:center;padding:16px}h1{font-size:24px}canvas{background:#fff;border-radius:18px;box-shadow:0 12px 34px rgba(0,0,0,.12);width:min(94vw,460px);touch-action:none}button,input,select{min-height:50px;border-radius:999px;border:1px solid #dbeafe;padding:10px 18px;font-size:16px;background:#2563eb;color:#fff;font-weight:800}.bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px}.card{background:#fff;border-radius:18px;padding:16px;margin:10px auto;max-width:560px;box-shadow:0 8px 24px rgba(0,0,0,.08)}table{width:100%;border-collapse:collapse}td,th{padding:10px;border-bottom:1px solid #e5e7eb;text-align:left}</style></head><body>${body}<script>${script}</script></body></html>`});
   if(/\bphysics\b/.test(lowP)) return shell('Physics Bounce','<h1>⚽ Physics Bounce</h1><p>Gravity, bounce and score. Drag the paddle.</p><canvas id="c" width="460" height="420"></canvas><div class="bar"><button id="play">Play</button><button id="drop">Drop ball</button><button id="restart">Restart</button></div><p id="score">Score 0</p>',
   "var cv=document.getElementById('c'),x=cv.getContext('2d'),b={x:230,y:40,vx:90,vy:0},pad=180,score=0,run=false,last=0;function draw(){x.clearRect(0,0,460,420);x.fillStyle='#eff6ff';x.fillRect(0,0,460,420);x.fillStyle='#dc2626';x.beginPath();x.arc(b.x,b.y,16,0,7);x.fill();x.fillStyle='#2563eb';x.fillRect(pad,392,100,14);}function step(t){if(!run)return;var dt=Math.min(.033,(t-last)/1000||.016);last=t;b.vy+=900*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;if(b.x<16||b.x>444)b.vx*=-.8;if(b.vy>0&&b.y>376&&b.x>pad&&b.x<pad+100){b.vy=-620;score+=10;document.getElementById('score').textContent='Score '+score;}if(b.y>440){b.y=40;b.vy=0;}draw();requestAnimationFrame(step);}cv.addEventListener('pointermove',function(e){var r=cv.getBoundingClientRect();pad=Math.max(0,Math.min(360,(e.clientX-r.left)*460/r.width-50));draw();});document.getElementById('play').onclick=function(){run=!run;this.textContent=run?'Pause':'Play';last=performance.now();requestAnimationFrame(step);};document.getElementById('drop').onclick=function(){b.y=40;b.vy=0;draw();};document.getElementById('restart').onclick=function(){score=0;b={x:230,y:40,vx:90,vy:0};draw();};draw();");
-  if(/\btimer\b|countdown/.test(lowP)) return shell('Timer','<h1>⏱️ Timer</h1><div class="card"><div id="t" style="font-size:56px;font-weight:900">05:00</div><div class="bar"><button data-m="1">1 min</button><button data-m="5">5 min</button><button data-m="10">10 min</button></div><div class="bar"><button id="start">Start</button><button id="pause">Pause</button><button id="reset">Reset</button></div></div>',
+  if(/\btimer\b|countdown|stopwatch/.test(lowP)) return shell(/stopwatch/.test(lowP)?'Stopwatch':'Timer','<h1>⏱️ Timer</h1><div class="card"><div id="t" style="font-size:56px;font-weight:900">05:00</div><div class="bar"><button data-m="1">1 min</button><button data-m="5">5 min</button><button data-m="10">10 min</button></div><div class="bar"><button id="start">Start</button><button id="pause">Pause</button><button id="reset">Reset</button></div></div>',
   "var left=300,id=null;function show(){document.getElementById('t').textContent=String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0');}document.querySelectorAll('[data-m]').forEach(function(b){b.onclick=function(){left=+b.dataset.m*60;show();};});document.getElementById('start').onclick=function(){clearInterval(id);id=setInterval(function(){if(left>0){left--;show();}else clearInterval(id);},1000);};document.getElementById('pause').onclick=function(){clearInterval(id);};document.getElementById('reset').onclick=function(){clearInterval(id);left=300;show();};show();");
   if(kind==='dashboard'||/\bdashboard\b/.test(lowP)){const name=/bakery/.test(lowP)?'Bakery Sales Dashboard':/flight/.test(lowP)?'Flight Tracker Dashboard':'Sales Dashboard';return shell(name,`<h1>📊 ${name}</h1><div class="card"><b>KPI</b><div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><span>Revenue ₹4.8L</span><span>Orders 1,240</span><span>Growth +18%</span></div></div><div class="card"><canvas id="c" width="460" height="220"></canvas></div><div class="card"><label>Filter <select id="f"><option>All</option><option>Cakes</option><option>Cookies</option></select></label><table><tr><th>Item</th><th>Sales</th></tr><tr data-k="Cakes"><td>Chocolate Cake</td><td>₹82,000</td></tr><tr data-k="Cookies"><td>Butter Cookies</td><td>₹41,000</td></tr><tr data-k="Cakes"><td>Red Velvet Cake</td><td>₹64,000</td></tr></table></div>`,
   "var c=document.getElementById('c'),x=c.getContext('2d'),d=[42,55,48,71,66,84];x.fillStyle='#fff';x.fillRect(0,0,460,220);d.forEach(function(v,i){x.fillStyle='#2563eb';x.fillRect(40+i*68,190-v*1.8,42,v*1.8);x.fillStyle='#111827';x.fillText(v,52+i*68,180-v*1.8);});document.getElementById('f').onchange=function(){var v=this.value;document.querySelectorAll('tr[data-k]').forEach(function(r){r.style.display=v==='All'||r.dataset.k===v?'':'none';});};");}
@@ -889,7 +900,7 @@ render();
       : /rocket|spaceship/.test(low3) ? 'rocket'
       : /house|home|building/.test(low3) ? 'house'
       : /globe|earth|planet|world/.test(low3) ? 'globe' : /cube|box/.test(low3) ? 'cube' : 'generic';
-    // v125: unknown 3D subject still gets a local labelled 3D result —
+    // v126: unknown 3D subject still gets a local labelled 3D result —
     // never a model call / rate-limit dead end for an exact 3D ask.
     const rawSubj = (low3.match(/\b3d\b\s+(?:interactive\s+|rotating\s+|animated\s+)?([a-z][a-z -]{0,28})/)?.[1] || 'scene')
       .replace(/\b(game|website|web page|app|scene|model|object|please|with|and|for|me)\b.*$/, '').trim();

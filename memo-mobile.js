@@ -1,4 +1,4 @@
-// Memo Ai v125: code NEVER appears in chat — streaming, final, or old
+// Memo Ai v126: code NEVER appears in chat — streaming, final, or old
 // messages, even if asked. Chat shows only results/questions; code is
 // backend-only (download via More).
 (function (global) {
@@ -34,8 +34,11 @@
   function sanitizeForChat(text) {
     let s = String(text || '');
     s = s.replace(/<(think|thinking|reasoning|thought|analysis)>[\s\S]*?(?:<\/(?:think|thinking|reasoning|thought|analysis)>|$)/gi, '');
-    s = s.replace(/<(memo-tool|tool-call|function-call|antml:[^>]+)>[\s\S]*?(?:<\/(?:memo-tool|tool-call|function-call)>|$)/gi, '');
-    s = s.replace(/\b(sk-[A-Za-z0-9_-]{12,}|nvapi-[A-Za-z0-9_-]{10,}|gsk_[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{12,})\b/g, '[hidden]');
+    s = s.replace(/<(memo-tool|tool[-_]?call|function[-_]?call|antml:[^>]+)>[\s\S]*?(?:<\/(?:memo-tool|tool[-_]?call|function[-_]?call)>|$)/gi, '');
+    s = s.replace(/~~~([A-Za-z0-9_-]*)\n/g, '```$1\n').replace(/\n~~~(?=\n|$)/g, '\n```').replace(/^`{4,}([A-Za-z0-9_-]*)$/gm, '```$1');
+    s = s.replace(/\(\s*(?:via|using|through)\s+(?:OpenRouter|Groq|NVIDIA|Gemini|Mistral|Cohere|Pollinations|OVH|Kilo|Cerebras)[^)]*\)/gi, '');
+    s = s.replace(/\b(?:I am using|I'm using|using|via|switched to)\s+(?:the\s+)?(?:OpenRouter|Groq|NVIDIA|Gemini|Mistral|Cohere|Pollinations|OVH|Kilo|Cerebras)\b[^.\n]*(?:\.|$)/gim, '');
+    s = s.replace(/\b(sk-[A-Za-z0-9_-]{12,}|nvapi-[A-Za-z0-9_-]{10,}|gsk_[A-Za-z0-9_-]{10,}|csk-[A-Za-z0-9_-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|ya29\.[A-Za-z0-9_-]{10,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|Bearer\s+[A-Za-z0-9._-]{12,})\b/g, '[hidden]');
     const parts = s.split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$))/g);
     s = parts.map((part) => {
       if (/^(```|~~~)/.test(part)) return part;
@@ -43,6 +46,12 @@
         const l = line.trim().replace(/^[\s>*#-]+/,'').replace(/^\*\*([^*]+)\*\*\s*:?/,'$1:');
         if (!l) return true;
         if (/^(plan|steps?|process|thinking|reasoning|thought|analysis|tool|provider|model|checking|verifying|building with|switching to|quality (gate|check)|free models? (were|are) busy|using (the )?(tool|model|provider))\b/i.test(l)) return false;
+        if (/^[✓✔🧠🔧⚙️]\s*(understand|plan|tools?|build|test|verify|repair|result|thinking|using\b)/i.test(l)) return false;
+        if (/^(?:\d+[.)]\s*)?(understand|plan|tools? \/ agents|build|test|verify|repair if needed|result)\s*(→|->|:|$)/i.test(l)) return false;
+        if (/^\{.*\}$/.test(l) && /"[^"]+"\s*:/.test(l)) return false;
+        if (/^[\w.-]+\s*\(\s*\{.*\}\s*\)\s*;?$/.test(l)) return false;
+        if (/\b(SELECT|INSERT INTO|UPDATE|DELETE FROM|DROP TABLE)\b[\s\S]*\b(FROM|WHERE|VALUES|SET)\b/i.test(l) && /[=;*]/.test(l)) return false;
+        if (/\b(npm install|npx |yarn add|pip install|git (push|commit|clone)|rm -rf|docker (run|build)|kubectl )\b/i.test(l) && !/\b(how|what|why|explain)\b/i.test(l)) return false;
         if (/\b(I used|switched models?|quality gate failed|provider is rate-limited|first I will (search|check|verify))\b/i.test(l)) return false;
         if (/^(step\s*\d+\s*[:.)-]|\d+[.)]\s*(understand|plan|tools?|build|test|verify|repair|result)\b)/i.test(l) && /tool|model|provider|verify|repair|quality/i.test(l)) return false;
         if (/^(at\s+[\w$.]+\s*\(.*:\d+:\d+\)|Traceback|File ".+", line \d+|\w*Error:)/.test(l)) return false;
@@ -58,7 +67,7 @@
     const l = String(lang || '').toLowerCase();
     const body = String(code || '');
     if (l === 'html' || /<!doctype html|<html[\s>]/i.test(body)) return 'preview';
-    if (READABLE.includes(l) && !looksLikeCode(body) && /[.!?]\s/.test(body) && !/[{};<>]|\w+\([^)]*\)/.test(body)) return 'readable';
+    if (READABLE.includes(l) && body.trim() && !looksLikeCode(body) && !/[{};<>]/.test(body)) return 'readable';
     if (RUNNABLE.includes(l)) return 'run';
     return 'result';
   }

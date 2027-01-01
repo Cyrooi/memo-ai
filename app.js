@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=128';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=126';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=128';
+} from './web-tools.js?v=126';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=128';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=128';
+} from './agent-tools.js?v=126';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=126';
 
-const APP_VERSION = 'v128';
+const APP_VERSION = 'v126';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -481,15 +481,13 @@ const INSTANT_PROVIDERS = [
 const IS_LOCAL_PROXY_HOST =
   location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
-const SMOOTH_SYSTEM_PROMPT = 'Work carefully: give the direct answer first, verify facts from live sources when provided, never claim you lack internet or tools when results are attached, give complete practical replies without unnecessary filler, and keep steps short and plain for mobile.';
-
 const DEFAULT_SETTINGS = {
   mode: 'instant', // 'instant' | 'direct' | 'freellmapi'
   webSearchMode: 'auto', // 'auto' | 'always' | 'off'
   gatewayUrl: IS_LOCAL_PROXY_HOST ? '/llm/v1' : '',
   gatewayKey: '',
   selectedModel: 'auto',
-  systemPrompt: SMOOTH_SYSTEM_PROMPT,
+  systemPrompt: 'You are Memo Ai, a calm, sharp personal assistant. Give complete, clear, practical answers. Never shorten, summarise or cut an answer unless the user asks for short/brief/summary.',
   directKeys: {},
   directOrder: ['openrouter','nvidia','groq','google',...DIRECT_PROVIDERS.map((p) => p.id).filter((id) => !['openrouter','nvidia','groq','google'].includes(id))], // Xchange order
   directModels: {},
@@ -571,9 +569,6 @@ let editingMsgId = null; // v25 inline edit of a user message
 let pendingFiles = []; // {name, text} attached to next message, on-device only
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
-if (!settings.systemPrompt || /^You are Memo Ai, a calm, sharp(, and concise)? personal assistant\./.test(String(settings.systemPrompt).trim())) {
-  settings.systemPrompt = SMOOTH_SYSTEM_PROMPT;
-}
 // v71 key vault: restore keys from the vault if settings lost them (e.g.
 // corrupt-settings quarantine), and seed the vault from existing v70 keys
 // so they are backed up before anything else can touch storage.
@@ -1526,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=128' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=126' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2197,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=128' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=126' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -4559,7 +4554,7 @@ function setPreviewFrameSrc(frame, code, useSrcdoc) {
 }
 function mountHtmlPreview(box, code) {
   if (!box || box.dataset.mounted) return;
-  if (mountedPreviewCount >= 2 && box.isConnected) { const r=box.getBoundingClientRect(); if (r.bottom < 0 || r.top > window.innerHeight) return; }
+  if (!box.isConnected) return; if (mountedPreviewCount >= 2) { const r=box.getBoundingClientRect(); if (r.bottom < 0 || r.top > window.innerHeight) return; }
   box.dataset.mounted = '1'; mountedPreviewCount++;
   const frame = document.createElement('iframe');
   frame.className = 'html-preview-frame';
@@ -4579,7 +4574,7 @@ function mountHtmlPreview(box, code) {
   const onHeight = (e) => {
     if (e.source !== frame.contentWindow || e.data?.type !== 'memo-preview-height') return;
     const h = Number(e.data.height) || 0;
-    if (h > 200) { previewReady = true; box.dataset.previewReady = '1'; box.querySelector('.preview-quality-banner')?.remove(); frame.style.height = `${Math.min(Math.max(h + 8, 420), Math.round(window.innerHeight * 0.78))}px`; }
+    if (h > 200) { previewReady = true; box.dataset.previewReady = '1'; box.querySelector('.preview-quality-banner')?.remove(); frame.style.height = `${Math.min(Math.max(h + 8, 240), Math.round(window.innerHeight * 0.78))}px`; }
   };
   window.addEventListener('message', onHeight);
   setTimeout(() => {
@@ -4627,7 +4622,7 @@ function unmountHtmlPreview(box) {
   // resets tabs/search and looks like dead controls (SkyTrip live bug).
   // Only heavy canvas/WebGL/animation previews pause off-screen.
   if (!box || !box.dataset.mounted) return;
-  if (!/canvas|THREE\.|requestAnimationFrame|WebGL/i.test(String(box._memoCode || ''))) return;
+  if (!/THREE\.|WebGLRenderer|getContext\(['"]webgl/i.test(String(box._memoCode || ''))) return; delete box.dataset.previewReady; delete box.dataset.probeOk; delete box.dataset.srcdocRetried;
   delete box.dataset.mounted; mountedPreviewCount = Math.max(0, mountedPreviewCount - 1);
   const oldFrame = box.querySelector('iframe');
   if (oldFrame?._memoBlobUrl) { try { URL.revokeObjectURL(oldFrame._memoBlobUrl); } catch (_) {} }
@@ -4654,7 +4649,7 @@ function observeHtmlPreview(box, code) {
     }, { rootMargin: '320px' });
   }
   htmlPreviewObserver.observe(box);
-  { const r=box.getBoundingClientRect(); if (!box.isConnected || (r.bottom>-320 && r.top<window.innerHeight+320)) mountHtmlPreview(box, code); } // v122 newest/visible auto-load, old off-screen wait
+  { const r=box.getBoundingClientRect(); if (box.isConnected && r.bottom>-320 && r.top<window.innerHeight+320) mountHtmlPreview(box, code); } // v122 newest/visible auto-load, old off-screen wait
   // v56: boxes are observed while detached (before append/replaceWith) and
   // inside content-visibility subtrees; iOS Safari may then never fire IO.
   // Fallback: after insertion, mount directly if already near the screen.
@@ -5429,7 +5424,7 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
     return { text, meta, winner };
   };
   if (task.tier === 'build') {
-    // v125 exact-local: Tetris/racing/any-3D (plus flappy/cricket/physics)
+    // v126 exact-local: Tetris/racing/any-3D (plus flappy/cricket/physics)
     // never go to a free model — no rate limit can hit an exact build.
     {
       const exact = exactLocalBuild(clean);
@@ -5660,7 +5655,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
-    // v125 exact-local FIRST: Tetris/racing/any-3D builds return the
+    // v126 exact-local FIRST: Tetris/racing/any-3D builds return the
     // checked on-device result immediately — before worst protocol,
     // panels, slash expansion, connectors, web search or ANY model
     // call, so a provider rate limit can never block an exact build.
@@ -5851,7 +5846,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     // direct mobile answers with sources, free no-key APIs, model fallback.
     // v85 plugins: live social / reach research / skill scout / active learning
     // v85 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
-    // v125 numbered combo exact-local: never let a slow lazy load drop an
+    // v126 numbered combo exact-local: never let a slow lazy load drop an
     // exact numbered combo to a free model (rate limit / guessing).
     const numberedCombo = /(?:^|\s)\(?1\s*[.)\]:-]\s/.test(clean) && /(?:^|\s)\(?2\s*[.)\]:-]\s/.test(clean);
     if (!window.MemoWorld || !window.MemoKnowledge) { try { if (numberedCombo) await loadLazyModules(); else await Promise.race([loadLazyModules(), new Promise((res)=>setTimeout(res,700))]); } catch {} }
@@ -6324,9 +6319,9 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       assistantMsg.error = true;
       try { theme()?.taskDone(false); } catch {}
       assistantMsg.content = (assistantMsg.content
-        ? `${assistantMsg.content}\n\n_Reply cut off: ${err.message || 'connection lost'}_`
-        : err.message || 'Could not reach an AI provider. Check your connection in Setup.')
-        + (window.MemoInfinity ? '\n\n' + window.MemoInfinity.deadEndAnswer(clean, err.message || '') : (window.MemoAntigravity ? window.MemoAntigravity.failureOffer(clean, err.message || '') : ''));
+        ? `${assistantMsg.content}\n\n_Reply cut off — tap retry._`
+        : 'Could not finish that just now. Tap retry, or ask a local question.')
+        + (window.MemoInfinity ? '\n\n' + window.MemoInfinity.deadEndAnswer(clean, '') : (window.MemoAntigravity ? window.MemoAntigravity.failureOffer(clean, '') : ''));
       connectionState = 'error';
       updateConnectionUi();
     }
@@ -7955,23 +7950,6 @@ function bindEvents() {
     showToast('Instructions saved');
   });
 
-  el('enableSmoothPromptBtn')?.addEventListener('click', () => {
-    const prompt = window.MemoAntigravity?.MEMO_SMOOTH_PROMPT || SMOOTH_SYSTEM_PROMPT;
-    systemPromptInput.value = prompt;
-    settings.systemPrompt = prompt;
-    saveJson(STORAGE_KEYS.settings, settings);
-    showToast('Smooth prompt enabled');
-  });
-
-  el('copyAntigravityPromptBtn')?.addEventListener('click', () => {
-    const prompt = window.MemoAntigravity?.KICKOFF_PROMPT || '';
-    if (!prompt) {
-      showToast('Antigravity helper not loaded yet');
-      return;
-    }
-    copyText(prompt, 'Antigravity prompt copied');
-  });
-
 
   // v60 connect/pair/push/encrypted wiring
   const $id = (id) => document.getElementById(id);
@@ -8422,7 +8400,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=128','./memo-world.js?v=128','./memo-plugins.js?v=128','./memo-next.js?v=128','./memo-max.js?v=128','./memo-brain.js?v=128','./memo-ops.js?v=128','./memo-plus.js?v=128','./memo-connect.js?v=128','./sherpa-voice.js?v=128'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=126','./memo-world.js?v=126','./memo-plugins.js?v=126','./memo-next.js?v=126','./memo-max.js?v=126','./memo-brain.js?v=126','./memo-ops.js?v=126','./memo-plus.js?v=126','./memo-connect.js?v=126','./sherpa-voice.js?v=126'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

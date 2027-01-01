@@ -42,10 +42,10 @@ function verifyBuild(html){html=String(html||'');const checks={
  noPlaceholder:!/TODO|lorem ipsum|coming soon/i.test(html)};
  const passed=Object.values(checks).filter(Boolean).length;
  return{checks,passed,total:Object.keys(checks).length,ok:passed>=8};}
-function scrub(s){return String(s||'').replace(/\b(sk-[A-Za-z0-9_-]{16,}|nvapi-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,}|Bearer\s+[A-Za-z0-9._-]{16,}|ghp_[A-Za-z0-9]{20,})\b/g,'[secret hidden]');}
+function scrub(s){return String(s||'').replace(/\b(sk-[A-Za-z0-9_-]{16,}|nvapi-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,}|csk-[A-Za-z0-9_-]{10,}|ya29\.[A-Za-z0-9_-]{10,}|github_pat_[A-Za-z0-9_]{20,}|Bearer\s+[A-Za-z0-9._-]{16,}|gh[pousr]_[A-Za-z0-9]{20,})\b/g,'[secret hidden]');}
 function evalGolden(){let pass=0;const rows=GOLDEN.map(([q,want])=>{const got=classify(q);const ok=got===want;if(ok)pass++;return{q,want,got,ok};});
  return{pass,total:GOLDEN.length,rows};}
-function command(s){return /^\/?(best|best app|golden|eval|quality check)\b/i.test(String(s||'').trim());}
-function answer(){const e=evalGolden();return '🏆 **Memo Best v125**\n\nGolden tests: **'+e.pass+'/'+e.total+'** routing checks pass (deterministic, free, on-device).\n\nHow Memo works now:\n- Plan before build, verify before claiming done\n- Numbered/creative asks stay whole — no tool hijack\n- Error → different model family → repair → Antigravity handoff\n- Light canvas 3D, no heavy WebGL/black screen\n- Results in chat, code never in chat\n- Approval before send/delete/buy/publish\n- Secrets scrubbed, never in repo/chat\n\nTry: `worst: build a physics game` · `build 3D aeroplane` · `self test`';}
+function command(s){return /^\/?(best|memo best|golden|golden tests|eval|quality check)\s*[?.!]*$/i.test(String(s||'').trim());}
+function answer(){const e=evalGolden();return '🏆 **Memo Best v126**\n\nGolden tests: **'+e.pass+'/'+e.total+'** routing checks pass (deterministic, free, on-device).\n\nHow Memo works now:\n- Plan before build, verify before claiming done\n- Numbered/creative asks stay whole — no tool hijack\n- Error → different model family → repair → Antigravity handoff\n- Light canvas 3D, no heavy WebGL/black screen\n- Results in chat, code never in chat\n- Approval before send/delete/buy/publish\n- Secrets scrubbed, never in repo/chat\n\nTry: `worst: build a physics game` · `build 3D aeroplane` · `self test`';}
 window.MemoBest={classify,guard,plan,verifyBuild,scrub,evalGolden,command,answer,GOLDEN};
 })();

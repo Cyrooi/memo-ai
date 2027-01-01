@@ -1,4 +1,4 @@
-/* Memo Ai v125 world-data hub: free, no-key live tools, mobile-first.
+/* Memo Ai v126 world-data hub: free, no-key live tools, mobile-first.
    Weather Open-Meteo, currency ExchangeRate-API (single source, same as web-tools), country REST Countries,
    news GDELT, time Intl, airports local. Every live answer carries sources. */
 (function(root){"use strict";
@@ -33,7 +33,7 @@ async function currency(q,signal,f){const l=q.toLowerCase(),found=[];for(const m
  const d=await jget(`https://open.er-api.com/v6/latest/${from}`,signal,f);rate=d.rates?.[to];date=(d.time_last_update_utc||"").slice(0,16);url="https://www.exchangerate-api.com/";
  if(!rate)throw new Error("rate unavailable");const out=amount*rate;
  return{content:`**${amount.toLocaleString("en-IN")} ${from} = ${out.toLocaleString("en-IN",{maximumFractionDigits:2})} ${to}**\n\nRate: 1 ${from} = ${rate.toLocaleString("en-IN",{maximumFractionDigits:4})} ${to}${date?` · ${date}`:""} [1]\n\nMid-market rate; bank/exchange charges differ.`,provider:"Memo World · live currency",sources:[src("Live exchange rate "+from+"/"+to,url,`1 ${from} = ${rate} ${to}`)]};}
-async function country(q,signal,f){let name=(q.match(/\bof\s+([a-zA-Z\s.-]{2,40}?)(?:\?|$)/i)||q.match(/\bcountry\s+([a-zA-Z\s.-]{2,40}?)(?:\?|$)/i)||[])[1];name=clean(name||"India");
+async function country(q,signal,f){let name=(q.match(/\bof\s+([a-zA-Z\s.-]{2,40}?)(?:\?|$)/i)||q.match(/\bcountry\s+([a-zA-Z\s.-]{2,40}?)(?:\?|$)/i)||[])[1];name=clean(name|| '');
  const d=await jget("https://restcountries.com/v3.1/name/"+encodeURIComponent(name)+"?fields=name,capital,population,currencies,languages,region,subregion,timezones,flags,area,cca3",signal,f);const c=Array.isArray(d)?d[0]:d;if(!c?.name)throw new Error("country not found");
  const cur=Object.entries(c.currencies||{}).map(([k,v])=>`${v.name} (${k}${v.symbol?", "+v.symbol:""})`).join(", ")||"—";const lang=Object.values(c.languages||{}).join(", ")||"—";
  return{content:`**${c.flags?.emoji||""} ${c.name.common}**\n\n- **Capital:** ${(c.capital||[]).join(", ")||"—"}\n- **Population:** ${Number(c.population||0).toLocaleString("en-IN")}\n- **Region:** ${c.subregion||c.region||"—"}\n- **Currency:** ${cur}\n- **Languages:** ${lang}\n- **Timezone:** ${(c.timezones||[]).join(", ")||"—"}\n- **Area:** ${Number(c.area||0).toLocaleString("en-IN")} km²\n\nLive country data [1].`,provider:"Memo World · live country",sources:[src("REST Countries — "+c.name.common,"https://restcountries.com/","Capital, population, currency, languages and timezone.")] };}
@@ -97,7 +97,7 @@ function arithmetic(text){let t=clean(text).replace(/^(?:what is|calculate|compu
  function factor(){while(t[i]===" ")i++;if(eat("(")){const v=expr();if(!eat(")"))throw 0;return v;}if(eat("-"))return -factor();if(eat("+"))return factor();const m=t.slice(i).match(/^\d+(?:\.\d+)?/);if(!m)throw 0;i+=m[0].length;return Number(m[0]);}
  try{const v=expr();while(t[i]===" ")i++;if(i!==t.length||!Number.isFinite(v))return null;return Math.round(v*1e10)/1e10;}catch(e){return null;}}
 
-// v125 numbered combo exact-local: common GK / word-math / units / date
+// v126 numbered combo exact-local: common GK / word-math / units / date
 // answered on-device, no model call, no network.
 function capitalVariant(text){const t=clean(text);
  let m=t.match(/^([a-zA-Z .'-]{2,40}?)(?:'s)?\s+capital(?:\s+city)?\??$/i)||t.match(/\bcapital\s+(?:city\s+)?(?:of\s+)?([a-zA-Z .'-]{2,40}?)(?:\?|$)/i);
@@ -164,7 +164,7 @@ async function exactPart(seg,opts){const cap=capitalOf(seg.text);if(cap)return{n
   let c=compactLive(hit.content);
   if(d.kind==="weather")c=c.replace(/\s*Live from Open-Meteo.*$/,"");
   return{number:seg.number,kind:d.kind,content:c,sources:hit.sources||[]};}catch(e){if(opts.signal?.aborted)throw e;
-  // v125: live part failed — answer the combo locally, never fall to a model that would guess/rate-limit.
+  // v126: live part failed — answer the combo locally, never fall to a model that would guess/rate-limit.
   const label={weather:"Live weather unavailable right now — try again in a moment.",currency:"Live exchange rate unavailable right now — try again in a moment.",news:"Live headlines unavailable right now — try again in a moment.",time:"Time unavailable right now.",airport:"Airport code unavailable right now."}[d.kind];
   return{number:seg.number,kind:d.kind,content:label,local:true};}}
 async function answerNumberedExact(text,opts={}){const segs=numberedParts(text);if(!segs.length)return null;
@@ -176,6 +176,6 @@ async function answerNumberedExact(text,opts={}){const segs=numberedParts(text);
  for(const seg of segs){const hit=await exactPart(seg,opts);if(!hit)return null;parts.push(hit);sources.push(...(hit.sources||[]));}
  return{parts,sources,local:true,noModelCall:true,content:parts.map(p=>p.number+") "+p.content).join("\n")};}
 
-const api={detect,answer,numberedParts,answerNumberedLive,answerNumberedExact,capitalOf,capitalVariant,arithmetic,wordMath,localFact,unitConvert,repairNumberedLiveAnswer,compactLive,AIRPORTS,TZ,CAPITALS,version:"125"};
+const api={detect,answer,numberedParts,answerNumberedLive,answerNumberedExact,capitalOf,capitalVariant,arithmetic,wordMath,localFact,unitConvert,repairNumberedLiveAnswer,compactLive,AIRPORTS,TZ,CAPITALS,version:"126"};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;root.MemoWorld=api;
 })(typeof window!=="undefined"?window:globalThis);

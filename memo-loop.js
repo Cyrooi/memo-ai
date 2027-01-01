@@ -20,7 +20,7 @@
     const t = clean(text).toLowerCase();
     const hasFiles = Boolean(opts && opts.hasFiles);
     if (hasFiles) return "files";
-    if (/^(loop|how do you work|how memo works|muse loop)\b/.test(t)) return "loop";
+    if (/^(loop|how do you work|how memo works|muse loop)\s*[?.!]*$/.test(t)) return "loop";
     if (/^worst[:\s]/.test(t)) return "worst";
     if (/\b(build|create|make|design|show|open)\b.*\b(website|app|game|dashboard|calculator|map|3d|demo|page|aeroplane|airplane)\b|makemytrip/.test(t)) return "build";
     if (/\b(weather|convert|airport code|news|price|flights?|hotels?|calendar|gmail|connectors?)\b/.test(t)) return "tool";
