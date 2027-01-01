@@ -10,6 +10,6 @@ ok('early nav script before module',()=>{assert.ok(idx.indexOf('__memoEarlyShow'
 ok('all views + nav buttons exist',()=>{for(const v of ['chat','memos','tasks','settings']){assert.ok(idx.includes(`data-view="${v}"`),v)}for(const id of ['viewChat','viewMemos','viewTasks','viewSettings','openDrawerBtn','closeDrawerBtn','drawerBackdrop','backToChatBtn'])assert.ok(idx.includes(`id="${id}"`),id)});
 ok('app delegated nav first',()=>{const b=app.indexOf('function bindEvents');assert.ok(app.slice(b,b+900).includes("closest?.('[data-view]')"))});
 ok('switchView guards renders',()=>{const s=app.slice(app.indexOf('function switchView'),app.indexOf('function switchView')+3200);assert.ok(s.includes('try { renderSettingsForm(); }'));assert.ok(s.includes('try { persistDraftInputs(); }'))});
-ok('drawer above bunny',()=>{assert.ok(css.includes('.sidebar{z-index:90'));assert.ok(css.includes('.drawer-backdrop{z-index:85'));assert.ok(/\.memo-bunny\{[^}]*z-index:30/.test(css))});
-ok('version v68 consistent',()=>{assert.ok(app.includes("APP_VERSION = 'v68'"));assert.ok(sw.includes("CACHE_VERSION = 'v68'"));assert.ok(idx.includes('app.js?v=68'));assert.ok(!app.includes('?v=66'));assert.ok(sw.includes('ignoreSearch: true'))});
+ok('drawer above overlays, no bunny overlay',()=>{assert.ok(css.includes('.sidebar{z-index:90'));assert.ok(css.includes('.drawer-backdrop{z-index:85'));assert.ok(!/bunny/i.test(css+idx+app))});
+ok('version v69 consistent',()=>{assert.ok(app.includes("APP_VERSION = 'v69'"));assert.ok(sw.includes("CACHE_VERSION = 'v69'"));assert.ok(idx.includes('app.js?v=69'));assert.ok(!app.includes('?v=68'));assert.ok(sw.includes('ignoreSearch: true'))});
 console.log(`\n${n}/${n} nav tests passed`);
