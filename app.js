@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=164';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=165';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=164';
+} from './web-tools.js?v=165';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=164';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=164';
+} from './agent-tools.js?v=165';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=165';
 
-const APP_VERSION = 'v164';
+const APP_VERSION = 'v165';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1553,7 +1553,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=164' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=165' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2224,7 +2224,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=164' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=165' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -4641,8 +4641,8 @@ function renderProactiveHome() {
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const nameMem = memories.find((m) => /^user's name is\s+(.+)$/i.test(m.text));
   const name = nameMem ? nameMem.text.replace(/^user's name is\s+/i, '').split(' ')[0] : '';
-  emptyTitle.textContent = window.MemoFresh?.heading({ name, hour }) || (name ? `${greet}, ${name}` : 'Ask Memo Ai anything');
-  if (freshKnowledge && window.MemoFresh) freshKnowledge.innerHTML = window.MemoFresh.cardHtml();
+  { const t = window.MemoFresh?.heading({ name, hour }) || (name ? `${greet}, ${name}` : 'Ask Memo Ai anything'); if (emptyTitle.textContent !== t) emptyTitle.textContent = t; }
+  if (freshKnowledge && window.MemoFresh) { const fk = window.MemoFresh.cardHtml(); if (freshKnowledge._memoHtml !== fk) { freshKnowledge._memoHtml = fk; freshKnowledge.innerHTML = fk; } } // v165 no home rewrite flicker
   if (emptySubtitle) {
     emptySubtitle.textContent = memories.length
       ? `I remember ${memories.length} thing${memories.length === 1 ? '' : 's'} about you — ask anything.`
@@ -4672,9 +4672,7 @@ function renderProactiveHome() {
     { label: 'Draft a reply', prompt: 'Draft a short, polite follow-up message asking for an update on ' },
     { label: 'Brainstorm ideas', prompt: 'Brainstorm 5 practical ideas for ' }
   );
-  const chipHtml=(c)=>`<button class="starter-chip" type="button" data-prompt="${escapeHtml(c.prompt)}"><span>${escapeHtml(c.label)}</span></button>`; const homeChips=el('homeChips'); if(homeChips) homeChips.innerHTML=chips.slice(0,3).map(chipHtml).join(''); starterGrid.innerHTML = chips.slice(0, 9).map((c) =>
-    `<button class="starter-chip" type="button" data-prompt="${escapeHtml(c.prompt)}"><span>${escapeHtml(c.label)}</span></button>`
-  ).join('');
+  const chipHtml=(c)=>`<button class="starter-chip" type="button" data-prompt="${escapeHtml(c.prompt)}"><span>${escapeHtml(c.label)}</span></button>`; const homeChips=el('homeChips'); const hc=chips.slice(0,3).map(chipHtml).join(''); if(homeChips&&homeChips._memoHtml!==hc){homeChips._memoHtml=hc;homeChips.innerHTML=hc;} const sg=chips.slice(0,9).map(chipHtml).join(''); if(starterGrid._memoHtml!==sg){starterGrid._memoHtml=sg;starterGrid.innerHTML=sg;} // v165 chips only rewrite on change
 }
 
 // v58 lag fix: render only the latest window of a long chat; older
@@ -4683,38 +4681,68 @@ let renderAllMessagesForChatId = '';
 const MESSAGE_RENDER_WINDOW = 30;
 const renderWindowByChat = new Map(); // v94 long chats load in batches
 const seenMsgIds = new Set(); // v164: enter animation once per message, never on re-render
+function msgNodeSig(msg) {
+  return [msg.role, msg.content || '', msg.pending ? 1 : 0, msg.error ? 1 : 0, msg.notice || '',
+    msg.provider || '', msg.feedback || '', msg.reported ? 1 : 0, msg.memoryUsed || 0,
+    msg.searchFailed ? 1 : 0, msg.qualityState || '', msg.bridgeStatus || '',
+    editingMsgId === msg.id ? 1 : 0, (msg.sources || []).length, (msg.images || []).length,
+    (msg.loopSteps || []).length, (msg.agentSteps || []).length].join('\u0001');
+}
 function renderMessages() {
   const chat = getActiveChat();
   const hasMsgs = chat && chat.messages.length > 0;
   chatEmptyState.hidden = hasMsgs;
-  if (!hasMsgs) renderProactiveHome();
-  // v164: keep the user's scroll place on re-render (bridge polls etc.);
-  // only pin to bottom when already near it.
-  const keepScroll = hasMsgs && chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight > 160;
+  if (!hasMsgs) {
+    renderProactiveHome();
+    if (messagesEl.childNodes.length) { messagesEl.innerHTML = ''; mountedPreviewCount = 0; }
+    return;
+  }
+  // v165: keep scroll place; only pin to bottom when already near it.
+  const keepScroll = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight > 160;
   const prevScrollTop = chatScroll.scrollTop;
-  messagesEl.innerHTML = ''; mountedPreviewCount = 0;
-
-  if (!hasMsgs) return;
-
   const win = renderAllMessagesForChatId === chat.id ? chat.messages.length : (renderWindowByChat.get(chat.id) || MESSAGE_RENDER_WINDOW);
   const visible = chat.messages.slice(-win);
-  if (visible.length < chat.messages.length) {
-    const more = document.createElement('button');
-    more.type = 'button';
-    more.className = 'show-earlier-btn';
-    more.textContent = `Show earlier messages (${chat.messages.length - visible.length} hidden for speed)`;
-    more.textContent = `Show earlier messages (${chat.messages.length - visible.length} more, loads 30 at a time)`;
-    more.addEventListener('click', () => { renderWindowByChat.set(chat.id, win + MESSAGE_RENDER_WINDOW); renderMessages(); });
-    messagesEl.appendChild(more);
-  }
   const chatSeenBefore = seenMsgIds.has('chat:' + chat.id); seenMsgIds.add('chat:' + chat.id);
-  for (const msg of visible) {
-    const node = createMessageNode(msg);
-    // Animate only a genuinely new message in an already-open chat.
-    if (!seenMsgIds.has(msg.id)) { seenMsgIds.add(msg.id); if (chatSeenBefore) node.classList.add('msg-enter'); }
-    messagesEl.appendChild(node);
+  // v165 FLICKER ROOT FIX: reconcile instead of innerHTML='' rebuild.
+  // Unchanged message nodes are left exactly where they are, so preview
+  // iframes/images never remount, scroll height never collapses, and a
+  // bridge poll / final render paints nothing new on screen.
+  const existing = new Map();
+  for (const child of [...messagesEl.children]) {
+    if (child.dataset && child.dataset.msgId) existing.set(child.dataset.msgId, child);
   }
-  if (keepScroll) { chatScroll.scrollTop = prevScrollTop; shouldAutoScroll = false; }
+  const desired = [];
+  if (visible.length < chat.messages.length) {
+    let more = messagesEl.querySelector(':scope > .show-earlier-btn');
+    const label = `Show earlier messages (${chat.messages.length - visible.length} more, loads 30 at a time)`;
+    if (!more) {
+      more = document.createElement('button');
+      more.type = 'button'; more.className = 'show-earlier-btn';
+      more.addEventListener('click', () => { renderWindowByChat.set(chat.id, (renderWindowByChat.get(chat.id) || MESSAGE_RENDER_WINDOW) + MESSAGE_RENDER_WINDOW); renderMessages(); });
+    }
+    if (more.textContent !== label) more.textContent = label;
+    desired.push(more);
+  }
+  for (const msg of visible) {
+    const sig = msgNodeSig(msg);
+    let node = existing.get(msg.id);
+    if (node && node._memoSig === sig) { existing.delete(msg.id); desired.push(node); continue; }
+    const fresh = createMessageNode(msg);
+    fresh._memoSig = sig;
+    if (!seenMsgIds.has(msg.id)) { seenMsgIds.add(msg.id); if (chatSeenBefore && !node) fresh.classList.add('msg-enter'); }
+    if (node) { node.replaceWith(fresh); existing.delete(msg.id); }
+    desired.push(fresh);
+  }
+  for (const stale of existing.values()) stale.remove();
+  // Place nodes in order, touching the DOM only where order actually differs
+  // (moving a node reloads its iframe, so untouched order = zero moves).
+  let cursor = messagesEl.firstElementChild;
+  for (const node of desired) {
+    if (cursor === node) { cursor = cursor.nextElementSibling; }
+    else { messagesEl.insertBefore(node, cursor); }
+  }
+  while (cursor) { const next = cursor.nextElementSibling; cursor.remove(); cursor = next; }
+  if (keepScroll) { if (chatScroll.scrollTop !== prevScrollTop) chatScroll.scrollTop = prevScrollTop; shouldAutoScroll = false; }
   else { shouldAutoScroll = true; scrollToBottom(); }
 }
 
@@ -4781,7 +4809,7 @@ function mountHtmlPreview(box, code) {
   const onHeight = (e) => {
     if (e.source !== frame.contentWindow || e.data?.type !== 'memo-preview-height') return;
     const h = Number(e.data.height) || 0;
-    if (h > 200) { previewReady = true; box.dataset.previewReady = '1'; box.querySelector('.preview-quality-banner')?.remove(); frame.style.height = `${Math.min(Math.max(h + 8, 240), Math.round(window.innerHeight * 0.78))}px`; }
+    if (h > 200) { previewReady = true; box.dataset.previewReady = '1'; box.querySelector('.preview-quality-banner')?.remove(); const nh = Math.min(Math.max(h + 8, 240), Math.round(window.innerHeight * 0.78)); if (Math.abs(nh - (frame._memoH || 0)) > 12) { frame._memoH = nh; frame.style.height = `${nh}px`; } } // v165 no iframe height flicker
   };
   window.addEventListener('message', onHeight);
   setTimeout(() => {
@@ -5369,7 +5397,7 @@ function updateStreamingNode(msg) {
   if (!node) return;
   // When finished or errored, do one final clean render with Copy / Save to Memos actions
   if (!msg.pending) {
-    const replacement = createMessageNode(msg);
+    const replacement = createMessageNode(msg); replacement._memoSig = msgNodeSig(msg);
     node.replaceWith(replacement);
     return;
   }
@@ -5413,7 +5441,8 @@ function updateStreamingNode(msg) {
 }
 
 function scrollToBottom() {
-  chatScroll.scrollTop = chatScroll.scrollHeight;
+  const gap = chatScroll.scrollHeight - chatScroll.clientHeight - chatScroll.scrollTop;
+  if (gap > 4) chatScroll.scrollTop = chatScroll.scrollHeight; // v165 no layout thrash at bottom
 }
 
 async function copyText(text, label = 'Copied') {
@@ -6056,7 +6085,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     // v56 lag fix: re-rendering a huge HTML build every 36ms janks iPhone.
     // Slow the flush as the reply grows; final render is still instant.
     const len = assistantMsg.content?.length || 0;
-    const interval = len > 12000 ? 260 : len > 4000 ? 130 : 50; // v164: 50ms flush, still instant-feeling, less repaint
+    const interval = len > 12000 ? 320 : len > 4000 ? 180 : 90; // v165: 90ms flush = half the markdown repaints, still instant-feeling
     const elapsed = performance.now() - lastRenderAt;
     if (elapsed >= interval) {
       if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
@@ -7386,10 +7415,11 @@ function renderStorageUsage() {
 let resizeRaf = 0;
 let lastComposerSizeKey = '';
 function autoSizeComposer(force = false) {
-  // v81: only re-measure when line count can change (newline / ~38 chars per
-  // line bucket / empty state) — scrollHeight forces layout, was per keystroke.
+  // v165: estimate lines arithmetically. The old height='auto' measure
+  // collapsed the composer for one frame on every line-bucket change
+  // while typing = visible flicker/jump on iPhone.
   const v = messageInput.value;
-  const sizeKey = `${v.length === 0}|${pendingFiles.length > 0}|${(v.match(/\n/g) || []).length}|${Math.floor(v.length / 38)}`;
+  const sizeKey = `${v.length === 0}|${pendingFiles.length > 0}|${(v.match(/\n/g) || []).length}|${Math.floor(v.length / 34)}`;
   if (!force && sizeKey === lastComposerSizeKey) return;
   lastComposerSizeKey = sizeKey;
   if (resizeRaf) return;
@@ -7398,11 +7428,10 @@ function autoSizeComposer(force = false) {
     const isEmpty = messageInput.value.trim().length === 0 && pendingFiles.length === 0;
     const emptyVal = isEmpty ? 'true' : 'false';
     if (sendBtn.dataset.empty !== emptyVal) sendBtn.dataset.empty = emptyVal;
-    const curH = messageInput.offsetHeight;
-    messageInput.style.height = 'auto';
-    const nextH = Math.min(messageInput.scrollHeight, 140);
-    messageInput.style.height = `${Math.abs(nextH - curH) > 1 ? nextH : curH}px`; // v164 no 1px jitter
-    composerForm.classList.toggle('multiline', nextH > 40);
+    const lines = messageInput.value.split('\n').reduce((n, part) => n + Math.max(1, Math.ceil(part.length / 34)), 0);
+    const nextH = Math.min(Math.max(52, lines * 24 + 28), 140);
+    if (Math.abs(nextH - (messageInput._memoH || 52)) > 2) { messageInput._memoH = nextH; messageInput.style.height = `${nextH}px`; }
+    composerForm.classList.toggle('multiline', nextH > 56);
   });
 }
 
@@ -8861,9 +8890,15 @@ function initVisualViewportSync() {
   const vv = window.visualViewport;
   const root = document.documentElement;
   if (!vv) return;
-
+  // v165 FLICKER ROOT FIX (keyboard/viewport): the old code wrote --vvh/--vvt
+  // on EVERY visualViewport resize AND scroll event. On iPhone those fire
+  // per-pixel during keyboard animation, URL-bar show/hide and scroll, so
+  // the whole fixed shell relaid out + repainted every frame = flicker.
+  // Now: shell height is pure CSS 100dvh normally; --vvh is written only
+  // (a) once when the keyboard clearly opens, (b) once when it settles,
+  // (c) cleared once when it closes. Small deltas are ignored entirely.
   let baselineHeight = Math.max(window.innerHeight, vv.height);
-  let rafId = 0;
+  let rafId = 0, settleTimer = 0, appliedHeight = 0, kbOpen = false;
 
   const isTextInputFocused = () => {
     const a = document.activeElement;
@@ -8872,68 +8907,71 @@ function initVisualViewportSync() {
     return tag === 'TEXTAREA' || (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file'].includes(a.type)) || a.isContentEditable;
   };
 
-  const apply = () => {
+  const applyHeight = (height) => {
+    if (Math.abs(height - appliedHeight) < 24 && appliedHeight) return; // ignore jitter
+    appliedHeight = height;
+    root.style.setProperty('--vvh', `${height}px`);
+  };
+  const clearHeight = () => {
+    if (!appliedHeight) return;
+    appliedHeight = 0;
+    root.style.removeProperty('--vvh');
+    root.style.removeProperty('--vvt');
+    delete root.dataset.vvh; delete root.dataset.vvt;
+  };
+
+  const apply = (settled) => {
     rafId = 0;
     const height = Math.round(vv.height);
-    const offsetTop = Math.max(0, Math.round(vv.offsetTop));
     const focused = isTextInputFocused();
-
-    if (!focused && height > baselineHeight) {
-      baselineHeight = height;
-    } else if (!focused && Math.abs(window.innerHeight - height) < 40 && window.innerHeight > baselineHeight - 10) {
-      baselineHeight = Math.max(height, window.innerHeight);
-    }
-
-    if (root.dataset.vvh !== String(height)) { root.dataset.vvh = String(height); root.style.setProperty('--vvh', `${height}px`); }
-    if (root.dataset.vvt !== String(offsetTop)) { root.dataset.vvt = String(offsetTop); root.style.setProperty('--vvt', `${offsetTop}px`); }
-    root.classList.toggle('keyboard-open', focused && baselineHeight - height > 120);
-
-    const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+    if (!focused && height > baselineHeight) baselineHeight = height;
     const delta = baselineHeight - height;
-    const kbOpen = isCoarse && ((focused && delta > 60) || delta > 160);
-    const wasOpen = root.getAttribute('data-keyboard') === 'open';
-
-    if (kbOpen) {
-      root.setAttribute('data-keyboard', 'open');
-      if (!wasOpen && activeView === 'chat' && shouldAutoScroll) {
-        scrollToBottom();
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const open = coarse && focused && delta > 120;
+    if (open) {
+      if (!kbOpen) { // keyboard just opened: one resize, then settle
+        kbOpen = true;
+        root.classList.add('keyboard-open');
+        root.setAttribute('data-keyboard', 'open');
+        applyHeight(height);
+        if (activeView === 'chat' && shouldAutoScroll) scrollToBottom();
+      } else if (settled) {
+        applyHeight(height); // final exact height, once
       }
-    } else {
+      // mid-animation frames: do nothing (no per-pixel shell repaint)
+    } else if (kbOpen && (!focused || delta < 60)) {
+      kbOpen = false;
+      root.classList.remove('keyboard-open');
       root.removeAttribute('data-keyboard');
+      clearHeight();
+      baselineHeight = Math.max(window.innerHeight, vv.height);
     }
+    // Not focused (URL bar / scroll): never touch shell height; 100dvh handles it.
   };
 
-  const schedule = () => {
-    if (!rafId) rafId = requestAnimationFrame(apply);
-  };
-
+  const schedule = () => { if (!rafId) rafId = requestAnimationFrame(() => apply(false)); };
   const scheduleSettle = () => {
     schedule();
-    setTimeout(schedule, 120);
-    setTimeout(schedule, 320);
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => apply(true), 140);
   };
 
   document.addEventListener('visibilitychange', () => { root.classList.toggle('memo-hidden', document.hidden); });
-  vv.addEventListener('resize', schedule);
-  vv.addEventListener('scroll', schedule);
-  window.addEventListener('resize', schedule);
+  vv.addEventListener('resize', scheduleSettle);
+  // NO vv 'scroll' listener: it fired continuously while scrolling and
+  // moved the shell top per frame. Shell top is fixed 0 in CSS now.
   window.addEventListener('orientationchange', () => {
-    setTimeout(() => {
-      baselineHeight = Math.max(window.innerHeight, vv.height);
-      schedule();
-    }, 250);
+    setTimeout(() => { baselineHeight = Math.max(window.innerHeight, vv.height); clearHeight(); kbOpen = false; root.classList.remove('keyboard-open'); root.removeAttribute('data-keyboard'); }, 250);
   });
   document.addEventListener('focusin', scheduleSettle);
   document.addEventListener('focusout', scheduleSettle);
-
-  apply();
 }
 
 
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=164','./memo-world.js?v=164','./memo-plugins.js?v=164','./memo-next.js?v=164','./memo-max.js?v=164','./memo-brain.js?v=164','./memo-ops.js?v=164','./memo-plus.js?v=164','./memo-connect.js?v=164','./sherpa-voice.js?v=164'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=165','./memo-world.js?v=165','./memo-plugins.js?v=165','./memo-next.js?v=165','./memo-max.js?v=165','./memo-brain.js?v=165','./memo-ops.js?v=165','./memo-plus.js?v=165','./memo-connect.js?v=165','./sherpa-voice.js?v=165'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

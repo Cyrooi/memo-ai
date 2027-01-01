@@ -595,7 +595,7 @@
   };
   function setUi(state, detail) {
     var orb = el('ultronOrb'), status = el('ultronStatus'), heard = el('ultronHeard'), answer = el('ultronAnswer');
-    if (orb) { orb.dataset.state = state; orb.setAttribute('aria-label', 'Ultron voice — ' + state); }
+    if (orb && orb.dataset.state !== state) { orb.dataset.state = state; orb.setAttribute('aria-label', 'Ultron voice — ' + state); } // v165 no same-state repaint
     var labels = { idle: 'Tap the orb and speak', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking — say stop or tap Stop',
       'wake-listening': 'Hands-free on — say “Hey Memo”', error: 'Voice problem — see below' };
     if (status) status.textContent = labels[state] || state;
