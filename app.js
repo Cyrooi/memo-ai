@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=107';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=108';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=107';
+} from './web-tools.js?v=108';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=107';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=107';
+} from './agent-tools.js?v=108';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=108';
 
-const APP_VERSION = 'v107';
+const APP_VERSION = 'v108';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -198,7 +198,8 @@ const STORAGE_KEYS = {
   googleClientId: 'memo-ai:v1:googleClientId',
   googleAuth: 'memo-ai:v1:googleAuth',
   keyVault: 'memo-ai:v1:keyVault',
-  agentUndo: 'memo-ai:v1:agentUndo'
+  agentUndo: 'memo-ai:v1:agentUndo',
+  pendingFiles: 'memo-ai:v1:pendingFiles'
 };
 
 // === KEY VAULT (v71) START ===
@@ -1097,7 +1098,7 @@ function relevantMemories(query, limit = 14) {
     const ranked = window.MemoBrain?.rankMemory(query, memories.map((m) => ({ id: m.id, title: '', text: m.text, ts: m.updatedAt })), limit) || [];
     const byId = new Map(memories.map((m) => [m.id, m]));
     const picked = ranked.map((r) => byId.get(r.id)).filter(Boolean);
-    const core=memories.slice(0,3); const merged=[...core,...picked].filter((m,i,a)=>a.findIndex(x=>x.id===m.id)===i); return merged.slice(0,limit); // v107 pinned core + relevant
+    const core=memories.slice(0,3); const merged=[...core,...picked].filter((m,i,a)=>a.findIndex(x=>x.id===m.id)===i); return merged.slice(0,limit); // v108 pinned core + relevant
   } catch { return [...memories].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit); }
 }
 
@@ -1519,7 +1520,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=107' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=108' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2190,7 +2191,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=107' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=108' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2554,7 +2555,23 @@ function renderAgentSteps(msg) {
   ).join('');
   return wrap;
 }
+let pendingFilesRestored = false;
+function persistPendingFiles() {
+  try {
+    const data = window.MemoBatch?.serializeAttachments(pendingFiles) || [];
+    if (data.length) saveJson(STORAGE_KEYS.pendingFiles, data);
+    else localStorage.removeItem(STORAGE_KEYS.pendingFiles);
+  } catch {}
+}
 function renderAttachmentBar() {
+  if (!pendingFilesRestored) {
+    pendingFilesRestored = true;
+    try {
+      const restored = window.MemoBatch?.restoreAttachments(loadJson(STORAGE_KEYS.pendingFiles, [])) || [];
+      if (restored.length && !pendingFiles.length) pendingFiles = restored;
+    } catch {}
+  }
+  persistPendingFiles();
   if (!attachmentBar) return;
   attachmentBar.hidden = pendingFiles.length === 0;
   attachmentBar.innerHTML = pendingFiles.map((f, i) =>
@@ -4041,7 +4058,7 @@ async function streamOnce({ messages, onToken, onMeta, signal, images = [], task
 }
 
 
-// v107 Infinity fallback: rounds across different families, backoff, cached, never dead-end.
+// v108 Infinity fallback: rounds across different families, backoff, cached, never dead-end.
 async function streamChatCompletion(opts) {
   const INF = window.MemoInfinity;
   if (!INF) return streamOnce(opts);
@@ -5340,12 +5357,14 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
       if (winner) exclude.add(`${winner.providerId}::${winner.model}`);
       const html = extractHtmlBlock(text);
       const gate = assessBuildQuality(html, task, clean);
+      const verified = window.MemoBatch?.verifyBuild(html, clean);
+      if (verified && !verified.ok) { gate.ok = false; gate.score = Math.min(gate.score, verified.score); gate.issues.push('build verification: ' + verified.checks.filter((c) => !c.ok).map((c) => c.name).join(', ')); }
       if (winner?.truncated) { gate.ok = false; gate.score = Math.min(gate.score, 40); gate.issues.push('build was cut off (token limit)'); }
       const candidate = { text, meta, html, gate };
       if (!best || gate.score > best.gate.score) best = candidate;
       if (gate.ok) {
         assistantMsg.content = text;
-        assistantMsg.provider = `${meta || winner?.label || 'Best free model'} · quality ✓ ${gate.score}/100`;
+        assistantMsg.provider = `${meta || winner?.label || 'Best free model'} · quality ✓ ${gate.score}/100${verified ? ' · ' + verified.verdict : ''}`;
         assistantMsg.qualityState = 'passed';
         return;
       }
@@ -5528,10 +5547,21 @@ async function sendMessage(text, { allowStop = false } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
-    if (!attached.length && window.MemoWorst?.command(clean)) {
-      const wCmd = window.MemoWorst.command(clean);
-      if (wCmd === 'panel') { assistantMsg.content = window.MemoWorst.panel(); assistantMsg.pending = false; return; }
-      clean = window.MemoWorst.protocol(window.MemoWorst.taskFrom(clean)); slash = null;
+    let isWorstTask = false;
+    if (!attached.length && (window.MemoBatch?.parseWorst(clean).command || window.MemoWorst?.command(clean))) {
+      const parsedWorst = window.MemoBatch?.parseWorst(clean) || { command: window.MemoWorst.command(clean), task: window.MemoWorst.taskFrom(clean) };
+      if (parsedWorst.command === 'panel') { assistantMsg.content = window.MemoWorst.panel(); assistantMsg.pending = false; return; }
+      isWorstTask = true; // v108: inner colons/commas/and stay one task — no multi-split below
+      if (window.MemoBatch?.isPhysicsTask(parsedWorst.task)) {
+        const html = window.MemoBatch.physicsGameHtml();
+        const verified = window.MemoBatch.verifyBuild(html, parsedWorst.task);
+        assistantMsg.content = 'Built a working **Physics Bounce** game (built-in checked version — gravity, bounce, paddle, score, restart).\n\n' + verified.verdict + '\n\n```html\n' + html + '\n```';
+        assistantMsg.provider = 'Worst-task engine · physics built-in · quality ✓';
+        assistantMsg.qualityState = verified.ok ? 'passed' : 'failed';
+        assistantMsg.pending = false;
+        return;
+      }
+      clean = window.MemoWorst.protocol(parsedWorst.task); slash = null;
       assistantMsg.provider = 'Worst-task engine · scripts + 3-checker verify';
       assistantMsg.notice = 'Worst-task protocol: plan, script, run, verify 3/3';
     }
@@ -5585,6 +5615,66 @@ async function sendMessage(text, { allowStop = false } = {}) {
       return;
     }
 
+    // v108 connector tools: Calendar/Gmail/GitHub reads direct, writes approval-first
+    const connectorCmd = !attached.length && !isWorstTask ? window.MemoBatch?.parseConnector(clean) : null;
+    if (connectorCmd && connectorCmd.tool !== 'gmail') {
+      assistantMsg.provider = 'Connectors · ' + connectorCmd.tool;
+      try {
+        if (connectorCmd.action === 'status') {
+          assistantMsg.content = window.MemoBatch.connectorStatus(memoNextState());
+        } else if (connectorCmd.tool === 'calendar' && connectorCmd.action === 'list') {
+          const nowMs = Date.now();
+          const span = connectorCmd.when === 'week' ? 7 * 864e5 : 2 * 864e5;
+          const local = [...calendarEvents].filter((e) => Number(e.startAt) >= nowMs - 864e5 && Number(e.startAt) <= nowMs + span).sort((a, b) => a.startAt - b.startAt).slice(0, 15);
+          let googleText = '';
+          const MC = window.MemoConnect; const auth = loadJson(STORAGE_KEYS.googleAuth, {});
+          if (MC?.calendarList && auth.accessToken && Date.now() < (auth.expiresAt || 0)) {
+            try {
+              const gev = await MC.calendarList(auth.accessToken, { maxResults: 15 });
+              const items = Array.isArray(gev) ? gev : (gev?.items || gev?.events || []);
+              if (items.length) googleText = '\n\n**Google Calendar**\n' + items.map((e) => '- ' + (e.summary || e.title || 'Event') + ' — ' + (e.start?.dateTime || e.start?.date || e.startAt || '')).join('\n');
+            } catch (e) { googleText = '\n\nGoogle Calendar: ' + (e.message || 'busy') + ' — reconnect in Settings → Connect.'; }
+          }
+          assistantMsg.content = (local.length ? '**Calendar (' + connectorCmd.when + ')**\n' + local.map((e) => '- ' + e.title + ' — ' + formatDue(e.startAt)).join('\n') : 'No local calendar events for ' + connectorCmd.when + '. Say “add event Dentist tomorrow 9am”.') + googleText;
+        } else if (connectorCmd.tool === 'calendar' && connectorCmd.action === 'create') {
+          assistantMsg.content = window.MemoBatch.approvalText(connectorCmd);
+          if (window.confirm('Create calendar event?\n\n' + connectorCmd.title)) {
+            const MC = window.MemoConnect; const auth = loadJson(STORAGE_KEYS.googleAuth, {});
+            let done = '';
+            if (MC?.calendarCreate && auth.accessToken && Date.now() < (auth.expiresAt || 0)) {
+              try {
+                const start = new Date(Date.now() + (/tomorrow/i.test(connectorCmd.title) ? 864e5 : 36e5));
+                await MC.calendarCreate(auth.accessToken, { approved: true, summary: connectorCmd.title, start: { dateTime: start.toISOString() }, end: { dateTime: new Date(start.getTime() + 36e5).toISOString() } });
+                done = '✅ Created in Google Calendar: ' + connectorCmd.title;
+              } catch (e) { done = 'Google Calendar refused (' + (e.message || 'scope') + ') — reconnect with calendar.events scope. Saved locally instead.'; }
+            }
+            if (!done.startsWith('✅')) {
+              const startAt = Date.now() + (/tomorrow/i.test(connectorCmd.title) ? 864e5 : 36e5);
+              calendarEvents = mergeById([{ id: uid('ev'), title: connectorCmd.title, startAt, endAt: startAt + 36e5 }], calendarEvents, 1000);
+              persistCalendar();
+              done = (done ? done + '\n' : '') + '✅ Saved locally: ' + connectorCmd.title + ' — ' + formatDue(startAt);
+            }
+            assistantMsg.content = done;
+          } else assistantMsg.content += '\n\nNot created — you cancelled.';
+        }
+      } catch (err) { assistantMsg.error = true; assistantMsg.content = '❌ Connector: ' + (err.message || 'failed') + ' — check Settings → Connect, then retry.'; }
+      assistantMsg.pending = false;
+      return;
+    }
+    if (connectorCmd?.tool === 'gmail' && connectorCmd.action === 'send') {
+      assistantMsg.provider = 'Gmail · approval first';
+      assistantMsg.content = window.MemoBatch.approvalText(connectorCmd);
+      if (window.confirm('Send this email?\n\nTo: ' + connectorCmd.to + '\nSubject: ' + connectorCmd.subject)) {
+        try {
+          const MC = window.MemoConnect; const auth = loadJson(STORAGE_KEYS.googleAuth, {});
+          if (!MC?.gmailSend || !auth.accessToken || Date.now() > (auth.expiresAt || 0)) throw new Error('Google not connected or expired — Settings → Connect Google (needs gmail.send scope)');
+          await MC.gmailSend(auth.accessToken, { approved: true, to: connectorCmd.to, subject: connectorCmd.subject, body: connectorCmd.body });
+          assistantMsg.content = '✅ Email sent to ' + connectorCmd.to + ' — ' + connectorCmd.subject;
+        } catch (err) { assistantMsg.error = true; assistantMsg.content = '❌ Gmail send: ' + (err.message || 'failed') + '\nNothing was sent.'; }
+      } else assistantMsg.content += '\n\nNot sent — you cancelled.';
+      assistantMsg.pending = false;
+      return;
+    }
     // v60 Gmail search (only if he connected Google; read-only)
     const gmailMatch = clean.match(/^(?:search\s+)?(?:my\s+)?(?:gmail|email|inbox)(?:\s+for)?[:\s]+(.+)$/i) || clean.match(/^check\s+(?:my\s+)?(?:gmail|email|inbox)\??$/i);
     if (gmailMatch) {
@@ -5625,11 +5715,11 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.pending = false;
       return;
     }
-    const maxCmd = !attached.length ? window.MemoMax?.command(clean) : '';
+    const maxCmd = !attached.length && !isWorstTask ? window.MemoMax?.command(clean) : '';
     if (maxCmd) {
       assistantMsg.agentSteps = window.MemoNext?.planSteps(clean) || [];
       if (maxCmd === 'booking') {
-        const hit = window.MemoMax.bookingAnswer(window.MemoMax.parseBooking(clean));
+        const hit = window.MemoMax.bookingAnswer(window.MemoMax.parseBooking(clean), clean);
         assistantMsg.provider = hit.provider; assistantMsg.content = hit.content; assistantMsg.sources = hit.sources || [];
       } else {
         assistantMsg.provider = 'Memo Max · on this device';
@@ -5639,7 +5729,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.pending = false;
       return;
     }
-    const nextCmd = !attached.length ? window.MemoNext?.command(clean) : '';
+    const nextCmd = !attached.length && !isWorstTask ? window.MemoNext?.command(clean) : '';
     if (nextCmd) {
       assistantMsg.agentSteps = window.MemoNext.planSteps(clean);
       if (nextCmd === 'capabilities') {
@@ -5663,7 +5753,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.pending = false;
       return;
     }
-    const multiParts = !attached.length ? (window.MemoNext?.splitMultiAsk(clean) || []) : [];
+    const multiParts = !attached.length && !isWorstTask ? (window.MemoNext?.splitMultiAsk(clean) || []) : []; // v108 worst never multi-splits
     if (multiParts.length > 1) {
       const toolParts = multiParts.filter((p) => window.MemoWorld?.detect(p) || window.MemoPlugins?.detect(p) || ['local','memory','world'].includes(window.MemoNext.classify(p)) || lookupAirportCode(p)); // classify only: parsing here would create tasks twice
       if (toolParts.length >= 2) {
@@ -5691,7 +5781,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         return;
       }
     }
-    if (!attached.length && window.MemoPlugins?.detect(clean)) {
+    if (!attached.length && !isWorstTask && window.MemoPlugins?.detect(clean)) {
       assistantMsg.provider = 'Memo Plugins · working…';
       if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
       const plugHit = await window.MemoPlugins.answer(clean, { signal: controller.signal });
@@ -5704,7 +5794,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       }
       assistantMsg.notice = 'plugin channel busy — trying web search / free models';
     }
-    if (!attached.length && window.MemoWorld?.detect(clean)) {
+    if (!attached.length && !isWorstTask && window.MemoWorld?.detect(clean)) {
       assistantMsg.provider = 'Memo World · live data…';
       if (activeChatId === targetChatId) updateStreamingNode(assistantMsg);
       const worldHit = await window.MemoWorld.answer(clean, { signal: controller.signal });
@@ -5717,7 +5807,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       }
       assistantMsg.notice = 'live data busy — trying web search / free models';
     }
-    const airportHit = !attached.length ? lookupAirportCode(clean) : null;
+    const airportHit = !attached.length && !isWorstTask ? lookupAirportCode(clean) : null;
     if (airportHit) {
       assistantMsg.provider = 'Memo Knowledge · instant, on this device';
       assistantMsg.content = airportHit;
@@ -8135,7 +8225,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=107','./memo-world.js?v=107','./memo-plugins.js?v=107','./memo-next.js?v=107','./memo-max.js?v=107','./memo-brain.js?v=107','./memo-ops.js?v=107','./memo-plus.js?v=107','./memo-connect.js?v=107','./sherpa-voice.js?v=107'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=108','./memo-world.js?v=108','./memo-plugins.js?v=108','./memo-next.js?v=108','./memo-max.js?v=108','./memo-brain.js?v=108','./memo-ops.js?v=108','./memo-plus.js?v=108','./memo-connect.js?v=108','./sherpa-voice.js?v=108'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -8143,7 +8233,7 @@ function loadLazyModules() {
     for (const src of LAZY_MODULES) {
       await new Promise((resolve) => {
         const s = document.createElement('script');
-        s.src = src; s.async = true; // v107 parallel lazy
+        s.src = src; s.async = true; // v108 parallel lazy
         let done=false; const fin=()=>{if(!done){done=true;resolve();}};
         s.onload = fin; s.onerror = () => { lazyModulesPromise = null; fin(); };
         setTimeout(fin, 8000); // hung module never blocks the rest

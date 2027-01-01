@@ -214,7 +214,7 @@ export function classifyTask(text = '', opts = {}) {
   const explainy = /\b(how does|how do|why does|why do|explain|what is|what are|tell me about|difference between)\b/.test(lower);
   const editFollowUp = /\b(fix it|redo|again|not good|make it|add|remove|change|improve|bigger|smaller|faster|slower|colou?r|zoom|buttons?|properly)\b/.test(lower);
 
-  // v107: non-visual engineering asks are code/complex, never HTML builds.
+  // v108: non-visual engineering asks are code/complex, never HTML builds.
   if (/\b(database schema|schema for|refactor|full[- ]stack|backend|login system|authentication system)\b/.test(lower)) return { tier:'complex', kind:'code', reason:'engineering not build' };
   if (/\b(why is|why does|diagnose|lagging|slow|not working|fix my)\b/.test(lower) && !/\b(build|create|make me|design)\b/.test(lower)) return { tier:'complex', kind:'complex', reason:'diagnosis not build' };
   if (/\b(train|flight|bus).{0,40}\b(time|duration|calculate|calculation)\b/.test(lower)) return { tier:'complex', kind:'reason', reason:'calculation' };
@@ -483,7 +483,7 @@ export function assessAnswerQuality(text = '', task = {}, sourceCount = 0) {
   const kind = task.kind || 'chat';
   const thinAt = ['complex', 'code', 'writing', 'longctx'].includes(kind) ? 350
     : kind === 'browse' ? 120 : task.tier === 'complex' ? 350 : task.tier === 'standard' ? 10 : 0;
-  if (thinAt && s.length < thinAt && !/```/.test(s)) fail(`answer too short/thin for this task (${s.length} chars)`, 20, false); // v107 short correct code ok
+  if (thinAt && s.length < thinAt && !/```/.test(s)) fail(`answer too short/thin for this task (${s.length} chars)`, 20, false); // v108 short correct code ok
   if (/as an ai|i (?:cannot|can't|can not) (?:browse|access|check)|no (?:internet|real-time) (?:access|data|information)|knowledge cutoff/i.test(s)) {
     fail('false capability refusal', 45, true);
   }
@@ -581,6 +581,11 @@ function press(k){if(k==='C'){expr='';history.textContent='';}else if(k==='⌫')
 addEventListener('keydown',e=>{if(/^[0-9.+\\-*/%()]$/.test(e.key))press(e.key.replace('*','×').replace('/','÷').replace('-','−'));if(e.key==='Enter')press('=');if(e.key==='Backspace')press('⌫');if(e.key==='Escape')press('C');});
 show();
 </script></body></html>` };
+  }
+  // v108 physics fallback built-in: worst/physics prompts never dead-end
+  // as Snake or scrap — checked gravity/bounce game from MemoBatch.
+  if (/\bphysics\b/i.test(prompt) && typeof window !== 'undefined' && window.MemoBatch?.physicsGameHtml) {
+    return { title: 'Physics Bounce', html: window.MemoBatch.physicsGameHtml() };
   }
   if (kind === 'game') {
     return { title: 'Snake Game', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snake Game</title>

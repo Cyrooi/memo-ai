@@ -1,4 +1,4 @@
-// Memo Ai v93 — fix-all-at-once: bookings demo/search, connectors,
+// Memo Ai v108 — dated booking deep links + connectors,
 // GitHub agent status, files/photo/voice help, background status.
 // Pure logic, free, no keys, no booking/payment. Mobile-first.
 (function () {
@@ -21,22 +21,22 @@
     var from=cap(fm?fm[1]:'Chennai'), to=cap(fm?fm[2]:'Dubai');
     return {kind:'flights',from:from,to:to,fromCode:codeFor(from),toCode:codeFor(to)};
   }
-  function bookingAnswer(b){
+  function bookingAnswer(b,text){
     if(!b) return null;
+    var links=(window.MemoBatch&&window.MemoBatch.bookingLinks)?window.MemoBatch.bookingLinks(b,text||''):[];
+    var linkText=links.length?links.map(function(l){return '['+l.title+']('+l.url+')';}).join(' · '):'';
     if(b.kind==='hotels'){
-      var q=encodeURIComponent('hotels in '+b.city);
-      return {provider:'Memo Travel · demo search',sources:[{title:'Google Travel hotels',url:'https://www.google.com/travel/search?q='+q},{title:'MakeMyTrip hotels',url:'https://www.makemytrip.com/hotels/'}],
-        content:'🏨 **Hotels in '+b.city+' · '+b.nights+' nights (demo, sample prices)**\n'+
+      return {provider:'Memo Travel · dated deep links',sources:links,
+        content:'🏨 **Hotels in '+b.city+' · '+b.nights+' nights**\n'+
         '- City Centre Hotel — ₹5,499/night · 4.3★ · free cancellation (sample)\n- Palm View Resort — ₹11,999/night · 4.7★ · breakfast (sample)\n- Budget Stay — ₹2,799/night · 4.0★ (sample)\n- Marina Suites — ₹7,299/night · 4.5★ (sample)\n\n'+
-        'Real prices/availability: [Google Travel](https://www.google.com/travel/search?q='+q+') · [MakeMyTrip](https://www.makemytrip.com/hotels/)\n'+
-        'Memo cannot book or pay — no logged-in browser/payment. Tell me dates + guests + budget and I will narrow the shortlist.'};
+        'Real dated prices/availability: '+linkText+'\n'+
+        'Memo cannot book or pay — no logged-in browser/payment. Links already carry your date, nights and guests.'};
     }
-    var fq=encodeURIComponent('flights from '+b.from+' to '+b.to);
-    return {provider:'Memo Travel · demo search',sources:[{title:'Google Flights',url:'https://www.google.com/travel/flights?q='+fq},{title:'MakeMyTrip flights',url:'https://www.makemytrip.com/flights/'}],
-      content:'✈️ **Flights '+b.from+' ('+b.fromCode+') → '+b.to+' ('+b.toCode+') (demo, sample fares)**\n'+
+    return {provider:'Memo Travel · dated deep links',sources:links,
+      content:'✈️ **Flights '+b.from+' ('+b.fromCode+') → '+b.to+' ('+b.toCode+')**\n'+
       '- Morning non-stop — ₹18,499 · 4h 30m (sample)\n- Afternoon 1-stop — ₹15,999 · 6h 10m (sample)\n- Evening non-stop — ₹19,999 · 4h 25m (sample)\n\n'+
-      'Real fares: [Google Flights](https://www.google.com/travel/flights?q='+fq+') · [MakeMyTrip](https://www.makemytrip.com/flights/)\n'+
-      'Memo cannot book or pay — no logged-in browser/payment. Give date + travellers and I will compare options from search.'};
+      'Real dated fares: '+linkText+'\n'+
+      'Memo cannot book or pay — no logged-in browser/payment. Links already carry your date and travellers.'};
   }
   function command(text){
     var t=String(text||'').trim().toLowerCase().replace(/[?.!]+$/,'');
@@ -52,6 +52,7 @@
     state=state||{};
     if(kind==='github') return '🐙 **GitHub agent**\n'+(state.github?'✅ Token saved on this device — star/fork/Actions ask approval each time.':'⚠️ No token yet — Settings → GitHub: paste a fine-grained token (device only, never in repo).')+
       '\nWorks free: read public repos/files/issues, search code, star/fork with approval, Actions status.\nCannot: shell, deploy from phone, or push without your token + approval. Say a repo name to read it.';
+    if(kind==='connectors'&&window.MemoBatch) return window.MemoBatch.connectorStatus(state);
     if(kind==='connectors') return '🔌 **Connectors**\n'+
       '- GitHub: '+(state.github?'✅ connected':'⚠️ add token in Settings')+'\n- Google Gmail/Calendar: '+(state.google?'✅ client ID saved — tap Connect Google':'⚠️ add free Google client ID in Settings, then Connect (read-only)')+
       '\n- Backend publish/sync/push: '+(state.backend?'✅ key saved':'⚠️ optional backend key in Settings')+
@@ -63,5 +64,7 @@
       'Try: **find hotels in Dubai** · **flights Chennai to Dubai** · **github status** · **connectors** · **files help** · **background status** · **self test**\n'+
       'Honest impossible free: logged-in browser/bookings/payments/OTP, Gmail without your Google connect, shell/deploy agent, frontier-model quality every time, unlimited free quota, replacing Muse 100%.';
   }
-  window.MemoMax={parseBooking:parseBooking,bookingAnswer:bookingAnswer,command:command,statusAnswer:statusAnswer,codeFor:codeFor};
+  var api={parseBooking:parseBooking,bookingAnswer:bookingAnswer,command:command,statusAnswer:statusAnswer,codeFor:codeFor};
+  if(typeof window!=='undefined')window.MemoMax=api;
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })();

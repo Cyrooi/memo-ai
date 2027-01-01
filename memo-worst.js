@@ -1,4 +1,4 @@
-// Memo Ai v107 Worst-task engine: pull off hardest tasks with scripts.
+// Memo Ai v108 Worst-task engine: pull off hardest tasks with scripts.
 // JS sandbox (runs on phone) + Python/Pyodide + Rust/WASM guidance +
 // Blood (experimental) + verified builds + 3-checker multi-agent verify.
 (function () {
@@ -31,10 +31,10 @@
   function command(text) {
     var t = String(text || '').trim();
     if (/^\/?(worst|hardcore|worst task|hardest task|languages|scripts)[.!?]?$/i.test(t)) return 'panel';
-    if (/^(worst|hardcore|hardest|impossible task)\s*:\s*\S/i.test(t)) return 'run';
+    if (/^\/?(worst|hardcore|hardest|impossible task)\s*:\s*\S/i.test(t)) return 'run'; // v108: first colon only, inner colons kept
     return '';
   }
-  function taskFrom(text) { return String(text || '').replace(/^(worst|hardcore|hardest|impossible task)\s*:\s*/i, '').trim(); }
+  function taskFrom(text) { return String(text || '').replace(/^\/?(worst|hardcore|hardest|impossible task)\s*:\s*/i, '').trim(); } // v108: never split inner colons/commas/and
   function protocol(task) {
     var c = chooseLanguage(task);
     return 'WORST-TASK PROTOCOL — do this task fully, do not give up, do not shorten:\nTASK: ' + task +
