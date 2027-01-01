@@ -49,6 +49,8 @@
     if (/\d+(?:\.\d+)?\s*[A-Z]{3}\s+(?:to|in)\s+[A-Z]{3}/i.test(s)) return {route:'instant',kind:'currency'};
     if (/weather (?:in|at) [A-Za-z ]+/i.test(s) && s.length<80) return {route:'instant',kind:'weather'};
     if (/^(hi|hello|hey|thanks|thank you|ok|okay)[!. ]*$/i.test(s)) return {route:'instant',kind:'greeting'};
+    if (root.MemoAnim && root.MemoAnim.isPromptRequest(s)) return {route:'instant',kind:'anim'};
+    if (root.MemoAnim && root.MemoAnim.isBigVideo(s)) return {route:'antigravity',kind:'video'};
     if (/^\//.test(s) || /^(power|best|loop|mega|mobile|plugins?|help|settings)$/i.test(s)) return {route:'local',kind:'command'};
     var houseDesign=/\b(house|home|hospital|hotel|school|building|mall)\b/i.test(s)&&/\b(design|layout|interior|floor ?plan|walkthrough|bedroom|kitchen|room|sq ?ft|square feet|3d)\b/i.test(s);
     var explicit3dModel=/\b3d\s+(model|object|scene)\b/i.test(s)&&!/\b(layout|interior|floor ?plan|design|walkthrough)\b/i.test(s);
@@ -61,6 +63,7 @@
     return 'You are Antigravity doing ONE big task for Memo Ai mobile. Do the work fully, test it, then reply with ONLY the final result for the phone chat (no process, no code dump unless the result is a web page).\n' +
       'If the result is visual/interactive (house layout, website, game, design), write ONE self-contained mobile-first HTML file named result.html in the current folder (inline CSS/JS, no external requests, touch-friendly, labels never clipped, works at 390px width) and keep your text reply to a short plain summary.\n' +
       'Rules: free/Pro quota only, nothing paid, never delete features or data, exact subject asked, outstanding quality not basic boxes.\n' +
+      ((kind==='video' && root.MemoAnim) ? root.MemoAnim.briefFor(task) : '') +
       ((kind==='video'||kind==='design'||kind==='website') ? 'Video/design tools brief: Remotion for programmatic video (free for individuals/teams up to 3, renders on laptop/desktop - do not claim phone rendering); Frontend Design skill principles for distinctive non-generic UI; Whisper/sherpa for captions/transcript; Openverse for free sounds/images only with licence + attribution checked per item; PlugKit is PAID social posting ($49/mo Creator, 7-day trial) - catalogue only, never auto-post or start trial without Mukthar approval.\n' : '') +
       '\nTask (' + (kind || 'big') + '):\n' + scrub(task);
   }
@@ -114,5 +117,5 @@
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge poll failed (' + res.status + ')'));
     return data.job;
   }
-  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, PENDING_KEY: PENDING_KEY, version: 'v142' };
+  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, PENDING_KEY: PENDING_KEY, version: 'v143' };
 })(typeof window !== 'undefined' ? window : globalThis);

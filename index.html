@@ -39,8 +39,9 @@
   <script src="./memo-heal.js?v=142"></script>
   <script src="./memo-repair.js?v=142"></script>
   <script src="./memo-antigravity.js?v=142"></script>
-  <script src="./memo-bridge.js?v=142"></script>
-  <script src="./memo-hard.js?v=142"></script>
+  <script src="./memo-bridge.js?v=144"></script>
+  <script src="./memo-hard.js?v=144"></script>
+  <script src="./memo-anim.js?v=144"></script>
   <script src="./memo-infinity.js?v=142"></script>
   <script src="./memo-worst.js?v=142"></script>
   <script src="./memo-batch.js?v=142"></script>
@@ -179,6 +180,11 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
           <span>GitHub Skills</span>
           <span class="nav-count" id="skillsCountBadge">24</span>
+        </button>
+        <button class="nav-item" id="openAnimNavBtn" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>
+          <span>Animation Styles</span>
+          <span class="nav-count">10</span>
         </button>
         <button class="nav-item" data-view="settings" id="navSettings" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -895,6 +901,33 @@
         <div class="skills-cats" id="skillCats" role="tablist" aria-label="Skill categories"></div>
       </div>
       <div class="skills-list" id="skillsList"></div>
+    </div>
+  </dialog>
+
+  <!-- Animation Styles Sheet v144 -->
+  <dialog class="modal sheet-modal" id="animModal" aria-labelledby="animModalTitle">
+    <div class="modal-card sheet-card">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <h2 id="animModalTitle">Animation Styles</h2>
+          <p class="sheet-sub">Pick a style, describe the scene — Memo writes still + motion prompts. Big video goes to Antigravity first.</p>
+        </div>
+        <button class="icon-btn" id="closeAnimModalBtn" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="anim-grid" id="animGrid" role="listbox" aria-label="Animation style"></div>
+      <div class="anim-fields">
+        <label>Scene<input id="animScene" type="text" placeholder="e.g. a cosy bakery at sunrise" autocomplete="off"></label>
+        <label>Character<input id="animCharacter" type="text" placeholder="e.g. a small cat baker, red scarf" autocomplete="off"></label>
+        <label>Action<input id="animAction" type="text" placeholder="e.g. waves and carries a tray of cakes" autocomplete="off"></label>
+      </div>
+      <p class="anim-note" id="animNote">Prompts only here — no fake render. The look needs an image model, then motion.</p>
+      <div class="anim-actions">
+        <button class="btn-secondary" id="animPromptBtn" type="button">Make prompts</button>
+        <button class="btn-primary" id="animVideoBtn" type="button">Big video · Antigravity</button>
+      </div>
     </div>
   </dialog>
 

@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=142';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=142';
 
-const APP_VERSION = 'v142';
+const APP_VERSION = 'v144';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -5594,14 +5594,16 @@ function bridgeApplyJob(chatId, msgId, job) {
 async function bridgePoll(chatId, msgId, jobId) {
   if (bridgePollers.has(jobId)) return; bridgePollers.add(jobId);
   try {
-    for (let i = 0; i < 720; i++) { // up to ~1h while app open; reload resumes
+    let delay = 10000;
+    for (let i = 0; i < 240; i++) { // adaptive KV-saving poll; reload resumes
       const w = getWorkerConfig(); if (!w.key) return;
       let job;
       try { job = await window.MemoBridge.pollJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key, jobId }); }
-      catch { await new Promise((r) => setTimeout(r, 8000)); continue; }
+      catch { await new Promise((r) => setTimeout(r, 60000)); continue; }
       bridgeApplyJob(chatId, msgId, job);
       if (['done','failed','expired'].includes(job.status)) return;
-      await new Promise((r) => setTimeout(r, document.hidden ? 15000 : 5000));
+      await new Promise((r) => setTimeout(r, document.hidden ? 60000 : delay));
+      delay = Math.min(60000, delay * 2);
     }
   } finally { bridgePollers.delete(jobId); }
 }
@@ -5726,6 +5728,9 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     // v142 Antigravity FIRST for all model work when backend configured.
     // Instant whitelist only: Tetris/currency/weather/impossible/numbered/pure greeting.
     const route = (!attached.length && window.MemoBridge?.classifyRoute) ? window.MemoBridge.classifyRoute(clean) : {route:'antigravity',kind:'general'};
+    if (!attached.length && route.kind === 'anim' && window.MemoAnim) {
+      assistantMsg.content = window.MemoAnim.result(clean); assistantMsg.pending = false; return;
+    }
     if (!attached.length && route.route === 'instant' && window.MemoHard) {
       const hard = await window.MemoHard.handle(clean);
       if (hard) { assistantMsg.content = hard.content; if (hard.sources) assistantMsg.sources = hard.sources; assistantMsg.pending = false; return; }
@@ -8401,6 +8406,37 @@ function bindEvents() {
   activeSkillBtn?.addEventListener('click', openSkillsModal);
   clearSkillBtn?.addEventListener('click', () => setActiveSkill(null));
   closeSkillsModalBtn?.addEventListener('click', closeSkillsModal);
+  // v144 Animation Styles picker
+  (() => {
+    const modal = el('animModal'), grid = el('animGrid');
+    if (!modal || !grid || !window.MemoAnim) return;
+    let selected = window.MemoAnim.STYLES[0];
+    const render = () => {
+      grid.innerHTML = window.MemoAnim.STYLES.map(st =>
+        `<button type="button" role="option" aria-selected="${st.id===selected.id}" class="anim-card${st.id===selected.id?' selected':''}" data-anim="${st.id}"><span class="anim-dot" style="background:${st.color}"></span><span class="anim-name">${st.n}. ${st.name}</span><span class="anim-desc">${st.desc}</span></button>`).join('');
+      grid.querySelectorAll('[data-anim]').forEach(b => b.addEventListener('click', () => {
+        selected = window.MemoAnim.STYLES.find(x => x.id === b.dataset.anim) || selected; render();
+      }));
+    };
+    const parts = () => ({
+      scene: el('animScene')?.value.trim() || '',
+      character: el('animCharacter')?.value.trim() || '',
+      action: el('animAction')?.value.trim() || ''
+    });
+    const go = (big) => {
+      const p = parts();
+      const detail = [p.scene && `scene: ${p.scene}`, p.character && `character: ${p.character}`, p.action && `action: ${p.action}`].filter(Boolean).join(' | ');
+      modal.close(); setDrawerOpen(false);
+      sendMessage(big
+        ? `Make a ${selected.name} animated video${detail ? ' — ' + detail : ''}`
+        : `Animation prompt: ${selected.name}${detail ? ' | ' + detail : ''}`);
+    };
+    el('openAnimNavBtn')?.addEventListener('click', () => { setDrawerOpen(false); render(); modal.showModal(); });
+    el('closeAnimModalBtn')?.addEventListener('click', () => modal.close());
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.close(); });
+    el('animPromptBtn')?.addEventListener('click', () => go(false));
+    el('animVideoBtn')?.addEventListener('click', () => go(true));
+  })();
   skillsModal?.addEventListener('click', (e) => {
     if (e.target === skillsModal) closeSkillsModal();
   });
