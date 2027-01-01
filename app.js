@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=142';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=142';
 
-const APP_VERSION = 'v145';
+const APP_VERSION = 'v148';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -2360,7 +2360,7 @@ function renderWorkerStatus(msg = '') {
   const w = getWorkerConfig();
   if (workerUrlInput && !workerUrlInput.value) workerUrlInput.value = w.url;
   if (workerKeyInput && w.key && !workerKeyInput.value) workerKeyInput.placeholder = 'Saved — paste to replace';
-  if (workerStatus) workerStatus.textContent = msg || (w.key ? 'Backend key Saved ✓ on this device (sync/publish/push). NVIDIA needs no backend key.' : 'No backend key needed for NVIDIA — it works with only your NVIDIA key. Add a backend key only for sync/publish/push.');
+  if (workerStatus) workerStatus.textContent = msg || (w.key ? 'Backend key Saved ✓ on this device (Antigravity/sync/publish/push). NVIDIA needs no backend key.' : 'Antigravity not connected on this device yet — tap Connect Antigravity at the top of Settings. (NVIDIA still works with only your NVIDIA key.)');
 }
 let workerAutoSyncTimer = null;
 function scheduleWorkerAutoSync() {
@@ -2414,6 +2414,97 @@ async function publishBuildHtml(code, btn) {
   } finally { if (btn) btn.disabled = false; }
 }
 // v60: voice note record + free transcription (Groq Whisper, Gemini fallback).
+// v148 Ultron hooks: local commands instant; general/news go through
+// normal Memo chat routing (Antigravity first, free fallback) and the
+// final chat answer is spoken. Keys/settings untouched.
+function ultronAsk(text, displayText) {
+  return new Promise((resolve) => {
+    const before = getActiveChat();
+    const beforeIds = new Set((before?.messages || []).map((m) => m.id));
+    let settled = false;
+    const finish = (v) => { if (!settled) { settled = true; clearInterval(poll); resolve(v); } };
+    const started = Date.now();
+    const poll = setInterval(() => {
+      const chat = getActiveChat();
+      const msg = [...(chat?.messages || [])].reverse()
+        .find((m) => m.role === 'assistant' && !beforeIds.has(m.id));
+      if (!msg) { if (Date.now() - started > 15000) finish(''); return; }
+      const bridgeDone = !msg.bridgeJobId || ['done', 'failed', 'expired'].includes(msg.bridgeStatus);
+      if (!msg.pending && bridgeDone && msg.content) {
+        finish(window.MemoUltron.stripForSpeech(msg.content));
+      } else if (msg.bridgeJobId && Date.now() - started > 25000) {
+        finish('Antigravity is working on it inside Memo. The result will appear in your chat — ask me something else meanwhile.');
+      } else if (Date.now() - started > 90000) {
+        finish('Still working — the result will appear in your chat.');
+      }
+    }, 700);
+    sendMessage(text, { displayText: displayText || text }).catch(() => finish(''));
+  });
+}
+function ultronHooks() {
+  return {
+    ask: ultronAsk,
+    weather: async (city) => {
+      try {
+        const hard = await window.MemoHard?.handle('weather in ' + city);
+        return hard?.content ? window.MemoUltron.stripForSpeech(hard.content) : '';
+      } catch { return ''; }
+    },
+    savedCity: () => { try { return localStorage.getItem(window.MemoUltron.CITY_KEY) || ''; } catch { return ''; } },
+    saveCity: (city) => { try { localStorage.setItem(window.MemoUltron.CITY_KEY, city); } catch {} },
+    addReminder: (text, dueAt) => {
+      reminders.unshift({ id: uid('rem'), text, dueAt, fired: false, createdAt: Date.now(), updatedAt: Date.now() });
+      reminders = reminders.slice(0, 100);
+      persistReminders();
+      ensureNotificationPermission();
+    },
+    addNote: (text) => {
+      memos.unshift({ id: uid('memo'), title: text.slice(0, 60), body: text, tags: ['ultron-note'], pinned: false, updatedAt: Date.now() });
+      persistMemos();
+      if (activeView === 'memos') renderMemos();
+    },
+    setTimer: (ms, label) => {
+      const dueAt = Date.now() + ms;
+      reminders.unshift({ id: uid('rem'), text: '⏰ ' + label, dueAt, fired: false, createdAt: Date.now(), updatedAt: Date.now() });
+      reminders = reminders.slice(0, 100);
+      persistReminders();
+      ensureNotificationPermission();
+      setTimeout(() => {
+        showToast('⏰ Timer done: ' + label);
+        if ('speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance('Timer done. ' + label);
+          u.lang = 'en-IN';
+          speechSynthesis.speak(u);
+        }
+      }, ms);
+    },
+    openCamera: () => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.setAttribute('capture', 'environment');
+      input.addEventListener('change', async () => {
+        await handleAttachFiles(input.files);
+        if (pendingFiles.length) showToast('Photo attached — ask Ultron about it, or type your question');
+      });
+      input.click();
+    },
+    describePhoto: async () => {
+      if (!pendingFiles.some((f) => f.imageDataUrl || f.kind === 'Image')) return '';
+      return ultronAsk('Describe this photo in detail and read any text in it.', 'Describe this photo');
+    },
+    transcribeBlob: async (blob) => {
+      const sherpa = window.MemoSherpaVoice;
+      if (sherpa?.status?.().status === 'ready') {
+        const text = sherpa.transcribeSamples(await sherpa.blobToSamples(blob));
+        if (text) return text;
+      }
+      const MP = window.MemoPlus || null;
+      if (!MP?.transcribeVoice) throw new Error('No transcription available — add a free Groq or Gemini key in Settings, or enable sherpa voice.');
+      return MP.transcribeVoice(blob, { groqKey: getProviderKeys('groq')[0] || '', geminiKey: getProviderKeys('google')[0] || '', language: 'en' });
+    }
+  };
+}
 let activeVoiceNote = null;
 async function toggleVoiceNote(btn) {
   const MP = window.MemoPlus || null;
@@ -2461,6 +2552,48 @@ async function workerPairRedeem(code) {
   const res = await fetch(`${w.url}/pair/redeem`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
   const d = await res.json().catch(() => ({})); if (!res.ok || !d.backendKey) throw new Error(d.error || 'Code wrong or expired');
   saveJson(STORAGE_KEYS.worker, { url: d.workerUrl || w.url, key: d.backendKey }); persistKeyVault(); renderWorkerStatus('Paired — backend key Saved ✓ on this device.'); return d;
+}
+// v147 Connect Antigravity: device requests short code, bridge approves in
+// armed window, key returns once over HTTPS and saves to vault/local.
+function renderAntigravityStatus(msg = '') {
+  const elx = document.getElementById('antigravityStatus'); const btn = document.getElementById('connectAntigravityBtn');
+  const w = getWorkerConfig();
+  if (elx) elx.textContent = msg || (w.key ? 'Connected ✓ — Antigravity works inside Memo' : 'Not connected on this device');
+  if (btn) btn.textContent = w.key ? 'Reconnect Antigravity' : 'Connect Antigravity';
+}
+let antigravityPairing = false;
+async function connectAntigravity() {
+  if (antigravityPairing) return;
+  antigravityPairing = true;
+  const codeEl = document.getElementById('antigravityCode');
+  try {
+    renderAntigravityStatus('Requesting pairing code…');
+    const w = getWorkerConfig();
+    const res = await fetch(`${w.url}/pair/request`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.id || !d.token) throw new Error(d.error || `Pairing request failed (${res.status})`);
+    if (codeEl) { codeEl.hidden = false; codeEl.textContent = `Pairing code ${d.code} — waiting for approval… keep Memo open. Expires in 10 minutes.`; }
+    renderAntigravityStatus('Waiting for approval…');
+    const deadline = Date.now() + 10 * 60000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const sr = await fetch(`${w.url}/pair/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, token: d.token }) });
+      const sd = await sr.json().catch(() => ({}));
+      if (sr.status === 410) throw new Error(sd.error || 'Pairing expired — tap Connect again');
+      if (!sr.ok) throw new Error(sd.error || `Pairing check failed (${sr.status})`);
+      if (sd.status === 'approved' && sd.backendKey) {
+        saveJson(STORAGE_KEYS.worker, { url: sd.workerUrl || w.url, key: sd.backendKey });
+        persistKeyVault(); renderWorkerStatus(); renderAntigravityStatus('Connected ✓ — Antigravity works inside Memo');
+        if (codeEl) codeEl.hidden = true;
+        showToast('Antigravity connected ✓');
+        return;
+      }
+    }
+    throw new Error('Approval timed out — tap Connect Antigravity again');
+  } catch (err) {
+    renderAntigravityStatus(err.message || 'Connect failed — try again');
+    showToast(err.message || 'Connect failed');
+  } finally { antigravityPairing = false; }
 }
 function urlBase64ToUint8Array(s) { const pad = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); }
 async function enablePushNotifications() {
@@ -5725,6 +5858,34 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
+    // v147: "swap to antigravity: <task>" stays INSIDE Memo — strip prefix,
+    // route Antigravity first, never external copy-paste instructions.
+    const swapMatch = clean.match(/^\/?(?:swap to antigravity|send to antigravity|antigravity do|use antigravity)[:\s]+([\s\S]+)$/i);
+    if (swapMatch && swapMatch[1].trim()) clean = swapMatch[1].trim();
+    // v148 Ultron typed: "ultron" opens orb; "ultron <command>" runs it
+    // here (local commands instant, rest Antigravity-first via ask hook).
+    const ultronMatch = !attached.length && clean.match(/^(?:hey\s+)?ultron\b[:\s]*([\s\S]*)$/i);
+    if (ultronMatch && window.MemoUltron) {
+      const rest = (ultronMatch[1] || '').trim();
+      if (!rest) {
+        assistantMsg.content = '🔮 **Ultron voice** — tap the orb in the composer or ⋯ Options → Ultron Voice, then speak. Weather, news, reminders, timers, notes, camera, or ask anything. Hands-free loop works while Memo is open; say “stop” to end.';
+        assistantMsg.pending = false;
+        setTimeout(() => window.MemoUltron.open?.(), 350);
+        return;
+      }
+      const ultronCmd = window.MemoUltron.parseCommand(rest);
+      if (ultronCmd.kind === 'general' || ultronCmd.kind === 'news') {
+        clean = rest; // normal routing: Antigravity first, free fallback
+      } else {
+      const out = await window.MemoUltron.execute(ultronCmd, ultronHooks());
+      assistantMsg.content = out.confirm
+        ? '🔮 ' + out.say + '\n\nReply **yes** in Ultron voice, or send it again here to review first — nothing sent/posted/deleted/spent yet.'
+        : '🔮 ' + out.say;
+      assistantMsg.provider = 'Ultron · on this device';
+      assistantMsg.pending = false;
+      return;
+      }
+    }
     // v142 Antigravity FIRST for all model work when backend configured.
     // Instant whitelist only: Tetris/currency/weather/impossible/numbered/pure greeting.
     const route = (!attached.length && window.MemoBridge?.classifyRoute) ? window.MemoBridge.classifyRoute(clean) : {route:'antigravity',kind:'general'};
@@ -5749,7 +5910,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       let w = getWorkerConfig();
       if (!w.key) { try { await restoreKeysFromIdb(); } catch {} w = getWorkerConfig(); }
       if (!w.key) {
-        assistantMsg.notice = 'Antigravity backend not configured on this device — using free fallback (incl. Cohere)';
+        assistantMsg.notice = swapMatch ? 'Antigravity not connected yet — Settings → Connect Antigravity (top), then send again. Free fallback used this time.' : 'Antigravity not connected on this device — Settings → Connect Antigravity. Using free fallback (incl. Cohere)';
       } else {
         assistantMsg.content = '🚀 **Queued for Antigravity**\nWorking inside Memo. Result will appear here in this chat.';
         assistantMsg.bridgeStatus='queued'; assistantMsg.pending=false; persistChats();
@@ -5818,7 +5979,7 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
     else if (!attached.length && window.MemoAntigravity?.command(clean)) {
       const agCmd = window.MemoAntigravity.command(clean);
       const agTask = window.MemoAntigravity.taskFrom(clean);
-      assistantMsg.provider = 'Antigravity plugin · swap partner';
+      assistantMsg.provider = 'Antigravity inside Memo';
       if (agCmd === 'panel') assistantMsg.content = window.MemoAntigravity.panel();
       else if (agCmd === 'swap') {
         const prev = [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.id !== assistantMsg.id && m.content);
@@ -8109,6 +8270,8 @@ function bindEvents() {
       .then(() => showToast('sherpa voice ready — works offline'))
       .catch(() => showToast('sherpa paused — voice still works, tap Enable to resume'));
   });
+  $id('connectAntigravityBtn')?.addEventListener('click', () => connectAntigravity());
+  renderAntigravityStatus();
   $id('pairCreateBtn')?.addEventListener('click', async () => {
     try { const d = await workerPairCreate(); const s = $id('pairStatus'); if (s) s.textContent = `Code ${d.code} — valid 10 min, use once on other device. Treat like a password.`; }
     catch (err) { showToast(err.message || 'Pair failed'); }
@@ -8442,8 +8605,9 @@ function bindEvents() {
     const studioGo = (prefix) => { const idea = el('studioIdea')?.value.trim() || ''; modal.close(); setDrawerOpen(false); sendMessage(prefix + (idea ? ': ' + idea : '')); };
     el('studioBlenderBtn')?.addEventListener('click', () => studioGo('Blender scene'));
     el('studioFilmBtn')?.addEventListener('click', () => studioGo('Film style 8'));
-    el('studioShortsBtn')?.addEventListener('click', () => studioGo('Faceless Shorts'));
   })();
+  // v148 Ultron voice assistant hooks (existing voice upgraded)
+  window.MemoUltron?.init(ultronHooks());
   skillsModal?.addEventListener('click', (e) => {
     if (e.target === skillsModal) closeSkillsModal();
   });

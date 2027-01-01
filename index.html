@@ -39,10 +39,11 @@
   <script src="./memo-heal.js?v=142"></script>
   <script src="./memo-repair.js?v=142"></script>
   <script src="./memo-antigravity.js?v=142"></script>
-  <script src="./memo-bridge.js?v=145"></script>
-  <script src="./memo-hard.js?v=145"></script>
-  <script src="./memo-anim.js?v=145"></script>
-  <script src="./memo-studio.js?v=145"></script>
+  <script src="./memo-bridge.js?v=146"></script>
+  <script src="./memo-hard.js?v=146"></script>
+  <script src="./memo-anim.js?v=146"></script>
+  <script src="./memo-studio.js?v=146"></script>
+  <script src="./memo-ultron.js?v=148"></script>
   <script src="./memo-infinity.js?v=142"></script>
   <script src="./memo-worst.js?v=142"></script>
   <script src="./memo-batch.js?v=142"></script>
@@ -186,6 +187,11 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>
           <span>Animation Styles</span>
           <span class="nav-count">10</span>
+        </button>
+        <button class="nav-item" id="openUltronNavBtn" type="button">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>
+          <span>Ultron Voice</span>
+          <span class="nav-count">voice</span>
         </button>
         <button class="nav-item" data-view="settings" id="navSettings" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -344,6 +350,9 @@
                 autocomplete="off"
                 aria-label="Message Memo Ai"
               ></textarea>
+              <button class="composer-icon-btn ultron-orb-btn" id="ultronBtn" type="button" aria-label="Ultron voice assistant" title="Ultron voice assistant">
+                <span class="ultron-orb-mini" aria-hidden="true"></span>
+              </button>
               <button class="composer-icon-btn" id="voiceInputBtn" type="button" aria-label="Voice dictation" title="Dictate message">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
               </button>
@@ -615,6 +624,12 @@
         <section class="view" id="viewSettings" aria-label="Settings">
           <div class="page-scroll">
             <div class="page-inner settings-stack">
+              <section class="settings-group" id="antigravityCard">
+                <h2 class="settings-heading">🚀 Antigravity</h2>
+                <p class="settings-desc">Antigravity works <strong>inside Memo</strong> — no other app opens. Tap Connect once on this device; approval happens automatically and the result stays in your Memo chat.</p>
+                <div class="settings-actions"><button class="btn-primary" id="connectAntigravityBtn" type="button">Connect Antigravity</button><span class="test-feedback" id="antigravityStatus" role="status" aria-live="polite">Checking…</span></div>
+                <p class="settings-desc" id="antigravityCode" hidden></p>
+              </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Quick access</h2>
                 <p class="settings-desc">Jump to your chats, saved memos, skills, or appearance.</p>
@@ -781,7 +796,7 @@
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Backend sync / publish / push (optional)</h2>
-                <p class="settings-desc"><strong>NVIDIA needs no backend key</strong> — with only your NVIDIA key in Key Pool above, Memo routes it through the free Worker proxy automatically. A backend key is needed <strong>only for sync, publish and push</strong>. If you add one, it autosaves on this device only, is never in the app code/repo, and is excluded from backup export.</p>
+                <p class="settings-desc"><strong>NVIDIA needs no backend key</strong> — with only your NVIDIA key in Key Pool above, Memo routes it through the free Worker proxy automatically. A backend key is needed for <strong>Antigravity, sync, publish and push</strong> — use <strong>Connect Antigravity</strong> at the top of Settings, no pasting needed. If you add one, it autosaves on this device only, is never in the app code/repo, and is excluded from backup export.</p>
                 <div class="field"><label for="workerUrlInput">Worker URL</label><input id="workerUrlInput" type="url" inputmode="url" value="https://memo-ai-nvidia-proxy.mukthu-j.workers.dev" autocomplete="off"></div>
                 <div class="field"><label for="workerKeyInput">Backend key (local only)</label>
                   <div class="password-wrap"><input id="workerKeyInput" type="password" placeholder="Your MEMO_API_KEY" autocomplete="off"><button class="text-btn toggle-secret" type="button" data-target="workerKeyInput">Show</button></div>
@@ -926,11 +941,10 @@
       </div>
       <p class="anim-note" id="animNote">Prompts only here — no fake render. The look needs an image model, then motion.</p>
       <div class="anim-fields" id="studioBox">
-        <label>Studio — Blender / film / Shorts<input id="studioIdea" type="text" placeholder="e.g. a cat learns to bake" autocomplete="off"></label>
+        <label>Studio — Blender / film<input id="studioIdea" type="text" placeholder="e.g. a cat learns to bake" autocomplete="off"></label>
         <div class="anim-actions">
           <button class="btn-secondary" id="studioBlenderBtn" type="button">Blender scene</button>
           <button class="btn-secondary" id="studioFilmBtn" type="button">Explainer film</button>
-          <button class="btn-secondary" id="studioShortsBtn" type="button">Faceless Shorts</button>
         </div>
         <p class="anim-note">Film styles: Paper Cutout · Whiteboard Sketch · Neon Grid · Isometric World · Kinetic Type · Data Story · Photo Collage · Gradient Flow · Blueprint · Felt Puppet. Render/edit in Muse or laptop — Memo plans it.</p>
       </div>
@@ -938,6 +952,38 @@
         <button class="btn-secondary" id="animPromptBtn" type="button">Make prompts</button>
         <button class="btn-primary" id="animVideoBtn" type="button">Big video · Antigravity</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Ultron Voice Sheet v148 -->
+  <dialog class="modal sheet-modal" id="ultronModal" aria-labelledby="ultronTitle">
+    <div class="modal-card sheet-card ultron-card">
+      <div class="sheet-grabber" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <h2 id="ultronTitle">Ultron</h2>
+          <p class="sheet-sub">Voice assistant — Antigravity first, free fallback. Works while Memo is open.</p>
+        </div>
+        <button class="icon-btn" id="closeUltronBtn" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="ultron-stage">
+        <button class="ultron-orb" id="ultronOrb" type="button" data-state="idle" aria-label="Ultron voice — tap and speak">
+          <span class="ultron-orb-core" aria-hidden="true"></span>
+        </button>
+        <p class="ultron-status" id="ultronStatus" role="status" aria-live="polite">Tap the orb and speak</p>
+        <p class="ultron-heard" id="ultronHeard"></p>
+        <p class="ultron-answer" id="ultronAnswer">Try: “weather in Chennai”, “remind me to call home in 30 minutes”, “latest news”, or ask anything.</p>
+      </div>
+      <label class="ultron-handsfree" for="ultronHandsFree">
+        <input id="ultronHandsFree" type="checkbox">
+        <span>Hands-free loop while this page is open — say “stop” to end</span>
+      </label>
+      <div class="anim-actions">
+        <button class="btn-secondary" id="ultronStopBtn" type="button">Stop</button>
+      </div>
+      <p class="anim-note">Send / post / delete / spend always ask yes or no first. Ultron can’t control your phone or other apps — it will say so and offer an alternative.</p>
     </div>
   </dialog>
 

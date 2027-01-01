@@ -26,7 +26,7 @@
     { id: "video", name: "AI Film Director", status: "installed", cmd: "video director: <idea>", does: "Shot list: HyperFrames / nightfall / storytime, mobile 9:16" },
     { id: "githubmap", name: "GitHub Map", status: "installed", cmd: "github map <repo url>", does: "Repo-as-map + digest links, read-only" },
     { id: "bla", name: "BLA Protect App", status: "installed", cmd: "protect app", does: "Anti-clone / launch protection checklist" },
-    { id: "antigravity", name: "Antigravity Swap", status: "installed", cmd: "swap to antigravity: <task>", does: "Handoff when Memo fails, fallback back when it fails" },
+    { id: "antigravity", name: "Antigravity inside Memo", status: "installed", cmd: "send task in chat (Antigravity first)", does: "Runs inside Memo; Settings → Connect Antigravity once per device" },
     { id: "xtool", name: "xtool / OpenWA-OTP / Wan2.2 / ComfyUI", status: "catalogue", cmd: "plugin xtool", does: "Heavy/desktop/GPU or unofficial — not installed on phone, honest" },
   ];
 

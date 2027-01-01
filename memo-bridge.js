@@ -79,7 +79,7 @@
     return '🚀 **Antigravity** — ' + job.status;
   }
   function setupText() {
-    return '🚀 **Big work goes to Antigravity alone**\nBackend is connecting inside Memo. Send again in a moment — no free model will attempt this big work.';
+    return '🚀 **Connect Antigravity first**\nSettings → Connect Antigravity (top of Settings), then send again. It works inside Memo — no other app opens.';
   }
   function resultContent(job) {
     var r = (job && job.result) || {};
@@ -118,5 +118,5 @@
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge poll failed (' + res.status + ')'));
     return data.job;
   }
-  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, PENDING_KEY: PENDING_KEY, version: 'v145' };
+  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, PENDING_KEY: PENDING_KEY, version: 'v148' };
 })(typeof window !== 'undefined' ? window : globalThis);

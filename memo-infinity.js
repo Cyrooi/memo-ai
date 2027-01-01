@@ -70,7 +70,7 @@
       (errorText ? ' (' + String(errorText).slice(0, 140) + ')' : '') + '.\n' +
       'Free quota is finite, so Memo pauses instead of burning it forever. Next steps, pick one:\n' +
       '- Say **retry** in a few minutes (cooldowns clear automatically)\n' +
-      '- Say **swap to antigravity: ' + String(task || '').slice(0, 120) + '** — your Antigravity AI Pro does it\n' +
+      '- Send inside Memo to Antigravity: ' + String(task || '').slice(0, 120) + '** — your Antigravity AI Pro does it\n' +
       '- Ask a local question (weather, currency, airport, tasks, memos) — those work offline.';
   }
   var api = { MAX_ROUNDS: MAX_ROUNDS, familyOf: familyOf, interleaveFamilies: interleaveFamilies,
