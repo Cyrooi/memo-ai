@@ -399,9 +399,15 @@
     paras.forEach(function(para,pi){
       // Pack whole sentences up to cap: fewer API calls, natural flow.
       var units=[];
+      // v170: first chunk small (<=160) so natural voice starts fast;
+      // remaining chunks pack to cap for fewer API calls.
+      var firstCap=(pi===0)?Math.min(cap,160):cap;
       chunkSpeech(para,cap).forEach(function(u){
         var last=units[units.length-1];
-        if(last&&(last+' '+u).length<=cap)units[units.length-1]=last+' '+u; else units.push(u);
+        var lim=(pi===0&&units.length<=1)?firstCap:cap;
+        if(last&&(last+' '+u).length<=lim)units[units.length-1]=last+' '+u;
+        else if(pi===0&&!units.length&&u.length>firstCap){ var head=chunkSpeech(u,firstCap); units.push(head[0]); var rest=u.slice(head[0].length).trim(); if(rest)units.push(rest); }
+        else units.push(u);
       });
       units.forEach(function(part,i){
         var lastPara=pi===paras.length-1, lastPart=i===units.length-1;
@@ -761,7 +767,7 @@
     estimateSpeechMs: estimateSpeechMs, voiceTransition: voiceTransition, chunkScript: chunkScript,
     naturalVoiceFor: naturalVoiceFor, geminiTtsRequest: geminiTtsRequest, groqTtsRequest: groqTtsRequest,
     extractGeminiAudio: extractGeminiAudio, pcmToWavBytes: pcmToWavBytes, ttsCacheKey: ttsCacheKey,
-    ttsErrorAction: ttsErrorAction, version: 'v169'
+    ttsErrorAction: ttsErrorAction, version: 'v170'
   };
 
   // ---------- Browser UI (skipped in Node tests) ----------

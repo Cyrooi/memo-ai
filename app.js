@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=169';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=170';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=169';
+} from './web-tools.js?v=170';
 import {
   runPython,
   extractPdfText,
@@ -134,13 +134,22 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=169';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=169';
+} from './agent-tools.js?v=170';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=170';
 
-const APP_VERSION = 'v169';
+const APP_VERSION = 'v170';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
+// v170: never serve/store stale or personal answers from cache.
+function isCacheableQuestion(q) {
+  const t = String(q || '').toLowerCase();
+  if (!t || t.length > 220) return false;
+  if (/\b(today|tomorrow|yesterday|tonight|now|current|currently|latest|recent|news|weather|price|prices|rate|rates|score|match|live|stock|gold|petrol|diesel|exchange|flight|train|bus|traffic|president|prime minister|chief minister|\bpm\b|\bcm\b|age of|how old|date|time|day is|version|release|launch|election|result|results|winner|open now|closed|timing|schedule)\b/.test(t)) return false;
+  if (/\b(my|mine|me|i am|i'm|remember|near me|nearby|here)\b/.test(t)) return false;
+  return true;
+}
+window.MemoCacheGuard = { isCacheableQuestion };
 const CACHE_VERSION_KEY = 'memo-ai:cacheVersion';
 function invalidateStaleCaches(storage) {
   try {
@@ -1553,7 +1562,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=169' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=170' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2224,7 +2233,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=169' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=170' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -4479,8 +4488,11 @@ function trimOldestImageDataUrls() {
   return false;
 }
 
-function persistChats() {
-  try { const last=[...chats].sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))[0]; localStorage.setItem('memo-ai:v67:ideasMeta', JSON.stringify({chats:chats.length,lastTitle:last?.title||'',hasBuild:!!last?.messages?.some(m=>m.role==='assistant'&&/```html/.test(m.content||'')),openTasks:tasks.filter(t=>!t.done).length})); } catch {}
+let persistChatsTimer = 0;
+let lastIdeasMeta = '';
+function persistChatsNow() {
+  if (persistChatsTimer) { clearTimeout(persistChatsTimer); persistChatsTimer = 0; }
+  try { const last=[...chats].sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0))[0]; const meta=JSON.stringify({chats:chats.length,lastTitle:last?.title||'',hasBuild:!!last?.messages?.some(m=>m.role==='assistant'&&/```html/.test(m.content||'')),openTasks:tasks.filter(t=>!t.done).length}); if(meta!==lastIdeasMeta){lastIdeasMeta=meta;localStorage.setItem('memo-ai:v67:ideasMeta', meta);} } catch {}
   try {
     localStorage.setItem(STORAGE_KEYS.chats, JSON.stringify(chats));
     return;
@@ -4499,6 +4511,17 @@ function persistChats() {
     return false;
   }
 }
+// v170: coalesce chat saves. Stringifying every chat on every update was
+// main-thread jank on iPhone; batch within 250ms, flush on hide/pagehide.
+function persistChats(immediate) {
+  if (immediate) return persistChatsNow();
+  if (persistChatsTimer) return true;
+  persistChatsTimer = setTimeout(() => { persistChatsTimer = 0; persistChatsNow(); }, 250);
+  return true;
+}
+window.__memoFlushChats = persistChatsNow;
+document.addEventListener('visibilitychange', () => { if (document.hidden) persistChatsNow(); });
+window.addEventListener('pagehide', () => persistChatsNow());
 
 async function blobToCompactDataUrl(blob, maxDim = 512, quality = 0.78) {
   try {
@@ -5983,6 +6006,16 @@ function bridgeResumeOnce() {
   }
 }
 
+// v170: keep screen awake during a job so iOS sleep doesn't stall polling.
+let memoWakeLock = null;
+async function acquireWakeLock() {
+  try { if ('wakeLock' in navigator && !memoWakeLock) { memoWakeLock = await navigator.wakeLock.request('screen'); memoWakeLock.addEventListener?.('release', () => { memoWakeLock = null; }); } } catch {}
+}
+function releaseWakeLock() { try { memoWakeLock?.release(); } catch {} memoWakeLock = null; }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && activeAbortController) acquireWakeLock(); });
+// v170: honest offline/online recovery — resume Antigravity polling on reconnect.
+window.addEventListener('offline', () => { persistChatsNow(); showToast('Offline — local tools still work, queued work resumes when you reconnect'); });
+window.addEventListener('online', () => { showToast('Back online — resuming'); try { bridgeResumeOnce(); } catch {} });
 async function sendMessage(text, { allowStop = false, displayText = '', bridgeFallback = null } = {}) {
   if (activeAbortController) {
     if (allowStop) {
@@ -6041,7 +6074,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     chat.messages.push(userMsg, assistantMsg);
   }
   chat.updatedAt = Date.now();
-  persistChats();
+  persistChats(true);
   renderChatList();
   shouldAutoScroll = true;
   renderMessages();
@@ -6062,6 +6095,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
 
   const controller = new AbortController();
   activeAbortController = controller;
+  acquireWakeLock();
   try {
     const early = classifyTask(clean, { hasImages: attached.some((f) => f.imageDataUrl) });
     theme()?.taskStarted(early.kind, clean);
@@ -6491,7 +6525,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     // v75: knowledge pack only when format fits. Format/multi-part asks
     // (5 lines, then fact, list, table) go to a model that can obey format.
     const formatAsk = /\b\d+\s*(lines?|words?|points?|bullets?|sentences?|paragraphs?)\b|\bthen\b|\balso\b|amazing fact|\blist\b|\btable\b|step by step/i.test(clean);
-    if (!attached.length && !formatAsk && clean.length <= 220 && !/\b(today|latest|news|price|weather|now)\b/i.test(clean)) {
+    if (!attached.length && !formatAsk && clean.length <= 220 && isCacheableQuestion(clean)) {
       try {
         const hit = window.MemoKnowledge?.lookup(clean);
         if (hit && hit.score >= 10) {
@@ -6503,7 +6537,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
         const cache = isBuildPrompt(clean) ? {} : loadJson(ANSWER_CACHE_KEY, {});
         const key = clean.toLowerCase().replace(/\s+/g, ' ').trim();
         const cached = cache[key];
-        if (cached && cached.v === APP_VERSION && !isBuildPrompt(clean) && Date.now() - cached.at < 7 * 864e5) {
+        if (cached && cached.v === APP_VERSION && !isBuildPrompt(clean) && Date.now() - cached.at < 2 * 864e5) {
           assistantMsg.provider = 'Memo cache · instant';
           assistantMsg.content = cached.text;
           assistantMsg.pending = false;
@@ -6802,7 +6836,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     }
     if (numberedLive?.parts?.length && assistantMsg.content && window.MemoWorld?.repairNumberedLiveAnswer) assistantMsg.content = window.MemoWorld.repairNumberedLiveAnswer(assistantMsg.content, numberedLive);
     try {
-      if (assistantMsg.qualityState === 'passed' && assistantMsg.content && !assistantMsg.sources?.length && clean.length <= 220 && !isBuildPrompt(clean)) {
+      if (assistantMsg.qualityState === 'passed' && assistantMsg.content && assistantMsg.content.length >= 20 && assistantMsg.content.length <= 4000 && !assistantMsg.sources?.length && clean.length <= 220 && !isBuildPrompt(clean) && isCacheableQuestion(clean)) {
         const cache = loadJson(ANSWER_CACHE_KEY, {});
         cache[clean.toLowerCase().replace(/\s+/g, ' ').trim()] = { text: assistantMsg.content, at: Date.now(), v: APP_VERSION };
         const keys = Object.keys(cache);
@@ -6858,7 +6892,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     assistantMsg.elapsedMs = Math.round(performance.now() - sendStartedAt);
     if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
     if (renderRaf) { cancelAnimationFrame(renderRaf); renderRaf = 0; }
-    if (activeAbortController === controller) activeAbortController = null;
+    if (activeAbortController === controller) { activeAbortController = null; releaseWakeLock(); }
     sendBtn.classList.remove('streaming');
     sendBtn.dataset.empty = messageInput.value.trim().length === 0 && pendingFiles.length === 0 ? 'true' : 'false';
     sendBtn.setAttribute('aria-label', 'Send message');
@@ -8746,6 +8780,14 @@ function bindEvents() {
     setTimeout(() => location.replace(`${location.pathname}?reset=1`), 200);
   });
 
+  el('clearCachesBtn')?.addEventListener('click', async () => {
+    // v170: safe caches only — chats, memos and keys are never touched.
+    try { Object.keys(localStorage).filter((k) => k.includes(':answerCache')).forEach((k) => localStorage.removeItem(k)); } catch {}
+    try { const keys = await caches.keys(); await Promise.all(keys.filter((k) => k === 'memo-tts-cache' || k.startsWith('memo-shell-')).map((k) => caches.delete(k))); } catch {}
+    showToast('Caches cleared — chats and keys kept');
+    try { renderStorageUsage(); } catch {}
+  });
+
   clearAllDataBtn.addEventListener('click', () => {
     if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns, bills, Life Hub (journal/shopping/wishlist/ideas/decisions/inventory/travel/groups) and saved GitHub/Worker tokens on this device? Your Key Pool API keys stay saved — you never have to re-enter them.')) return;
     chats = [];
@@ -8970,7 +9012,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=169','./memo-world.js?v=169','./memo-plugins.js?v=169','./memo-next.js?v=169','./memo-max.js?v=169','./memo-brain.js?v=169','./memo-ops.js?v=169','./memo-plus.js?v=169','./memo-connect.js?v=169','./sherpa-voice.js?v=169'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=170','./memo-world.js?v=170','./memo-plugins.js?v=170','./memo-next.js?v=170','./memo-max.js?v=170','./memo-brain.js?v=170','./memo-ops.js?v=170','./memo-plus.js?v=170','./memo-connect.js?v=170','./sherpa-voice.js?v=170'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
