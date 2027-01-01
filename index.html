@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=69">
+  <link rel="manifest" href="./manifest.webmanifest?v=70">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=69">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=69">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=69">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=70">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=70">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=70">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -25,9 +25,9 @@
   <link rel="preconnect" href="https://oai.endpoints.kepler.ai.cloud.ovh.net" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
-  <link rel="stylesheet" href="./styles.css?v=69">
+  <link rel="stylesheet" href="./styles.css?v=70">
   <script>
   // v69 ?reset=1 recovery: clear service worker + caches ONLY.
   // Chats/keys in localStorage/IndexedDB are preserved. Runs before app code
@@ -37,7 +37,54 @@
     if(q.get('reset')!=='1')return;
     if(sessionStorage.getItem('memo-ai:reset-done')==='1'){location.replace(location.pathname+'?safe=1');return;}
     sessionStorage.setItem('memo-ai:reset-done','1');
-    document.documentElement.innerHTML='<head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Memo Ai</title></head><body style="font-family:system-ui;padding:24px"><h1>Refreshing Memo Ai…</h1><p>Clearing app cache. Your chats and keys stay on this device.</p></body>';
+    document.documentElement.innerHTML='<head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Memo Ai</title>  <script>
+  // v70 exact-error banner: never hang silently. Shows the real error + recovery.
+  window.__memoErrors=[];
+  function __memoShowError(msg){
+    try{localStorage.setItem('memo-ai:last-error',String(msg).slice(0,500))}catch(e){}
+    function draw(){
+      if(document.getElementById('memoErrorBanner'))return;
+      var d=document.createElement('div');d.id='memoErrorBanner';
+      d.style.cssText='position:fixed;inset:12px 12px auto 12px;z-index:10000;background:#7f1d1d;color:#fff;padding:14px;border-radius:16px;font:14px system-ui;box-shadow:0 8px 30px rgba(0,0,0,.4);word-break:break-word';
+      d.innerHTML='<b>Memo hit an error.</b><div style="margin:8px 0;opacity:.92"></div><button id="memoErrSafe" style="padding:10px 14px;border-radius:10px;border:0;margin-right:8px">Open Safe Mode</button><button id="memoErrReset" style="padding:10px 14px;border-radius:10px;border:0;margin-right:8px">Reset cache</button><button id="memoErrClose" style="padding:10px 14px;border-radius:10px;border:0">Dismiss</button>';
+      d.children[1].textContent=String(msg).slice(0,300);
+      document.body.appendChild(d);
+      document.getElementById('memoErrSafe').onclick=function(){location.replace(location.pathname+'?safe=1')};
+      document.getElementById('memoErrReset').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1')};
+      document.getElementById('memoErrClose').onclick=function(){d.remove()};
+    }
+    if(document.body)draw();else document.addEventListener('DOMContentLoaded',draw);
+  }
+  window.addEventListener('error',function(e){
+    var m=(e.message||'Script error')+(e.filename?' @ '+String(e.filename).split('/').pop()+':'+(e.lineno||'?'):'');
+    window.__memoErrors.push(m);
+    // Resource load failures (img/script) also fire here; only banner real JS errors pre-ready.
+    if(!window.__memoReady && e.message)__memoShowError(m);
+  },true);
+  window.addEventListener('unhandledrejection',function(e){
+    var m='Unhandled: '+((e.reason&&e.reason.message)||e.reason||'promise rejected');
+    window.__memoErrors.push(m);
+    if(!window.__memoReady)__memoShowError(m);
+  });
+  </script>
+  <script>
+  // v70 phone recovery: if previous launch never became ready (hang/crash),
+  // this launch auto-enters Safe Mode and clears SW+caches in background.
+  // Chats/keys preserved. Flag is cleared by app.js the moment chat is ready,
+  // so a normal close never triggers this.
+  (function(){
+    try{
+      var prev=localStorage.getItem('memo-ai:boot-incomplete');
+      if(prev && !new URLSearchParams(location.search).has('safe')){
+        sessionStorage.setItem('memo-ai:auto-safe','1');
+        if(window.caches)caches.keys().then(function(ks){ks.forEach(function(k){if(k!=='memo-sherpa-engine')caches.delete(k)})}).catch(function(){});
+        if(navigator.serviceWorker)navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()})}).catch(function(){});
+      }
+      localStorage.setItem('memo-ai:boot-incomplete',String(Date.now()));
+    }catch(e){}
+  })();
+  </script>
+</head><body style="font-family:system-ui;padding:24px"><h1>Refreshing Memo Ai…</h1><p>Clearing app cache. Your chats and keys stay on this device.</p></body>';
     (async function(){
       try{if(window.caches){var ks=await caches.keys();await Promise.all(ks.map(function(k){return caches.delete(k)}))}}catch(e){}
       try{if(navigator.serviceWorker){var rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(function(r){return r.unregister()}))}}catch(e){}
@@ -864,18 +911,13 @@
     if(window.__memoReady)return;
     var d=document.createElement('div');d.id='memoWatchdog';
     d.style.cssText='position:fixed;inset:auto 12px 12px 12px;z-index:9999;background:#111;color:#fff;padding:14px;border-radius:16px;font:14px system-ui;box-shadow:0 8px 30px rgba(0,0,0,.35)';
-    d.innerHTML='<b>Memo is taking too long to start.</b><div style="margin:8px 0;opacity:.85">Safe mode skips previews and background work for one launch. Your chats and keys stay.</div><button id="memoSafeBtn" style="padding:10px 14px;border-radius:10px;border:0;margin-right:8px">Open Safe Mode</button><button id="memoResetBtn" style="padding:10px 14px;border-radius:10px;border:0">Reset cache</button>';
+    d.innerHTML='<b>Memo is taking too long to start.</b>'+(window.__memoErrors&&window.__memoErrors.length?'<div style="margin:8px 0;opacity:.92">'+String(window.__memoErrors[0]).slice(0,200).replace(/</g,'&lt;')+'</div>':'')+<div style="margin:8px 0;opacity:.85">Safe mode skips previews and background work for one launch. Your chats and keys stay.</div><button id="memoSafeBtn" style="padding:10px 14px;border-radius:10px;border:0;margin-right:8px">Open Safe Mode</button><button id="memoResetBtn" style="padding:10px 14px;border-radius:10px;border:0">Reset cache</button>';
     document.body.appendChild(d);
     document.getElementById('memoSafeBtn').onclick=function(){location.replace(location.pathname+'?safe=1');};
     document.getElementById('memoResetBtn').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1');};
-  },8000);
+  },5000);
   </script>
-  <script src="./memo-brain.js?v=69"></script>
-  <script src="./memo-ops.js?v=69"></script>
-  <script src="./memo-plus.js?v=69"></script>
-  <script src="./memo-connect.js?v=69"></script>
-  <script src="./sherpa-voice.js?v=69"></script>
-  <script src="./memo-theme.js?v=69"></script>
-  <script type="module" src="./app.js?v=69"></script>
+  <script src="./memo-theme.js?v=70"></script>
+  <script type="module" src="./app.js?v=70"></script>
 </body>
 </html>

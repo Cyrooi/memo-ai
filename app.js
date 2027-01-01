@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=69';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=70';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=69';
+} from './web-tools.js?v=70';
 import {
   runPython,
   extractPdfText,
@@ -134,11 +134,11 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=69';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=69';
+} from './agent-tools.js?v=70';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=70';
 
-const APP_VERSION = 'v69';
-const SAFE_MODE = new URLSearchParams(location.search).has('safe');
+const APP_VERSION = 'v70';
+const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
 const SW_RELOAD_GUARD_KEY = 'memo-ai:reloaded-version';
@@ -319,7 +319,25 @@ const DEFAULT_SETTINGS = {
 
 // State
 let chats = loadJson(STORAGE_KEYS.chats, []);
+if (!Array.isArray(chats)) chats = [];
+{
+  // v70: drop/quarantine malformed chats, cap runaway history for startup.
+  const good = [], bad = [];
+  for (const c of chats) {
+    if (c && typeof c === 'object' && Array.isArray(c.messages)) {
+      c.messages = c.messages.filter((m) => m && typeof m === 'object' && typeof m.content === 'string').slice(-500);
+      good.push(c);
+    } else bad.push(c);
+  }
+  if (bad.length) {
+    try { localStorage.setItem(STORAGE_KEYS.chats + ':quarantine:' + Date.now(), JSON.stringify(bad).slice(0, 200000)); } catch {}
+    (window.__memoQuarantined = window.__memoQuarantined || []).push(STORAGE_KEYS.chats + ' (' + bad.length + ' malformed)');
+  }
+  chats = good.slice(0, 300);
+}
 let memos = loadJson(STORAGE_KEYS.memos, []);
+if (!Array.isArray(memos)) memos = [];
+memos = memos.filter((m) => m && typeof m === 'object').slice(0, 500);
 // Muse-style long-term memory: explicit facts/preferences, stored only on this device
 let memories = loadJson(STORAGE_KEYS.memories, []);
 if (!Array.isArray(memories)) memories = [];
@@ -682,10 +700,21 @@ function uid(prefix = 'id') {
 }
 
 function loadJson(key, fallback) {
+  let raw = null;
+  try { raw = localStorage.getItem(key); } catch { return fallback; }
+  if (!raw) return fallback;
   try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
+    return JSON.parse(raw);
+  } catch (err) {
+    // v70 quarantine: corrupt saved data must never hang/crash startup.
+    // Keep a copy under a quarantine key (recoverable), clear the bad key,
+    // start that slice fresh, and tell the user exactly what happened.
+    try {
+      localStorage.setItem(key + ':quarantine:' + Date.now(), raw.slice(0, 200000));
+      localStorage.removeItem(key);
+    } catch {}
+    (window.__memoQuarantined = window.__memoQuarantined || []).push(key);
+    if (window.__memoShowError) window.__memoShowError('Saved data was corrupt and quarantined: ' + key + ' (' + (err.message || err) + '). Memo started that part fresh; your other chats/keys are untouched.');
     return fallback;
   }
 }
@@ -1161,7 +1190,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=69' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=70' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1818,7 +1847,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=69' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=70' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3720,7 +3749,8 @@ function renderChatList() {
     archivedChatsBtn.textContent = showArchivedChats ? '← Active chats' : `Archived (${archivedCount})`;
     archivedChatsBtn.setAttribute('aria-pressed', String(showArchivedChats));
   }
-  const rows = searchChats(chats, chatSearchQuery, { archived: showArchivedChats });
+  const allRows = searchChats(chats, chatSearchQuery, { archived: showArchivedChats });
+  const rows = allRows.slice(0, 50); // v70: cap startup DOM
   if (!rows.length) {
     chatList.innerHTML = `<div style="padding:8px;font-size:0.84rem;color:var(--ink-subtle);">${chatSearchQuery ? 'No chats match your search' : showArchivedChats ? 'No archived chats' : 'No conversations yet'}</div>`;
     return;
@@ -3833,7 +3863,7 @@ function renderProactiveHome() {
 // v58 lag fix: render only the latest window of a long chat; older
 // messages (and their previews/markdown) mount only on demand.
 let renderAllMessagesForChatId = '';
-const MESSAGE_RENDER_WINDOW = 60;
+const MESSAGE_RENDER_WINDOW = 30;
 function renderMessages() {
   const chat = getActiveChat();
   const hasMsgs = chat && chat.messages.length > 0;
@@ -3952,7 +3982,7 @@ function showTapToLoadPreview(box, code) {
   box.appendChild(btn);
 }
 function maybeMountPreview(box, code) {
-  if (SAFE_MODE || String(code || '').length > 25000 || mountedPreviewCount >= 2) { showTapToLoadPreview(box, code); return; }
+  if (SAFE_MODE || String(code || '').length > 8000 || mountedPreviewCount >= 1) { showTapToLoadPreview(box, code); return; }
   mountHtmlPreview(box, code);
 }
 function observeHtmlPreview(box, code) {
@@ -6773,7 +6803,7 @@ function bindEvents() {
   });
   $id('enableSherpaBtn')?.addEventListener('click', async () => {
     const status = $id('sherpaStatus');
-    if (!window.MemoSherpaVoice) { showToast('sherpa voice module not loaded'); return; }
+    if (!window.MemoSherpaVoice) { showToast('Loading voice module…'); await loadLazyModules(); if (!window.MemoSherpaVoice) { showToast('Voice module failed to load — check connection'); return; } }
     if (!window.confirm('Voice works instantly now on mobile data. Also download sherpa-onnx (~44 MB once, resumable in background) so voice later works offline?')) return;
     showToast('Voice ready now — sherpa downloading in background');
     window.MemoSherpaVoice.enable((m) => { if (status) status.textContent = m; })
@@ -6988,7 +7018,7 @@ function bindEvents() {
     if (swRegistration?.waiting) {
       swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
     }
-    requestAppUpdateReload(pendingUpdateVersion, { force: true });
+    location.reload(); // user tapped Update — only reload path left in v70
   });
 
   resetCacheBtn.addEventListener('click', () => {
@@ -7085,131 +7115,16 @@ function bindEvents() {
   skillSearchInput?.addEventListener('input', renderSkillsList);
 }
 
-// Mobile PWA auto-update helpers
-function isUserBusyForReload() {
-  return (
-    Boolean(activeAbortController) ||
-    Boolean(memoAiAbortController) ||
-    Boolean(memoModal?.open) ||
-    messageInput.value.trim().length > 0 ||
-    activeView === 'settings'
-  );
-}
-
-function showUpdateBanner(version) {
-  if (!updateBanner) return;
-  if (updateBannerText) {
-    updateBannerText.textContent = version
-      ? `Memo Ai ${version} is ready.`
-      : 'A new version of Memo Ai is ready.';
-  }
-  updateBanner.hidden = false;
-}
-
-function requestAppUpdateReload(version = null, { force = false } = {}) {
-  if (reloadingForUpdate) return;
-  if (!force && version && version === APP_VERSION) return;
-
-  const guardKey = version || 'controllerchange';
-  let alreadyReloadedForKey = false;
-  try {
-    alreadyReloadedForKey = localStorage.getItem(SW_RELOAD_GUARD_KEY) === guardKey;
-  } catch {
-    alreadyReloadedForKey = false;
-  }
-
-  if (!force && (isUserBusyForReload() || alreadyReloadedForKey)) {
-    pendingUpdateVersion = version || pendingUpdateVersion;
-    showUpdateBanner(version);
-    return;
-  }
-
-  try {
-    localStorage.setItem(SW_RELOAD_GUARD_KEY, guardKey);
-  } catch {
-    // ignore storage errors
-  }
-  reloadingForUpdate = true;
-  if (updateBanner) updateBanner.hidden = true;
-  showToast(version ? `Updating Memo Ai to ${version}…` : 'Updating Memo Ai…');
-  setTimeout(() => location.reload(), 250);
-}
-
-function querySwVersion(worker) {
-  if (!worker) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    let settled = false;
-    const done = (val) => {
-      if (settled) return;
-      settled = true;
-      resolve(val);
-    };
-    const timer = setTimeout(() => done(null), 1500);
-    try {
-      const channel = new MessageChannel();
-      channel.port1.onmessage = (event) => {
-        clearTimeout(timer);
-        done(event?.data?.version || null);
-      };
-      worker.postMessage({ type: 'GET_VERSION' }, [channel.port2]);
-    } catch {
-      clearTimeout(timer);
-      done(null);
-    }
-  });
-}
-
 async function checkForAppUpdate({ manual = false } = {}) {
-  if (!('serviceWorker' in navigator)) {
-    if (manual) showToast('Updates are managed by your browser');
-    return;
-  }
-  if (!manual && Date.now() - lastUpdateCheckAt < 5000) return;
-  lastUpdateCheckAt = Date.now();
-
+  // v70: updates never force-reload (that hung installed apps). The minimal
+  // SW + network loads mean a normal reopen always gets fresh files.
+  if (!manual) return;
+  if (!('serviceWorker' in navigator)) { showToast(`Memo Ai ${APP_VERSION} — reopen to get fresh files`); return; }
   try {
-    if (!swRegistration) {
-      swRegistration =
-        (await navigator.serviceWorker.getRegistration('./sw.js')) ||
-        (await navigator.serviceWorker.getRegistration()) ||
-        null;
-    }
-    if (!swRegistration) {
-      if (manual) showToast(`Up to date (${APP_VERSION})`);
-      return;
-    }
-
-    await swRegistration.update();
-
-    if (swRegistration.waiting) {
-      swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
-      if (manual) showToast('Installing update…');
-      return;
-    }
-
-    if (swRegistration.installing) {
-      if (manual) showToast('Downloading update…');
-      return;
-    }
-
-    const activeVersion = await querySwVersion(swRegistration.active);
-    if (activeVersion && activeVersion !== APP_VERSION) {
-      requestAppUpdateReload(activeVersion, { force: manual });
-      return;
-    }
-
-    if (manual && !reloadingForUpdate && !pendingUpdateVersion) {
-      showToast(`Up to date (${APP_VERSION})`);
-    }
-  } catch {
-    if (manual) {
-      showToast(
-        navigator.onLine === false
-          ? 'Offline — will check when back online'
-          : 'Could not check right now — try Refresh app cache'
-      );
-    }
-  }
+    const reg = swRegistration || await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.update();
+    showToast(`Up to date (${APP_VERSION}) — reopen Memo for the newest files`);
+  } catch { showToast('Could not check right now — reopen Memo'); }
 }
 
 // Keep app shell flush against the mobile software keyboard (especially iOS Safari & Home Screen PWAs)
@@ -7283,110 +7198,91 @@ function initVisualViewportSync() {
   apply();
 }
 
+
+// v70 reliability: heavy classic modules load AFTER first paint, one by one.
+// Chat is usable instantly; memory/connect/plus/sherpa features light up
+// seconds later. Every usage site already guards window.Memo*.
+const LAZY_MODULES = ['./memo-brain.js?v=70','./memo-ops.js?v=70','./memo-plus.js?v=70','./memo-connect.js?v=70','./sherpa-voice.js?v=70'];
+let lazyModulesPromise = null;
+function loadLazyModules() {
+  if (lazyModulesPromise) return lazyModulesPromise;
+  lazyModulesPromise = (async () => {
+    for (const src of LAZY_MODULES) {
+      await new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.src = src; s.async = false;
+        s.onload = resolve; s.onerror = resolve; // one bad module never blocks the rest
+        document.head.appendChild(s);
+      });
+    }
+    try { handleGoogleRedirect(); } catch {}
+    try { renderHealthPanel(); renderPendingMemories(); } catch {}
+  })();
+  return lazyModulesPromise;
+}
+
 // Init
 function init() {
-  const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
-  if (savedTheme) applyTheme(savedTheme);
+  // v70 instant chat: bind + render messages first, mark ready, defer the rest.
+  try {
+    const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
+    if (savedTheme) applyTheme(savedTheme);
+  } catch {}
   if (appVersionBadge) appVersionBadge.textContent = APP_VERSION;
+  try { bindEvents(); } catch (err) { window.__memoShowError?.('Startup error: ' + (err.message || err)); }
+  try { renderMessages(); } catch (err) {
+    // One bad saved chat must not hang the whole app: show empty chat + exact error.
+    try { messagesEl.innerHTML = ''; chatEmptyState.hidden = false; } catch {}
+    window.__memoShowError?.('Saved chat could not render: ' + (err.message || err) + ' — tap New conversation, or Safe Mode.');
+  }
+  window.__memoReady = true;
+  try { localStorage.removeItem('memo-ai:boot-incomplete'); sessionStorage.removeItem('memo-ai:auto-safe'); } catch {}
+  if (window.__memoWatchdog) clearTimeout(window.__memoWatchdog);
+  if (SAFE_MODE && !new URLSearchParams(location.search).has('safe')) {
+    setTimeout(() => showToast('Recovered in Safe Mode — previous launch hung. Reopen Memo for normal mode.'), 600);
+  }
+  if (window.__memoQuarantined?.length) {
+    setTimeout(() => showToast('Quarantined corrupt saved data: ' + window.__memoQuarantined.join(', ')), 900);
+  }
 
-  initVisualViewportSync();
-  bindEvents();
-  renderAgentModeUi();
-  renderAttachmentBar();
-  handleGoogleRedirect();
-  // v67: heavy/non-essential work deferred until after first paint (stuck-app fix)
   afterFirstPaint(() => {
+    try { initVisualViewportSync(); } catch {}
+    try { renderChatList(); } catch {}
+    try { renderModelSelect(); renderAgentModeUi(); renderAttachmentBar(); } catch {}
+    try { renderActiveSkillPill(); restoreComposerDraft(); updateConnectionUi(); } catch {}
     if (!SAFE_MODE) { try { initTheme(); } catch {} }
     try { persistMemos(); persistTasks(); persistCalendar(); } catch {}
     try { renderGithubTokenStatus(); renderWorkerStatus(); } catch {}
-    whenIdle(() => { try { renderSettingsForm(); renderHealthPanel(); renderPendingMemories(); } catch {} }, 4000);
-  });
-  try {
-    const todayKey = new Date().toISOString().slice(0, 10);
-    if (new Date().getHours() >= 6 && localStorage.getItem(STORAGE_KEYS.lastBriefingDate) !== todayKey) {
-      localStorage.setItem(STORAGE_KEYS.lastBriefingDate, todayKey);
-      const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses, people, countdowns, bills, lifeItems });
-      if (b.counts.openTasks || b.counts.todayEvents || b.counts.dueReminders) {
-        setTimeout(() => showToast(`Daily briefing ready: ${b.counts.todayEvents} events, ${b.counts.openTasks} tasks, ${b.counts.dueReminders} reminders`), 800);
-      }
-    }
-  } catch {}
-  checkDueReminders();
-  afterFirstPaint(() => { try { renderFocus(); } catch {} });
-  if (focusTimer) { ensureFocusTick(); tickFocus(); }
-  setInterval(checkDueReminders, 20000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDueReminders(); });
-  renderChatList();
-  renderMessages();
-  renderModelSelect();
-  scheduleV65Background();
-  window.__memoReady = true;
-  if (SAFE_MODE) setTimeout(() => showToast('Safe Mode — previews & background work paused'), 400);
-  renderActiveSkillPill();
-  restoreComposerDraft();
-  updateConnectionUi();
-
-  // Register offline service worker & auto-update installed Home Screen apps seamlessly
-  if ('serviceWorker' in navigator) {
-    let hadController = Boolean(navigator.serviceWorker.controller);
-
-    navigator.serviceWorker.addEventListener('controllerchange', async () => {
-      if (!hadController) {
-        hadController = true;
-        return;
-      }
-      const activeVersion = await querySwVersion(navigator.serviceWorker.controller);
-      requestAppUpdateReload(activeVersion);
-    });
-
-    navigator.serviceWorker.addEventListener('message', (event) => {
-      const data = event?.data;
-      if (!data || data.type !== 'MEMO_AI_SW_UPDATED') return;
-      if (data.version && data.version !== APP_VERSION) {
-        requestAppUpdateReload(data.version);
-      }
-    });
-
-    navigator.serviceWorker
-      .register('./sw.js', { updateViaCache: 'none' })
-      .then((reg) => {
-        swRegistration = reg;
-        if (reg.waiting) {
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    if (SAFE_MODE) setTimeout(() => showToast('Safe Mode — previews & background work paused'), 400);
+    whenIdle(() => {
+      try { renderSettingsForm(); renderFocus(); } catch {}
+      try { checkDueReminders(); } catch {}
+      setInterval(checkDueReminders, 20000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDueReminders(); });
+      if (focusTimer) { try { ensureFocusTick(); tickFocus(); } catch {} }
+      try {
+        const todayKey = new Date().toISOString().slice(0, 10);
+        if (new Date().getHours() >= 6 && localStorage.getItem(STORAGE_KEYS.lastBriefingDate) !== todayKey) {
+          localStorage.setItem(STORAGE_KEYS.lastBriefingDate, todayKey);
+          const b = buildDailyBriefing({ tasks, reminders, calendarEvents, memos, memories, goals, habits, readingList, expenses, people, countdowns, bills, lifeItems });
+          if (b.counts.openTasks || b.counts.todayEvents || b.counts.dueReminders) {
+            setTimeout(() => showToast(`Daily briefing ready: ${b.counts.todayEvents} events, ${b.counts.openTasks} tasks, ${b.counts.dueReminders} reminders`), 800);
+          }
         }
-        reg.addEventListener('updatefound', () => {
-          const worker = reg.installing;
-          if (!worker) return;
-          worker.addEventListener('statechange', () => {
-            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-              worker.postMessage({ type: 'SKIP_WAITING' });
-            }
-          });
-        });
-
-        checkForAppUpdate({ manual: false });
-        // Installed iOS/Android PWAs stay suspended or in bfcache — re-check whenever user returns
-        document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) checkForAppUpdate({ manual: false });
-        });
-        window.addEventListener('pageshow', (e) => {
-          if (e.persisted) checkForAppUpdate({ manual: false });
-        });
-        window.addEventListener('focus', () => {
-          if (Date.now() - lastUpdateCheckAt > 30000) checkForAppUpdate({ manual: false });
-        });
-        window.addEventListener('online', () => {
-          checkForAppUpdate({ manual: false });
-        });
-        setInterval(() => checkForAppUpdate({ manual: false }), 30 * 60 * 1000);
-      })
-      .catch(() => {});
-  }
-
-  // Silently probe if a key is already saved
-  if (!SAFE_MODE && ((settings.mode === 'freellmapi' && settings.gatewayKey) || (settings.mode === 'direct' && getConfiguredDirectProviders().length > 0))) {
-    afterFirstPaint(() => testConnection({ silent: true }), 1200);
-  }
+      } catch {}
+      scheduleV65Background();
+      if (!SAFE_MODE) loadLazyModules();
+      // v70 minimal SW: push only, NO fetch interception, NO auto-reload.
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+          .then((reg) => { swRegistration = reg; })
+          .catch(() => {});
+      }
+      if (!SAFE_MODE && ((settings.mode === 'freellmapi' && settings.gatewayKey) || (settings.mode === 'direct' && getConfiguredDirectProviders().length > 0))) {
+        setTimeout(() => testConnection({ silent: true }), 2500);
+      }
+    }, 4000);
+  });
 }
 
 init();
