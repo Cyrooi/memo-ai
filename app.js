@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=138';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=142';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=138';
+} from './web-tools.js?v=142';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=138';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=138';
+} from './agent-tools.js?v=142';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=142';
 
-const APP_VERSION = 'v141';
+const APP_VERSION = 'v142';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -2335,7 +2335,7 @@ async function runSelfRepair(clean, assistantMsg) {
 // Optional self-deployed Worker sync: URL+key local-only, excluded from backup.
 const DEFAULT_NVIDIA_PROXY_URL = 'https://memo-ai-nvidia-proxy.mukthu-j.workers.dev';
 function cleanBackendKey(v) { return String(v || '').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\s`'"\u2018\u2019\u201C\u201D]/g, ''); }
-function getWorkerConfig() { const w = loadJson(STORAGE_KEYS.worker, {}); return { url: String(w.url || DEFAULT_NVIDIA_PROXY_URL).trim().replace(/\/+$/, ''), key: cleanBackendKey(w.key || '') }; }
+function getWorkerConfig() { const w = loadJson(STORAGE_KEYS.worker, {}); const key = cleanBackendKey(w.key || keyVault?.worker?.key || ''); if (key && !w.key) saveJson(STORAGE_KEYS.worker,{url:w.url||keyVault?.worker?.url||DEFAULT_NVIDIA_PROXY_URL,key}); return { url: String(w.url || keyVault?.worker?.url || DEFAULT_NVIDIA_PROXY_URL).trim().replace(/\/+$/, ''), key }; }
 // NVIDIA sends no CORS headers, so browsers cannot call it directly (v47).
 // Route it through the user's own free Cloudflare Worker proxy when saved
 // (Settings -> Backend sync + NVIDIA proxy). The NVIDIA key stays on this
@@ -5723,49 +5723,51 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
-    // v126 exact-local FIRST: Tetris/racing/any-3D builds return the
-    // checked on-device result immediately — before worst protocol,
-    // panels, slash expansion, connectors, web search or ANY model
-    // call, so a provider rate limit can never block an exact build.
-    if (!attached.length && window.MemoHard) {
+    // v142 Antigravity FIRST for all model work when backend configured.
+    // Instant whitelist only: Tetris/currency/weather/impossible/numbered/pure greeting.
+    const route = (!attached.length && window.MemoBridge?.classifyRoute) ? window.MemoBridge.classifyRoute(clean) : {route:'antigravity',kind:'general'};
+    if (!attached.length && route.route === 'instant' && window.MemoHard) {
       const hard = await window.MemoHard.handle(clean);
       if (hard) { assistantMsg.content = hard.content; if (hard.sources) assistantMsg.sources = hard.sources; assistantMsg.pending = false; return; }
     }
-    {
-      const exactLocal = window.MemoHard?.isBigDesign(clean) ? null : (exactLocalBuild(clean) || exactLocalBuild(displayClean) || exactLocalBuild(slash?.text || ''));
+    if (!attached.length && route.kind === 'tetris' || route.kind === 'object3d') {
+      const exactLocal = exactLocalBuild(clean) || exactLocalBuild(displayClean);
       if (exactLocal) {
         assistantMsg.content = `Built ${exactLocal.title}.\n\n\`\`\`html\n${exactLocal.html}\n\`\`\``;
-        assistantMsg.provider = '';
-        assistantMsg.qualityState = 'passed';
-        assistantMsg.qualityIssues = [];
-        assistantMsg.taskKind = exactLocal.task.kind;
-        assistantMsg.taskTier = 'build';
-        assistantMsg.pending = false;
-        return;
+        assistantMsg.provider=''; assistantMsg.qualityState='passed'; assistantMsg.pending=false; return;
       }
     }
-
-    // v136: big work -> Antigravity alone. Exact-local above already handled
-    // instant builds; everything big here is queued, NEVER free-model tried.
-    if (!attached.length && window.MemoBridge) {
-      const big = window.MemoBridge.classifyBigWork(clean);
-      if (big.big) {
-        const w = getWorkerConfig();
-        if (!w.key) { /* Antigravity unavailable: fall through to free agents */ }
-        else {
+    if (!attached.length && route.route === 'antigravity' && window.MemoBridge) {
+      let w = getWorkerConfig();
+      if (!w.key) { try { await restoreKeysFromIdb(); } catch {} w = getWorkerConfig(); }
+      if (!w.key) {
+        assistantMsg.notice = 'Antigravity backend not configured on this device — using free fallback (incl. Cohere)';
+      } else {
+        assistantMsg.content = '🚀 **Queued for Antigravity**\nWorking inside Memo. Result will appear here in this chat.';
+        assistantMsg.bridgeStatus='queued'; assistantMsg.pending=false; persistChats();
+        if (activeChatId === targetChatId) renderMessages();
         try {
-          const job = await window.MemoBridge.createJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key,
-            task: clean, kind: big.kind, idempotencyKey: assistantMsg.id });
-          window.MemoBridge.remember(localStorage, { jobId: job.id, chatId: targetChatId, msgId: assistantMsg.id, at: Date.now() });
-          assistantMsg.bridgeJobId = job.id; assistantMsg.bridgeKind = big.kind; assistantMsg.bridgeStatus = job.status;
-          assistantMsg.content = window.MemoBridge.statusText(job) + (big.kind==='airline' ? '\n\nHonest limits: Antigravity can build the app/demo, but real ticket booking, payments and Gmail login need real provider accounts, approvals and payment setup — no fake booking or fake payment will be shown.' : '');
-          assistantMsg.pending = false;
-          persistChats();
-          bridgePoll(targetChatId, assistantMsg.id, job.id);
-        } catch (err) { assistantMsg.notice = 'Antigravity unavailable — using other free agents'; }
-        if (assistantMsg.bridgeJobId) return;
+          const ctl = new AbortController(); const timer=setTimeout(()=>ctl.abort(),12000);
+          let job;
+          try { job = await window.MemoBridge.createJob({fetchImpl:fetch,workerUrl:w.url,key:w.key,task:clean,kind:route.kind,idempotencyKey:assistantMsg.id,signal:ctl.signal}); }
+          finally { clearTimeout(timer); }
+          window.MemoBridge.remember(localStorage,{jobId:job.id,chatId:targetChatId,msgId:assistantMsg.id,at:Date.now()});
+          assistantMsg.bridgeJobId=job.id; assistantMsg.bridgeKind=route.kind; assistantMsg.bridgeStatus=job.status;
+          assistantMsg.content = window.MemoBridge.statusText(job) + (route.kind==='airline' ? '\n\nHonest limits: real booking/payments/Gmail need provider accounts and approvals — no fake booking.' : '');
+          assistantMsg.pending=false; persistChats(); bridgePoll(targetChatId,assistantMsg.id,job.id);
+          return;
+        } catch (err) {
+          assistantMsg.content=''; assistantMsg.pending=true;
+          assistantMsg.notice='Antigravity queue unavailable — using free fallback (incl. Cohere)';
         }
       }
+    }
+    // Local commands/panels and free fallback continue below. Exact builders
+    // other than Tetris must not hijack Antigravity-first work when backend
+    // is configured; they remain fallback when queue unavailable/no backend.
+    if (!attached.length && route.route !== 'antigravity') {
+      const exactLocal = exactLocalBuild(clean);
+      if (exactLocal) { assistantMsg.content=`Built ${exactLocal.title}.\n\n\`\`\`html\n${exactLocal.html}\n\`\`\``; assistantMsg.pending=false; return; }
     }
     if (!attached.length && window.MemoLoop?.command(clean)) {
       assistantMsg.content = window.MemoLoop.panel();
@@ -8495,7 +8497,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=138','./memo-world.js?v=138','./memo-plugins.js?v=138','./memo-next.js?v=138','./memo-max.js?v=138','./memo-brain.js?v=138','./memo-ops.js?v=138','./memo-plus.js?v=138','./memo-connect.js?v=138','./sherpa-voice.js?v=138'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=142','./memo-world.js?v=142','./memo-plugins.js?v=142','./memo-next.js?v=142','./memo-max.js?v=142','./memo-brain.js?v=142','./memo-ops.js?v=142','./memo-plus.js?v=142','./memo-connect.js?v=142','./sherpa-voice.js?v=142'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

@@ -1,4 +1,4 @@
-// Memo v140 Antigravity inside Memo bridge.
+// Memo v142 Antigravity inside Memo bridge.
 // Rule: big work -> Antigravity alone (queued to user's Muse PC agy CLI).
 // Small work -> existing free-model path, unchanged. Exact-local builds
 // (Tetris etc.) run before this in app.js and stay instant on-device.
@@ -39,6 +39,24 @@
     if (s.length > 900) return { big: true, kind: 'long' };
     return { big: true, kind: 'general' };
   }
+
+  function classifyRoute(text) {
+    var s = String(text || '').trim(); var low=s.toLowerCase();
+    if (!s) return {route:'local',kind:'empty'};
+    if (/square circle|perpetual motion|exact winning lottery|predict.*lottery/i.test(s)) return {route:'instant',kind:'impossible'};
+    if (/^\s*1\)/.test(s) && /(capital of france|weather)/i.test(s) && /\d+\s*[x*]\s*\d+/.test(s)) return {route:'instant',kind:'numbered'};
+    if (/\btetris\b/i.test(s) && /\b(build|make|create|play|game|website)\b/i.test(s)) return {route:'instant',kind:'tetris'};
+    if (/\d+(?:\.\d+)?\s*[A-Z]{3}\s+(?:to|in)\s+[A-Z]{3}/i.test(s)) return {route:'instant',kind:'currency'};
+    if (/weather (?:in|at) [A-Za-z ]+/i.test(s) && s.length<80) return {route:'instant',kind:'weather'};
+    if (/^(hi|hello|hey|thanks|thank you|ok|okay)[!. ]*$/i.test(s)) return {route:'instant',kind:'greeting'};
+    if (/^\//.test(s) || /^(power|best|loop|mega|mobile|plugins?|help|settings)$/i.test(s)) return {route:'local',kind:'command'};
+    var houseDesign=/\b(house|home|hospital|hotel|school|building|mall)\b/i.test(s)&&/\b(design|layout|interior|floor ?plan|walkthrough|bedroom|kitchen|room|sq ?ft|square feet|3d)\b/i.test(s);
+    var explicit3dModel=/\b3d\s+(model|object|scene)\b/i.test(s)&&!/\b(layout|interior|floor ?plan|design|walkthrough)\b/i.test(s);
+    if (explicit3dModel) return {route:'instant',kind:'object3d'};
+    if (houseDesign) return {route:'antigravity',kind:'house'};
+    var big=classifyBigWork(s);
+    return {route:'antigravity',kind:big.kind||'general'};
+  }
   function jobPrompt(task, kind) {
     return 'You are Antigravity doing ONE big task for Memo Ai mobile. Do the work fully, test it, then reply with ONLY the final result for the phone chat (no process, no code dump unless the result is a web page).\n' +
       'If the result is visual/interactive (house layout, website, game, design), write ONE self-contained mobile-first HTML file named result.html in the current folder (inline CSS/JS, no external requests, touch-friendly, labels never clipped, works at 390px width) and keep your text reply to a short plain summary.\n' +
@@ -50,7 +68,7 @@
     if (!job) return '🚀 **Antigravity** — preparing…';
     if (job.status === 'queued') return job.laptopOnline
       ? '🚀 **Antigravity is on it**\nWorking inside Memo. Result will appear here in this chat — you can close Memo and come back.'
-      : '🚀 **Queued for Antigravity**\nWaiting safely inside Memo. Result will appear here in this chat. No free model will attempt this big work.';
+      : '🚀 **Queued for Antigravity**\nWaiting safely inside Memo. Result will appear here in this chat. Result stays inside Memo.';
     if (job.status === 'running') return '🚀 **Antigravity is working…**\nResult will appear here in this chat. You can close Memo and come back.';
     if (job.status === 'failed') return '⚠️ **Antigravity could not finish**\n' + scrub(job.error || 'Unknown error').slice(0, 300) + '\nSend it again inside Memo.';
     if (job.status === 'expired') return '⚠️ **This Antigravity job expired**\nSend it again inside Memo.';
@@ -84,7 +102,7 @@
   async function createJob(opts) {
     var res = await opts.fetchImpl.call(root, opts.workerUrl.replace(/\/+$/, '') + '/bridge/jobs', {
       method: 'POST', headers: headers(opts.key, { 'Idempotency-Key': opts.idempotencyKey }),
-      body: JSON.stringify({ prompt: jobPrompt(opts.task, opts.kind), task: scrub(opts.task), kind: opts.kind || 'big' })
+      body: JSON.stringify({ prompt: jobPrompt(opts.task, opts.kind), task: scrub(opts.task), kind: opts.kind || 'big' }), signal: opts.signal
     });
     var data = await res.json().catch(function () { return {}; });
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge queue failed (' + res.status + ')'));
@@ -96,5 +114,5 @@
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge poll failed (' + res.status + ')'));
     return data.job;
   }
-  root.MemoBridge = { classifyBigWork: classifyBigWork, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, PENDING_KEY: PENDING_KEY, version: 'v140' };
+  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, PENDING_KEY: PENDING_KEY, version: 'v142' };
 })(typeof window !== 'undefined' ? window : globalThis);
