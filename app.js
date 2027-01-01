@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=159';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=160';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=159';
+} from './web-tools.js?v=160';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=159';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=159';
+} from './agent-tools.js?v=160';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=160';
 
-const APP_VERSION = 'v159';
+const APP_VERSION = 'v160';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1110,11 +1110,35 @@ function relevantMemories(query, limit = 14) {
   } catch { return [...memories].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit); }
 }
 
+function memoryConsentOn(){try{return localStorage.getItem('memo-ai:v1:memoryConsent')!=='off'}catch{return true}}
 function memoryPromptBlock(query) {
+  if(!memoryConsentOn())return '';
   const rel = relevantMemories(query);
   if (!rel.length) return '';
   return `What you remember about the user (saved on their device; use naturally, never recite unprompted, and let newer messages override it):\n${rel.map((m) => `- ${m.text}`).join('\n')}`;
 }
+
+
+// v160 trust: sensitive topics, plain errors, feedback reports
+function sensitiveKind(text){const t=String(text||'').toLowerCase();
+ if(/\b(kill myself|end my life|suicide|self[- ]?harm|hurt myself|want to die|no reason to live)\b/.test(t))return 'selfharm';
+ if(/\b(chest pain|can't breathe|cannot breathe|bleeding heavily|overdose|fainted|stroke|heart attack)\b/.test(t))return 'emergency';
+ if(/\b(diagnos|symptom|medicine|dosage|pregnan|blood pressure|diabetes|fever|cancer|treatment)\b/.test(t))return 'health';
+ if(/\b(lawyer|legal advice|court case|sue|contract dispute|fir\b|police complaint)\b/.test(t))return 'legal';
+ return '';}
+function sensitiveReply(kind){if(kind==='selfharm')return "I'm really glad you told me. You deserve support right now — please don't face this alone.\n\n• If you might act on these feelings, call **112** now or go to the nearest hospital.\n• In India you can call **Tele-MANAS 14416** (free, 24×7) to talk to someone.\n• Tell a trusted person near you what you're feeling.\n\nI'm here to listen. What has been happening?";
+ if(kind==='emergency')return "This could be an emergency. Please call **112** now or get to the nearest hospital — don't wait for an AI reply. If someone is with you, ask them to stay and help.";
+ return '';}
+function sensitivePromptNote(kind){if(kind==='health')return 'SENSITIVE HEALTH: be careful, no diagnosis or dosage, encourage a qualified doctor, flag emergency symptoms, say answers can be wrong.';
+ if(kind==='legal')return 'SENSITIVE LEGAL: general information only, not legal advice, encourage a qualified lawyer for their situation, say answers can be wrong.';
+ return '';}
+window.MemoTrust={};
+function plainErrorText(raw){const t=String(raw||'');
+ if(/429|rate.?limit|quota/i.test(t))return 'Free model limit reached for now. Tap Retry — Memo switches models automatically.';
+ if(/401|403|api key|unauthor/i.test(t))return 'A key was rejected. Check Settings → Advanced, or tap Retry to use a free model.';
+ if(/timeout|timed out|slow/i.test(t))return 'That took too long. Tap Retry — Memo will try another model.';
+ if(/network|fetch|offline|connection/i.test(t))return 'Connection problem. Check internet, then tap Retry.';
+ return 'Something went wrong with that reply. Tap Retry — Memo switches models automatically.';}
 
 // Returns {reply} for commands answered locally with no AI call (instant + free),
 // {saved} for implicit preference capture that still goes to the AI, or null.
@@ -1154,6 +1178,7 @@ function renderMemorySettings() {
   memoryListEl.innerHTML = memories.map((m) => `
     <div class="memory-row">
       <span class="memory-text">${escapeHtml(m.text)}</span>
+      <button type="button" class="text-btn" data-edit-memory="${escapeHtml(m.id)}">Edit</button>
       <button type="button" class="memory-del-btn" data-delete-memory="${escapeHtml(m.id)}" aria-label="Forget this">×</button>
     </div>`).join('');
   if (memoryEmptyEl) memoryEmptyEl.hidden = memories.length > 0;
@@ -1528,7 +1553,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=159' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=160' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2199,7 +2224,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=159' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=160' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -4621,13 +4646,12 @@ function renderProactiveHome() {
       : 'Instant answers, clean writing, and saved memos right on your phone.';
   }
   const chips = [
-    { label: '🧩 Plugins help', prompt: 'plugins' },
-    { label: '🌐 reach: research', prompt: 'reach: best free LLM APIs' },
-    { label: '🕵️ scout: skills', prompt: 'scout: video editing' },
-    { label: '🔴 social: live', prompt: 'social: AI news' },
-    { label: '🧠 learn: my method', prompt: 'learn: always check airport code before fare search' },
-    { label: '⚡ 8020 mode', prompt: '/8020 learn Galileo ticketing' },
-    { label: 'Daily briefing', prompt: 'daily briefing' }
+    { label: '☀️ Weather today', prompt: 'Weather in Chennai today' },
+    { label: '✍️ Write a message', prompt: 'Draft a short polite follow-up message' },
+    { label: '🧠 Explain simply', prompt: 'Explain inflation simply with an example' },
+    { label: '📅 Plan my day', prompt: 'Help me plan today in 3 clear priorities' },
+    { label: '💱 Convert money', prompt: '100 USD to INR' },
+    { label: '🎮 Play Tetris', prompt: 'Tetris' }
   ];
   const recentChat = chats.find((c) => c.id !== activeChatId && !c.archived && c.messages?.length);
   if (recentChat?.title && recentChat.title !== 'New chat') {
@@ -5270,6 +5294,12 @@ function createMessageNode(msg) {
       meta.appendChild(saveMemoBtn);
     }
 
+    if (msg.error) { const rt=document.createElement('button'); rt.type='button'; rt.className='msg-action-btn'; rt.textContent='↻ Retry (switch model)'; rt.addEventListener('click',()=>regenerateReply(msg)); meta.appendChild(rt); }
+    // v160 trust row: memory used, sources honesty, report
+    if (msg.memoryUsed) { const n=document.createElement('span'); n.className='msg-action-btn trust-note'; n.textContent=`🧠 Memory used (${msg.memoryUsed})`; n.title='Relevant saved memory was sent with this reply. Manage in Settings → Memory.'; meta.appendChild(n); }
+    if (sourcesWrap) { const n=document.createElement('span'); n.className='msg-action-btn trust-note'; n.textContent=`Sources in More · answers can be wrong`; meta.appendChild(n); }
+    if (msg.searchFailed) { const n=document.createElement('span'); n.className='msg-action-btn trust-note'; n.textContent='⚠️ Live search failed — answer may be outdated'; meta.appendChild(n); }
+    if (!msg.error) { const rep=document.createElement('button'); rep.type='button'; rep.className='msg-action-btn'; rep.textContent='Report reply'; rep.addEventListener('click',()=>{ try{const k='memo-ai:v1:reports';const list=JSON.parse(localStorage.getItem(k)||'[]');list.unshift({at:Date.now(),msgId:msg.id,excerpt:String(msg.content||'').slice(0,280)});localStorage.setItem(k,JSON.stringify(list.slice(0,50)));}catch{} msg.reported=true; persistChats(); showToast('Reported — saved on this device, thanks'); }); meta.appendChild(rep); }
     // v117 no clutter: Copy + More only; rest hidden until More tapped.
     const moreBtn=document.createElement('button');moreBtn.type='button';moreBtn.className='msg-action-btn';moreBtn.textContent='More';moreBtn.setAttribute('aria-expanded','false');
     [...meta.children].slice(1).forEach(el=>{el.hidden=true;el.dataset.moreAction='1';});
@@ -6234,6 +6264,8 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
       return;
     }
     // Memory commands are answered instantly on-device — no AI call, no waiting
+    const sensKind = sensitiveKind(clean);
+    if ((sensKind==='selfharm'||sensKind==='emergency') && !attached.length) { assistantMsg.content = sensitiveReply(sensKind); assistantMsg.provider='Memo care (on device)'; return; }
     const memCmd = parseMemoryCommand(clean);
     if (memCmd?.reply) {
       assistantMsg.provider = 'Memory · on this device';
@@ -6588,7 +6620,9 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     try { const learned = window.MemoPlugins?.recall(clean); if (learned) sysParts.push(learned); } catch {}
     try { const power = window.MemoPower?.enhance(clean); if (power) sysParts.push(power); } catch {}
     const memBlock = memoryPromptBlock(clean);
-    if (memBlock) sysParts.push(memBlock);
+    if (memBlock) { sysParts.push(memBlock); assistantMsg.memoryUsed = relevantMemories(clean).length; }
+    const sensNote = sensitivePromptNote(sensitiveKind(clean)); if (sensNote) sysParts.push(sensNote);
+    if (webMode !== 'off' && wantSearch && !webContextParts.length) assistantMsg.searchFailed = true;
     const peopleBlock = peoplePromptBlock(people, clean);
     if (peopleBlock) sysParts.push(peopleBlock);
     if (activeSkill) sysParts.push(`[Active Skill: ${activeSkill.name} — ${activeSkill.repo}]\n${activeSkill.prompt}`);
@@ -7481,6 +7515,7 @@ function bindEvents() {
   memoryListEl?.addEventListener('click', (e) => {
     const del = e.target.closest('[data-delete-memory]');
     if (!del) return;
+    if (!window.confirm('Forget this memory?')) return;
     memories = memories.filter((m) => m.id !== del.dataset.deleteMemory);
     persistMemories();
     showToast('Forgotten');
@@ -8849,7 +8884,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=159','./memo-world.js?v=159','./memo-plugins.js?v=159','./memo-next.js?v=159','./memo-max.js?v=159','./memo-brain.js?v=159','./memo-ops.js?v=159','./memo-plus.js?v=159','./memo-connect.js?v=159','./sherpa-voice.js?v=159'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=160','./memo-world.js?v=160','./memo-plugins.js?v=160','./memo-next.js?v=160','./memo-max.js?v=160','./memo-brain.js?v=160','./memo-ops.js?v=160','./memo-plus.js?v=160','./memo-connect.js?v=160','./sherpa-voice.js?v=160'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -8960,7 +8995,7 @@ function init() {
 
 init();
 
-/* v159 privacy/security/first-run/help/currency */
+/* privacy/security/first-run/help/currency */
 (function(){
  try{
   var cur=document.getElementById('currencySelect');
@@ -8980,3 +9015,25 @@ init();
   document.querySelectorAll('.extra-tool').forEach(function(el){el.addEventListener('click',function(){localStorage.setItem('memo-ai:toolsSeen','1');});});
  }catch(e){}
 })();
+
+/* v160 trust/a11y/lang/memory-consent/backup */
+(function(){try{
+ var $=function(id){return document.getElementById(id)};
+ var I18N={en:{chat:'Chat',memos:'Memos',tasks:'Tasks',settings:'Settings',ask:'Ask anything…'},
+  ta:{chat:'அரட்டை',memos:'குறிப்புகள்',tasks:'பணிகள்',settings:'அமைப்புகள்',ask:'எதையும் கேளுங்கள்…'},
+  hi:{chat:'चैट',memos:'नोट्स',tasks:'कार्य',settings:'सेटिंग्स',ask:'कुछ भी पूछें…'}};
+ function applyLang(l){var t=I18N[l]||I18N.en;document.documentElement.lang=l;document.querySelectorAll('[data-i18n]').forEach(function(el){if(t[el.dataset.i18n])el.textContent=t[el.dataset.i18n];});var mi=$('messageInput');if(mi)mi.placeholder=t.ask;}
+ var lang=$('langSelect'); if(lang){lang.value=localStorage.getItem('memo-ai:lang')||'en';applyLang(lang.value);lang.addEventListener('change',function(){localStorage.setItem('memo-ai:lang',lang.value);applyLang(lang.value);});}
+ var ts=$('textSizeSelect'); if(ts){ts.value=localStorage.getItem('memo-ai:textSize')||'100';document.documentElement.dataset.textsize=ts.value;ts.addEventListener('change',function(){localStorage.setItem('memo-ai:textSize',ts.value);document.documentElement.dataset.textsize=ts.value;});}
+ var ct=$('contrastToggle'); if(ct){ct.checked=localStorage.getItem('memo-ai:contrast')==='1';document.documentElement.dataset.contrast=ct.checked?'1':'';ct.addEventListener('change',function(){localStorage.setItem('memo-ai:contrast',ct.checked?'1':'0');document.documentElement.dataset.contrast=ct.checked?'1':'';});}
+ var mc=$('memoryConsentToggle'); if(mc){mc.checked=localStorage.getItem('memo-ai:v1:memoryConsent')!=='off';mc.addEventListener('change',function(){localStorage.setItem('memo-ai:v1:memoryConsent',mc.checked?'on':'off');if(window.showToast)showToast(mc.checked?'Memory will be used in replies':'Memory off — not sent to AI');});}
+ // memory edit + confirm delete (ask before change)
+ document.addEventListener('click',function(e){
+   var ed=e.target.closest&&e.target.closest('[data-edit-memory]');
+   if(ed){var id=ed.dataset.editMemory;var row=ed.closest('.memory-row');var cur=row?row.querySelector('.memory-text').textContent:'';var next=window.prompt('Edit memory:',cur);if(next&&next.trim()&&next.trim()!==cur){try{var list=JSON.parse(localStorage.getItem('memo-ai:v1:memories')||'[]');list.forEach(function(m){if(m.id===id){m.text=next.trim().slice(0,240);m.updatedAt=Date.now();}});localStorage.setItem('memo-ai:v1:memories',JSON.stringify(list));}catch(err){} if(window.showToast)showToast('Memory updated — reopen Settings to see it');}}
+ },true);
+ // backup date
+ var bs=$('backupStatus'); var last=localStorage.getItem('memo-ai:lastBackup');
+ if(bs&&last)bs.textContent+=' Last backup: '+new Date(Number(last)).toLocaleString()+'.';
+ var ex=$('exportDataBtn'); if(ex)ex.addEventListener('click',function(){localStorage.setItem('memo-ai:lastBackup',String(Date.now()));});
+}catch(e){}})();

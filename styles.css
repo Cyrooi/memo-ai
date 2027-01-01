@@ -3229,3 +3229,12 @@ html.memo-hidden *,html.memo-hidden *::before,html.memo-hidden *::after{animatio
 .options-sheet:not([hidden]){animation:memoSheetIn .22s cubic-bezier(.22,1,.36,1)}
 .modal[open] .modal-card,.modal[open] .sheet-card{animation:memoSheetIn .22s cubic-bezier(.22,1,.36,1)}
 @media (prefers-reduced-motion:reduce){.options-sheet:not([hidden]),.modal[open] .modal-card,.modal[open] .sheet-card{animation:none}}
+
+/* v160 trust/a11y */
+.trust-note{cursor:default;opacity:.85}
+html[data-textsize="115"]{font-size:18.4px} html[data-textsize="130"]{font-size:20.8px}
+html[data-contrast="1"]{--text:#fff;--muted:#e8e8e8}
+html[data-contrast="1"] body{background:#000}
+html[data-contrast="1"] .msg-bubble,html[data-contrast="1"] .settings-group{border:2px solid #fff}
+.toggle-row{display:flex;gap:10px;align-items:center;min-height:44px;font-size:1rem}
+:focus-visible{outline:3px solid var(--accent,#7c6cff);outline-offset:2px}
