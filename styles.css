@@ -3096,3 +3096,6 @@ button{min-width:44px}
 
 /* v117 result only: work process/provider hidden backend */
 .loop-steps,.agent-steps,.msg-provider-inline{display:none!important}
+
+/* v119 code never in chat (incl. old messages) */
+.msg-content pre[data-code-box],.msg-content [data-toggle-code],.loop-steps,.agent-steps,.msg-provider-inline{display:none!important}

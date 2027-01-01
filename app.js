@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=118';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=119';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=118';
+} from './web-tools.js?v=119';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=118';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=118';
+} from './agent-tools.js?v=119';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=119';
 
-const APP_VERSION = 'v118';
+const APP_VERSION = 'v119';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1521,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=118' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=119' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=118' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=119' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2830,24 +2830,58 @@ function cleanBrowsingAnswer(raw, sources) {
   return text;
 }
 
-// v109: code shows only if the user asked for code in that turn.
-function showCodeForMessage(msg) {
-  if (msg?.showCode) return true;
-  try {
-    const chat = getActiveChat();
-    const list = chat?.messages || [];
-    const at = list.findIndex((m) => m.id === msg?.id);
-    for (let i = (at >= 0 ? at - 1 : list.length - 1); i >= 0; i--) {
-      if (list[i].role === 'user') return Boolean(window.MemoMobile?.wantsCode(list[i].content));
-    }
-  } catch {}
-  return false;
+// v119: code NEVER shows in chat — streaming, final, old messages,
+// even if asked. Only results/questions; download via More.
+function showCodeForMessage() { return false; }
+
+// Wrap any unfenced raw code (incl. unfinished streaming HTML/CSS/JS —
+// the screenshot leak) into a backend fence so it renders as a result
+// card/preview, never as chat text.
+function fenceRawCodeLeaks(text) {
+  let t = String(text || '');
+  // Partial fence marker at stream tail
+  t = t.replace(/\n?`{1,2}\s*$/, '');
+  const wrapFrom = (at, lang) => {
+    const before = t.slice(0, at).trim();
+    const code = t.slice(at).trim().replace(/```/g, '');
+    t = `${before ? before + '\n\n' : ''}\`\`\`${lang}\n${code}\n\`\`\``;
+  };
+  if (!t.includes('```')) {
+    const docAt = t.search(/<!doctype\s+html|<html[\s>]|<head[\s>]|<style[\s>]|<script[\s>]|<body[\s>]/i);
+    if (docAt >= 0) { wrapFrom(docAt, 'html'); return t; }
+    const fragAt = t.search(/<(div|canvas|section|main|header|button|svg|form|table)[\s>]/i);
+    if (fragAt >= 0 && (/<\/(div|canvas|section|main|header|button|svg|form|table|style|script)>/i.test(t.slice(fragAt)) || t.length - fragAt > 300)) { wrapFrom(fragAt, 'html'); return t; }
+  }
+  // Code-like line runs outside fences (CSS/JS/Python/SQL/JSON dumps)
+  const parts = t.split(/(```[\s\S]*?(?:```|$))/g);
+  const codeLine = (l) => {
+    const x = l.trim();
+    if (!x) return false;
+    if (/^<\/?[a-z][^>]*>?$/i.test(x)) return true;
+    if (/<\/?(html|head|body|style|script|div|canvas|header|section|main|button|svg|form)[\s>]/i.test(x)) return true;
+    if ((x.match(/[\w-]+\s*:\s*[^;{}]+;/g) || []).length >= 2) return true;
+    if (/\b(const|let|var)\s+\w+\s*=|THREE\.|document\.|console\.log|=>/.test(x)) return true;
+    if (/^[.#]?[\w-]+(\s*[,>+~]\s*[.#]?[\w-]+)*\s*\{.*$/.test(x)) return true;
+    if (/^[\w-]+\s*:\s*[^;]+;?$/.test(x) && /\d(px|%|em|rem|vh|vw|dvh|s|ms)\b|#[0-9a-f]{3,8}\b|\b(flex|grid|block|none|absolute|relative|fixed|center|solid)\b/i.test(x)) return true;
+    if (/^(const|let|var|function|class|import|export|return|if|for|while|def|print|console\.log|document\.|window\.)\b.*[;{(=]/.test(x)) return true;
+    if (/^[}\]);]+$/.test(x)) return true;
+    if (/^(SELECT|INSERT|UPDATE|DELETE|CREATE TABLE)\b/i.test(x)) return true;
+    if (/^"[^"]+"\s*:\s*.+,?$/.test(x)) return true;
+    return false;
+  };
+  return parts.map((part) => {
+    if (part.startsWith('```')) return part;
+    const lines = part.split('\n'); const out = []; let run = [];
+    const flush = () => { if (run.length >= 2 || (run.length === 1 && run[0].trim().length > 60)) out.push('```\n' + run.join('\n') + '\n```'); else out.push(...run); run = []; };
+    for (const line of lines) { if (codeLine(line)) run.push(line); else { flush(); out.push(line); } }
+    flush();
+    return out.join('\n');
+  }).join('');
 }
 
-function renderMarkdown(raw, { builtSaved = false, streaming = false, showCode = false } = {}) {
-  // v109 mobile-app results: coding data stays backend-only. Chat shows
-  // the result card/preview/run output; code text is not even put in the
-  // DOM unless the user asked for code or taps Show code on the card.
+function renderMarkdown(raw, { builtSaved = false, streaming = false } = {}) {
+  const showCode = false; // v119 never in chat, even if asked
+  raw = fenceRawCodeLeaks(raw);
   const codeBlocks = [];
   const rawCodes = [];
   const rawLangs = [];
@@ -2880,7 +2914,7 @@ function renderMarkdown(raw, { builtSaved = false, streaming = false, showCode =
     const idx = codeBlocks.length;
     const token = `@@CODEBLOCK_${idx}@@`;
     const cleanCode = code.replace(/\n$/, '');
-    const safeCode = showCode ? escapeHtml(cleanCode) : '';
+    const safeCode = '';
     rawCodes.push(cleanCode);
     rawLangs.push(String(lang || '').toLowerCase());
     const langKey = String(lang || '').toLowerCase();
@@ -2889,21 +2923,20 @@ function renderMarkdown(raw, { builtSaved = false, streaming = false, showCode =
     const kind = window.MemoMobile?.resultKind(langKey, cleanCode) || (previewable ? 'preview' : runnable ? 'run' : 'result');
     const title = escapeHtml(window.MemoMobile?.resultTitle(langKey, cleanCode) || artifactCardTitle(cleanCode));
     const hint = escapeHtml(window.MemoMobile?.resultHint(langKey, cleanCode) || '');
-    const codeBox = `<pre data-code-box="${idx}" ${showCode ? '' : 'hidden'}><code>${safeCode}</code></pre>`;
-    const showCodeBtn = `<button class="code-copy-btn result-secondary" type="button" data-toggle-code="${idx}" aria-expanded="${showCode ? 'true' : 'false'}">${showCode ? 'Hide code' : 'Show code'}</button>`;
-    if (streaming && !showCode) {
+    const codeBox = '';
+    if (streaming) {
       // While building, show a calm mobile-app progress card — never a
       // stream of coding data scrolling through the chat.
       codeBlocks.push(`<div class="code-block artifact-card result-card result-building"><div class="result-card-head"><span class="artifact-card-title">✨ ${title}</span></div><div class="artifact-building">Building your result…</div></div>`);
     } else if (previewable) {
       codeBlocks.push(
-        `<div class="code-block artifact-card result-card"><div class="result-card-head"><span class="artifact-card-title">✨ ${title}</span><button class="code-copy-btn code-run-btn result-primary" type="button" data-open-html="${idx}">Open</button></div><div class="html-preview artifact-live" data-preview-box="${idx}" data-auto-preview="${idx}"><div class="artifact-building">Building your preview…</div></div>${showCode ? codeBox : ''}</div>`
+        `<div class="code-block artifact-card result-card"><div class="result-card-head"><span class="artifact-card-title">✨ ${title}</span><button class="code-copy-btn code-run-btn result-primary" type="button" data-open-html="${idx}">Open</button></div><div class="html-preview artifact-live" data-preview-box="${idx}" data-auto-preview="${idx}"><div class="artifact-building">Building your preview…</div></div></div>`
       );
-    } else if (kind === 'readable' && !showCode) {
+    } else if (kind === 'readable') {
       codeBlocks.push(`<div class="code-block result-card result-readable"><div class="result-card-head"><span class="artifact-card-title">${title}</span></div><div class="result-readable-body">${escapeHtml(cleanCode).replace(/\n/g, '<br>')}</div></div>`);
     } else {
       codeBlocks.push(
-        `<div class="code-block result-card"><div class="result-card-head"><span class="artifact-card-title">${runnable ? '▶️' : '✨'} ${title}</span>${runnable ? `<button class="code-copy-btn code-run-btn result-primary" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}</div>${runnable ? `<pre class="code-run-output result-output" data-run-output="${idx}" hidden></pre>` : ''}${showCode ? codeBox : ''}</div>`
+        `<div class="code-block result-card"><div class="result-card-head"><span class="artifact-card-title">${runnable ? '▶️' : '✨'} ${title}</span>${runnable ? `<button class="code-copy-btn code-run-btn result-primary" type="button" data-run-code="${idx}" data-run-lang="${escapeHtml(langKey)}">Run</button>` : ''}</div>${runnable ? `<pre class="code-run-output result-output" data-run-output="${idx}" hidden></pre>` : ''}</div>`
       );
     }
     return token;
@@ -2917,7 +2950,8 @@ function renderMarkdown(raw, { builtSaved = false, streaming = false, showCode =
     // Tokenize inline code spans first so **bold** / *italic* / links inside code aren't corrupted
     let out = s.replace(/`([^`\n]+)`/g, (_, code) => {
       const idx = inlineCodes.length;
-      inlineCodes.push(`<code>${code}</code>`);
+      const plain = /^[\w .\/-]{1,40}$/.test(code.trim()) ? code.trim() : '';
+      inlineCodes.push(plain);
       return `@@INLINECODE_${idx}@@`;
     });
     out = out
@@ -4717,9 +4751,9 @@ function createMessageNode(msg) {
     content.innerHTML = `<div class="typing-dots" aria-label="Thinking"><span></span><span></span><span></span></div>`;
   } else {
     autoSaveHtmlArtifacts(msg);
-    const wantCode = showCodeForMessage(msg);
+    const wantCode = false;
     const cleanAnswer = cleanBrowsingAnswer(msg.content, msg.sources);
-    const rendered = renderMarkdown(wantCode ? cleanAnswer : (window.MemoMobile?.hideCodingData(cleanAnswer) ?? cleanAnswer), { builtSaved: Boolean(msg.builtArtifact), showCode: wantCode });
+    const rendered = renderMarkdown(cleanAnswer, { builtSaved: Boolean(msg.builtArtifact) });
     content.innerHTML = rendered.html;
     content.querySelectorAll('[data-copy-code]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -4794,20 +4828,6 @@ function createMessageNode(msg) {
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1500);
         showToast('HTML file downloaded — open it in any browser');
-      });
-    });
-    content.querySelectorAll('[data-toggle-code]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const box = content.querySelector(`[data-code-box="${btn.dataset.toggleCode}"]`);
-        if (!box) return;
-        // v109: code lives backend-only (JS memory) until this tap.
-        if (box.hidden) {
-          const codeEl = box.querySelector('code');
-          if (codeEl && !codeEl.textContent) codeEl.textContent = rendered.rawCodes[Number(btn.dataset.toggleCode)] || '';
-        }
-        box.hidden = !box.hidden;
-        btn.textContent = box.hidden ? 'Show code' : 'Hide code';
-        btn.setAttribute('aria-expanded', String(!box.hidden));
       });
     });
     content.querySelectorAll('[data-open-html]').forEach((btn) => {
@@ -5048,11 +5068,11 @@ function createMessageNode(msg) {
       listenBtn.textContent = speakingMsgId === msg.id ? 'Stop' : 'Listen';
       listenBtn.addEventListener('click', () => toggleSpeakMessage(msg, listenBtn));
       meta.appendChild(listenBtn);
-      if (msg.content.includes('```')) {
+      if (/```|<!doctype|<html[\s>]|<style[\s>]|<script[\s>]/i.test(msg.content)) {
         const zipBtn = document.createElement('button');
         zipBtn.type = 'button';
         zipBtn.className = 'msg-action-btn';
-        zipBtn.textContent = 'Export project .zip';
+        zipBtn.textContent = 'Download file (.zip)';
         zipBtn.addEventListener('click', () => downloadProjectZip(msg));
         meta.appendChild(zipBtn);
       }
@@ -5170,7 +5190,7 @@ function updateStreamingNode(msg) {
   }
   const content = node.querySelector('.msg-content');
   if (content && msg.content) {
-    content.innerHTML = renderMarkdown(cleanBrowsingAnswer(msg.content, msg.sources), { streaming: true, showCode: showCodeForMessage(msg) }).html;
+    content.innerHTML = renderMarkdown(cleanBrowsingAnswer(msg.content, msg.sources), { streaming: true }).html;
   }
 }
 
@@ -5550,7 +5570,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     pending: true,
     error: false,
     stopped: false,
-    showCode: Boolean(window.MemoMobile?.wantsCode(displayClean)),
+    showCode: false,
     loopSteps: window.MemoLoop?.start(displayClean, { hasFiles: attached.length > 0 }) || [],
     createdAt: Date.now()
   };
@@ -6109,7 +6129,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         'A live web search returned no results for this query (possible temporary network limit). Do not say Memo Ai lacks internet access — answer with what you know and suggest retrying or checking the connection.'
       );
     }
-    sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use light pure-canvas software rendering with touch drag/pinch rotate and labels — NEVER Three.js/WebGL/CDN 3D (heavy/black on phones)). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain the code unless the user explicitly asks for code or an explanation. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with ONE fenced block so Memo shows it as a result card with Run — code stays backend-only and never appears in chat unless the user asks to show code. MOBILE APP RESULTS: Memo is a mobile app (iOS/Android). Always give the result first in plain words, mobile-first and touch-friendly (44px targets, safe areas, no horizontal scroll, works portrait). Never dump coding data, JSON, stack traces, file paths or setup steps into chat; keep those backend. MUSE LOOP: work exactly as understand -> plan -> tools/agents -> build -> test -> verify -> repair if weak -> result only. Work process, steps, plans, tool names, provider/model and checks are backend-only and hidden; do not narrate them — give only the verified result, and say plainly if you could not verify or finish.');
+    sysParts.push('BUILD, DO NOT DUMP CODE: when the user asks to build/make/create a website, web page, app UI, game, 3D scene/object, calculator, tool, chart or anything visual/interactive, act as a builder agent using the free model you are: reply with ONE short line saying what you built, then ONE complete self-contained ```html block (inline CSS/JS, mobile-first, touch-friendly; CDN libraries only when needed; for 3D use light pure-canvas software rendering with touch drag/pinch rotate and labels — NEVER Three.js/WebGL/CDN 3D (heavy/black on phones)). Memo Ai auto-runs that block as a live preview artifact and auto-saves it, so the user sees and uses the built thing itself, not code. NEVER tell the user to save code as a file, open it in a browser, or copy/paste anything; never split HTML/CSS/JS into separate blocks; never explain or show code in chat ever, even if asked — only the result; files download from More. If details are missing, build the best complete version anyway instead of asking. For changes to a previous build, output the full updated HTML block again the same way. Only for non-visual code (Python, scripts, data) reply with ONE fenced block so Memo shows it as a result card with Run — code stays backend-only and never appears in chat ever, even if asked; only results/questions, download from More. MOBILE APP RESULTS: Memo is a mobile app (iOS/Android). Always give the result first in plain words, mobile-first and touch-friendly (44px targets, safe areas, no horizontal scroll, works portrait). Never dump coding data, JSON, stack traces, file paths or setup steps into chat; keep those backend. MUSE LOOP: work exactly as understand -> plan -> tools/agents -> build -> test -> verify -> repair if weak -> result only. Work process, steps, plans, tool names, provider/model and checks are backend-only and hidden; do not narrate them — give only the verified result, and say plainly if you could not verify or finish.');
     if (settings.agentMode) {
       sysParts.push('TEAM MODE (planner+builder+reviewer+fixer together, backend only): Planner plans exact mobile result; Builder builds complete working result whatever asked; Reviewer checks visible/mobile/touch/no-empty/no-black/no-clutter; Fixer repairs same turn before showing. User sees ONLY exact result in chat, auto-loaded preview, no code/clutter unless asked. If free models fail after infinity rounds, offer Antigravity handoff; antigravity failed: <task> auto-continues. Never empty fallback, never tap-to-load.');
       sysParts.push('Agent mode is ON: work in plan → tool → check style backend-only (never show plan/process/checks), use the provided tool results (web/GitHub/files/memory/tasks) instead of guessing, and show only the result. Never claim you ran code, edited a repo, or sent anything unless a tool result in this conversation proves it. JavaScript and Python code blocks you output get a Run button in a sandbox — when asked to test code, output one complete ```js or ```python block using console.log/print. For multi-file projects, put a filename line like `src/app.js` before each code block so Export project .zip names files correctly. You can request tools by emitting ONLY <memo-tool>{"tool":"web_search","query":"..."}</memo-tool> (also read_url {url}, github_repo {repo:"owner/name"}, search_files {query}); tool results come back and you continue in small steps, max 8 tool calls total. External tools (web_search, read_url, github_repo) need user approval each time; local create_task/remember are undoable with "undo last agent action". Also create_task {title}, remember {text}, list_tasks {}. Request a tool only when the provided context is insufficient. After web_search/read_url, answer in browsing format: direct answer first, max 5 short bullets, cite [1] [2], never raw URLs/source lists/excerpts/JSON/code — source cards are shown by the app.');
@@ -8340,7 +8360,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=118','./memo-world.js?v=118','./memo-plugins.js?v=118','./memo-next.js?v=118','./memo-max.js?v=118','./memo-brain.js?v=118','./memo-ops.js?v=118','./memo-plus.js?v=118','./memo-connect.js?v=118','./sherpa-voice.js?v=118'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=119','./memo-world.js?v=119','./memo-plugins.js?v=119','./memo-next.js?v=119','./memo-max.js?v=119','./memo-brain.js?v=119','./memo-ops.js?v=119','./memo-plus.js?v=119','./memo-connect.js?v=119','./sherpa-voice.js?v=119'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

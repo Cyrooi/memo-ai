@@ -1,32 +1,31 @@
-// Memo Ai v109 mobile-app results: code stays backend-only, chat shows
-// the result (card / preview / run output). Code appears only when the
-// user asks for it ("show code") or taps Show code on a result card.
+// Memo Ai v119: code NEVER appears in chat — streaming, final, or old
+// messages, even if asked. Chat shows only results/questions; code is
+// backend-only (download via More).
 (function (global) {
   'use strict';
 
   // Did the user actually ask to SEE code? Build/make/run requests are not
   // code requests — those get a result card with the code kept backend.
-  function wantsCode(text) {
-    const s = String(text || '').toLowerCase().trim();
-    if (!s) return false;
-    if (/\b(show|give|send|share|paste|print|display|reveal|see)\b[^.?!]{0,30}\b(code|source|script|html|css|javascript|python)\b/.test(s)) return true;
-    if (/\b(code|source code)\b[^.?!]{0,20}\b(please|only|for (this|it|that))\b/.test(s)) return true;
-    if (/^(write|create|generate)\b[^.?!]{0,40}\b(code|script|function|program)\b/.test(s)) return true;
-    if (/\b(python|javascript|java|c\+\+|sql|bash|html|css|rust|php|swift|kotlin)\s+(code|script|function|program)\b/.test(s)) return true;
-    if (/\bcode\s+(for|to)\b/.test(s)) return true;
-    if (/^show code\b/.test(s) || s === 'code' || s === 'code please') return true;
-    return false;
-  }
+  function wantsCode() { return false; } // v119: never, even if asked
 
   const RUNNABLE = ['js', 'javascript', 'mjs', 'node', 'py', 'python'];
   const READABLE = ['text', 'txt', 'plain', 'markdown', 'md', ''];
+
+  function looksLikeCode(body) {
+    const b = String(body || '');
+    return /<!doctype|<\/?(html|head|body|style|script|div|canvas|header|section|main|button|svg)[\s>]/i.test(b)
+      || /(^|\n)\s*(const|let|var|function|class|import|export|def|return|if|for|while)\b[^\n]*[;{(]/.test(b)
+      || /(^|\n)\s*[.#]?[\w-]+\s*\{[^}]*:[^}]*;/.test(b)
+      || /(^|\n)\s*[\w-]+\s*:\s*[^;\n]+;\s*(\n|$)/.test(b) && /[{}]/.test(b)
+      || /=>|console\.log|document\.|window\.|THREE\./.test(b);
+  }
 
   // How a fenced block should appear in chat as a mobile result.
   function resultKind(lang, code) {
     const l = String(lang || '').toLowerCase();
     const body = String(code || '');
     if (l === 'html' || /<!doctype html|<html[\s>]/i.test(body)) return 'preview';
-    if (READABLE.includes(l) && !/[{};]\s*$|function\s*\(|=>|import\s|def\s+\w+\(/.test(body)) return 'readable';
+    if (READABLE.includes(l) && !looksLikeCode(body)) return 'readable';
     if (RUNNABLE.includes(l)) return 'run';
     return 'result';
   }
@@ -45,16 +44,20 @@
 
   function resultHint(lang, code) {
     const kind = resultKind(lang, code);
-    if (kind === 'preview') return 'Tap Open for full screen. Code stays hidden unless you ask.';
-    if (kind === 'run') return 'Tap Run — the result appears here. Code stays hidden unless you ask.';
+    if (kind === 'preview') return 'Tap Open for full screen.';
+    if (kind === 'run') return 'Tap Run — the result appears here.';
     if (kind === 'readable') return '';
-    return 'Saved behind this card. Tap Show code only if you want to see it.';
+    return 'Download it from More if you need the file.';
   }
 
   // Strip coding-data dumps from prose around a result: raw JSON objects,
   // stack traces and file-path dumps never belong in the chat result.
   function hideCodingData(text) {
     let s = String(text || '');
+    // v119 raw-code leak guard (unfenced, incl. unfinished streaming HTML):
+    const docAt = s.search(/<!doctype\s+html|<html[\s>]|<head[\s>]|<style[\s>]|<script[\s>]|<body[\s>]/i);
+    if (docAt >= 0) s = s.slice(0, docAt).trim();
+    s = s.split('\n').filter((line) => !looksLikeCode(line)).join('\n');
     s = s.replace(/^\s*\{[\s\S]*\}\s*$/m, (m) => (m.length > 300 ? '' : m));
     s = s.split('\n').filter((line) => {
       const l = line.trim();
@@ -85,7 +88,7 @@
   function mobilePanel(ua, caps) {
     const r = mobileSupport(ua, caps);
     const lines = r.features.map((f) => `- ${f.ok ? '✅' : '⚠️'} **${f.name}** — ${f.note}`);
-    return `**Memo as a mobile app (${r.platform})** · ${r.supported}/${r.total} supported here\n${lines.join('\n')}\n\nResults appear in chat as cards and previews. Coding data stays backend-only — say **show code** any time you want to see it.`;
+    return `**Memo as a mobile app (${r.platform})** · ${r.supported}/${r.total} supported here\n${lines.join('\n')}\n\nResults appear in chat as cards and previews. Only results and questions appear in chat; files download from More.`;
   }
 
   function command(text) {
@@ -94,7 +97,7 @@
     return '';
   }
 
-  const api = { wantsCode, resultKind, resultTitle, resultHint, hideCodingData, mobileSupport, mobilePanel, command, RUNNABLE };
+  const api = { wantsCode, looksLikeCode, resultKind, resultTitle, resultHint, hideCodingData, mobileSupport, mobilePanel, command, RUNNABLE };
   global.MemoMobile = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
