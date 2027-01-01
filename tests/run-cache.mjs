@@ -32,7 +32,7 @@ ok('no bunny anywhere in shell', () => {
 });
 ok('sw kill-switch: no fetch interception, clears old caches', () => {
   const sw = read('sw.js');
-  assert.match(sw, /CACHE_VERSION = 'v77'/);
+  assert.match(sw, /CACHE_VERSION = 'v78'/);
   assert.ok(!/addEventListener\('fetch'/.test(sw), 'no fetch handler');
   assert.ok(!/caches\.open|cache\.put|SHELL_ASSETS/.test(sw), 'no precache');
   assert.match(sw, /skipWaiting/);
@@ -49,13 +49,13 @@ ok('reset preserves chats/keys', () => {
   assert.ok(!/localStorage\.clear|indexedDB\.deleteDatabase/.test(idx));
   assert.match(read('app.js'), /\?reset=1/);
 });
-ok('version consistent ?v=77 everywhere', () => {
+ok('version consistent ?v=78 everywhere', () => {
   for (const f of ['index.html','app.js','manifest.webmanifest']) {
     const refs = read(f).match(/\?v=[0-9a-z-]+/g) || [];
     assert.ok(refs.length > 0, f);
-    assert.ok(refs.every(r => r === '?v=77'), f + ' ' + refs.join(','));
+    assert.ok(refs.every(r => r === '?v=78'), f + ' ' + refs.join(','));
   }
-  assert.match(read('app.js'), /APP_VERSION = 'v77'/);
+  assert.match(read('app.js'), /APP_VERSION = 'v78'/);
 });
 ok('deploy stages every shell file', () => {
   const wf = read('.github/workflows/pages.yml');
