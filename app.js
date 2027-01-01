@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=171';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=172';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=171';
+} from './web-tools.js?v=172';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=171';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=171';
+} from './agent-tools.js?v=172';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=172';
 
-const APP_VERSION = 'v171';
+const APP_VERSION = 'v172';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1560,7 +1560,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=171' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=172' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2231,7 +2231,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=171' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=172' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -8859,7 +8859,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=171','./memo-world.js?v=171','./memo-plugins.js?v=171','./memo-next.js?v=171','./memo-max.js?v=171','./memo-brain.js?v=171','./memo-ops.js?v=171','./memo-plus.js?v=171','./memo-connect.js?v=171','./sherpa-voice.js?v=171'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=172','./memo-world.js?v=172','./memo-plugins.js?v=172','./memo-next.js?v=172','./memo-max.js?v=172','./memo-brain.js?v=172','./memo-ops.js?v=172','./memo-plus.js?v=172','./memo-connect.js?v=172','./sherpa-voice.js?v=172'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -9013,5 +9013,25 @@ init();
  var ex=$('exportDataBtn'); if(ex)ex.addEventListener('click',function(){localStorage.setItem('memo-ai:lastBackup',String(Date.now()));});
 }catch(e){}})();
 
-/* v171: home chips + visible attach (Ultron voice removed) */
+/* v172: home chips + visible attach (Ultron voice removed) */
 (function(){el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();
+
+/* v172 signature orb (visual only — Ultron voice stays removed) */
+(function(){
+  var orbs=[el('homeOrb'),el('headerOrb')].filter(Boolean); if(!orbs.length) return;
+  var state='idle', doneTimer=0;
+  function set(s){ if(s===state) return; state=s; orbs.forEach(function(o){o.dataset.state=s;}); }
+  window.MemoOrb={set:set,get:function(){return state;}};
+  el('homeOrb')?.addEventListener('click',function(){ el('messageInput')?.focus(); });
+  el('headerOrb')?.addEventListener('click',function(){ el('headerActionBtn')?.click(); });
+  setInterval(function(){
+    if(document.hidden) return;
+    var busy=el('sendBtn')?.classList.contains('streaming');
+    if(busy){ clearTimeout(doneTimer);
+      var t=(document.querySelector('.messages .msg:last-child')?.textContent||'');
+      set(/antigravity|queued|working/i.test(t)?'working':'thinking');
+    } else if(state==='thinking'||state==='working'){
+      set('done'); clearTimeout(doneTimer); doneTimer=setTimeout(function(){set('idle');},1800);
+    }
+  },700);
+})();

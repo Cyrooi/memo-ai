@@ -8,7 +8,7 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=171">
+  <link rel="manifest" href="./manifest.webmanifest?v=172">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#050914">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#050914">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,9 +16,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=171">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=171">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=171">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=172">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=172">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=172">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -35,27 +35,27 @@
 
   <style>html{background:#050914}html[data-theme="light"]{background:#fff}</style>
   <script>try{var t=localStorage.getItem("memo-ai:v1:theme");document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");}catch(e){}</script>
-  <link rel="stylesheet" href="./styles.css?v=171">
-  <link rel="modulepreload" href="./quality.js?v=171">
-  <link rel="modulepreload" href="./agent-tools.js?v=171">
-  <link rel="modulepreload" href="./web-tools.js?v=171">
-  <link rel="modulepreload" href="./skills-data.js?v=171">
-  <script defer src="./memo-heal.js?v=171"></script>
-  <script defer src="./memo-repair.js?v=171"></script>
-  <script defer src="./memo-antigravity.js?v=171"></script>
-  <script defer src="./memo-bridge.js?v=171"></script>
-  <script defer src="./memo-hard.js?v=171"></script>
-  <script defer src="./memo-anim.js?v=171"></script>
-  <script defer src="./memo-studio.js?v=171"></script>
-  <script defer src="./memo-infinity.js?v=171"></script>
-  <script defer src="./memo-worst.js?v=171"></script>
-  <script defer src="./memo-batch.js?v=171"></script>
-  <script defer src="./memo-mobile.js?v=171"></script>
-  <script defer src="./memo-fresh.js?v=171"></script>
-  <script defer src="./memo-mega.js?v=171"></script>
-  <script defer src="./memo-best.js?v=171"></script>
-  <script defer src="./memo-power.js?v=171"></script>
-  <script defer src="./memo-loop.js?v=171"></script>
+  <link rel="stylesheet" href="./styles.css?v=172">
+  <link rel="modulepreload" href="./quality.js?v=172">
+  <link rel="modulepreload" href="./agent-tools.js?v=172">
+  <link rel="modulepreload" href="./web-tools.js?v=172">
+  <link rel="modulepreload" href="./skills-data.js?v=172">
+  <script defer src="./memo-heal.js?v=172"></script>
+  <script defer src="./memo-repair.js?v=172"></script>
+  <script defer src="./memo-antigravity.js?v=172"></script>
+  <script defer src="./memo-bridge.js?v=172"></script>
+  <script defer src="./memo-hard.js?v=172"></script>
+  <script defer src="./memo-anim.js?v=172"></script>
+  <script defer src="./memo-studio.js?v=172"></script>
+  <script defer src="./memo-infinity.js?v=172"></script>
+  <script defer src="./memo-worst.js?v=172"></script>
+  <script defer src="./memo-batch.js?v=172"></script>
+  <script defer src="./memo-mobile.js?v=172"></script>
+  <script defer src="./memo-fresh.js?v=172"></script>
+  <script defer src="./memo-mega.js?v=172"></script>
+  <script defer src="./memo-best.js?v=172"></script>
+  <script defer src="./memo-power.js?v=172"></script>
+  <script defer src="./memo-loop.js?v=172"></script>
   <script>
   // v75 exact-error banner: never hang silently.
   window.__memoErrors=[];
@@ -249,6 +249,7 @@
                 <circle class="star-spark" cx="22" cy="77" r="3.2"/>
               </svg>
             </span>
+            <button class="memo-orb memo-orb-mini" id="headerOrb" type="button" aria-label="Memo orb — new chat" data-state="idle"><span class="orb-ring"></span><span class="orb-core"><span class="orb-core-flow"></span><span class="orb-core-shine"></span></span><span class="orb-particles"><i></i><i></i><i></i></span></button>
             <h1 class="topbar-title" id="topbarTitle">Memo Ai</h1>
           </div>
         </div>
@@ -276,6 +277,7 @@
             <div class="chat-inner" id="chatInner">
               <!-- Centered Hero Empty State -->
               <section class="empty-state" id="chatEmptyState">
+                <button class="memo-orb memo-orb-home" id="homeOrb" type="button" aria-label="Memo orb — tap to start typing" data-state="idle"><span class="orb-halo"></span><span class="orb-ring"></span><span class="orb-ring orb-ring-2"></span><span class="orb-core"><span class="orb-core-flow"></span><span class="orb-core-shine"></span></span><span class="orb-particles"><i></i><i></i><i></i><i></i><i></i></span><span class="orb-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="orb-done">✓</span></button>
                 <h2 class="empty-title" id="emptyTitle">Ask Memo Ai anything</h2>
                 <p class="empty-subtitle" id="emptySubtitle">Instant answers, clean writing, and saved memos right on your phone.</p>
                 <div class="home-chips" id="homeChips" aria-label="Suggestions"></div><div class="fresh-gk-slot" id="freshKnowledge" aria-label="General knowledge" hidden></div>
@@ -1021,7 +1023,7 @@
     document.getElementById('memoResetBtn').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1');};
   },5000);
   </script>
-  <script defer src="./memo-theme.js?v=171"></script>
-  <script type="module" src="./app.js?v=171"></script>
+  <script defer src="./memo-theme.js?v=172"></script>
+  <script type="module" src="./app.js?v=172"></script>
 </body>
 </html>
