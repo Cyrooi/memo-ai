@@ -14,7 +14,7 @@
   }
   function classify(part) {
     var t = String(part || '').toLowerCase();
-    if (/weather|forecast|currency|exchange|usd|inr|capital of|population|time in|latest news|airport code/.test(t)) return 'world';
+    if (/weather|forecast|currency|exchange|usd|inr|capital of|population|time in|latest news|airport|iata/.test(t)) return 'world';
     if (/remind|task|todo|add bill|expense|checklist|countdown|focus/.test(t)) return 'local';
     if (/remember|forget|my memory|what do you remember/.test(t)) return 'memory';
     if (/github|repo|skill scout|social|research|trending/.test(t)) return 'plugin';

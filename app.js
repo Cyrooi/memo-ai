@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=89';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=92';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=89';
+} from './web-tools.js?v=92';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=89';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=89';
+} from './agent-tools.js?v=92';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=92';
 
-const APP_VERSION = 'v89';
+const APP_VERSION = 'v92';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1503,7 +1503,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=89' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=92' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2160,7 +2160,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=89' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=92' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5178,7 +5178,7 @@ const AIRPORT_CODES = {chennai:'MAA',delhi:'DEL','new delhi':'DEL',mumbai:'BOM',
 const AIRPORT_NAMES = {chennai:'Chennai International Airport',delhi:'Indira Gandhi International Airport','new delhi':'Indira Gandhi International Airport',mumbai:'Chhatrapati Shivaji Maharaj International Airport',bengaluru:'Kempegowda International Airport',bangalore:'Kempegowda International Airport',hyderabad:'Rajiv Gandhi International Airport',kolkata:'Netaji Subhas Chandra Bose International Airport',kochi:'Cochin International Airport',goa:'Goa International Airport (Dabolim)',pune:'Pune International Airport',ahmedabad:'Sardar Vallabhbhai Patel International Airport',jaipur:'Jaipur International Airport',dubai:'Dubai International Airport','abu dhabi':'Zayed International Airport',sharjah:'Sharjah International Airport',doha:'Hamad International Airport',singapore:'Singapore Changi Airport','kuala lumpur':'Kuala Lumpur International Airport',bangkok:'Suvarnabhumi Airport',colombo:'Bandaranaike International Airport',london:'London Heathrow Airport',paris:'Paris Charles de Gaulle Airport','new york':'John F. Kennedy International Airport',tokyo:'Tokyo Haneda Airport','hong kong':'Hong Kong International Airport',sydney:'Sydney Kingsford Smith Airport',toronto:'Toronto Pearson International Airport'};
 function lookupAirportCode(text) {
   const t = String(text || '').toLowerCase();
-  if (!/airport code|iata code|code for .* airport/.test(t)) return null;
+  if (!/(airport|iata|code)/.test(t)) return null; // v91: 'airport code for Chennai' / 'code of Chennai airport' also local
   const cities = Object.keys(AIRPORT_CODES).sort((a,b)=>b.length-a.length);
   for (const city of cities) {
     if (t.includes(city)) {
@@ -5462,6 +5462,20 @@ async function sendMessage(text, { allowStop = false } = {}) {
     // direct mobile answers with sources, free no-key APIs, model fallback.
     // v85 plugins: live social / reach research / skill scout / active learning
     // v85 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
+    const maxCmd = !attached.length ? window.MemoMax?.command(clean) : '';
+    if (maxCmd) {
+      assistantMsg.agentSteps = window.MemoNext?.planSteps(clean) || [];
+      if (maxCmd === 'booking') {
+        const hit = window.MemoMax.bookingAnswer(window.MemoMax.parseBooking(clean));
+        assistantMsg.provider = hit.provider; assistantMsg.content = hit.content; assistantMsg.sources = hit.sources || [];
+      } else {
+        assistantMsg.provider = 'Memo Max · on this device';
+        assistantMsg.content = window.MemoMax.statusAnswer(maxCmd, memoNextState());
+      }
+      assistantMsg.agentSteps = assistantMsg.agentSteps.map((x) => ({ ...x, status: 'done' }));
+      assistantMsg.pending = false;
+      return;
+    }
     const nextCmd = !attached.length ? window.MemoNext?.command(clean) : '';
     if (nextCmd) {
       assistantMsg.agentSteps = window.MemoNext.planSteps(clean);
@@ -7951,7 +7965,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=89','./memo-ops.js?v=89','./memo-plus.js?v=89','./memo-connect.js?v=89','./sherpa-voice.js?v=89'];
+const LAZY_MODULES = ['./memo-brain.js?v=92','./memo-ops.js?v=92','./memo-plus.js?v=92','./memo-connect.js?v=92','./sherpa-voice.js?v=92'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

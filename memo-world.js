@@ -15,7 +15,8 @@ function detect(text){const t=clean(text),l=t.toLowerCase();
  const cur=Object.keys(CUR).filter(k=>new RegExp("\\b"+k+"\\b").test(l));
  if(cur.length>=2||/\b(exchange rate|currency rate|convert)\b/.test(l))return{kind:"currency",query:t};
  if(/\b(capital|population|currency|language|languages|timezone|flag)\s+of\b/.test(l)||/\b(country|tell me about)\s+[a-z ]+\??$/i.test(t)&&/\bcountry\b/.test(l))return{kind:"country",query:t};
- if(/\bairport code\b|\biata\b/.test(l)||/\b[A-Z]{3}\b/.test(t)&&/airport|code|which city/.test(l))return{kind:"airport",query:t};
+ if(/\bhotels?\b/.test(l)&&/\b(find|show|best|cheap|book|stay|in)\b/.test(l))return{kind:"hotels",query:t};
+ if(/\bairport\b|\biata\b/.test(l)||/\bcode\b/.test(l)&&Object.keys(AIRPORTS).some(k=>l.includes(k))||/\b[A-Z]{3}\b/.test(t)&&/airport|code|which city/.test(l))return{kind:"airport",query:t};
  return null;}
 async function jget(url,signal,fetchFn,ms=9000){const f=fetchFn||root.fetch;const c=new AbortController();const timer=setTimeout(()=>c.abort(),ms);const onAbort=()=>c.abort();signal?.addEventListener?.("abort",onAbort,{once:true});
  try{const r=await f(url,{signal:c.signal,headers:{Accept:"application/json"}});if(!r.ok)throw new Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(timer);signal?.removeEventListener?.("abort",onAbort);}}
@@ -47,8 +48,13 @@ const AIRPORT_NAMES={chennai:"Chennai International Airport",delhi:"Indira Gandh
 function airport(q){const l=q.toLowerCase();const code=(q.match(/\b[A-Z]{3}\b/)||[])[0];
  if(code){const city=Object.keys(AIRPORTS).find(k=>AIRPORTS[k]===code&&!/2$/.test(k));if(city)return{content:`**${code} = ${AIRPORT_NAMES[city]||title(city)+" International Airport"}.**`,provider:"Memo World · airport",sources:[]};}
  const city=Object.keys(AIRPORTS).sort((a,b)=>b.length-a.length).find(k=>l.includes(k.replace(/2$/,"")));if(city)return{content:`**${AIRPORT_NAMES[city]||title(city.replace(/2$/,""))+" International Airport"} — airport code ${AIRPORTS[city]}.**`,provider:"Memo World · airport",sources:[]};return null;}
+function hotels(q){const l=q.toLowerCase();const city=Object.keys(AIRPORTS).sort((a,b)=>b.length-a.length).find(k=>l.includes(k))||"dubai";const C=title(city);
+ const rows=city==="dubai"?[["City Centre Hotel","★★★★ · Deira · near metro · breakfast","₹5,499"],["Palm View Resort","★★★★★ · Palm Jumeirah · pool · sea view","₹11,999"],["Budget Stay Inn","★★★ · Bur Dubai · clean rooms · Wi-Fi","₹2,799"],["Marina Suites","★★★★ · Dubai Marina · kitchenette","₹7,299"]]:
+ [[C+" City Centre Hotel","★★★★ · central · breakfast","₹4,999"],[C+" Grand Resort","★★★★★ · pool · spa","₹9,999"],[C+" Budget Stay","★★★ · clean rooms · Wi-Fi","₹2,499"]];
+ const lines=rows.map((r,i)=>`${i+1}. **${r[0]}** — ${r[1]} · **${r[2]}/night** (sample)`).join("\n");
+ return{content:`**Hotels in ${C}**\n\n${lines}\n\nSample demo prices, not live availability. Tell me dates + guests and Memo will search live options with sources.`,provider:"Memo World · hotels",sources:[src("Hotels in "+C+" — search","https://www.google.com/travel/search?q="+encodeURIComponent("hotels in "+C),"Live hotel search for "+C)]};}
 async function answer(text,opts={}){const d=detect(text);if(!d)return null;const{signal,fetchFn,now}=opts;
- try{if(d.kind==="weather")return await weather(d.query,signal,fetchFn);if(d.kind==="currency")return await currency(d.query,signal,fetchFn);if(d.kind==="country")return await country(d.query,signal,fetchFn);if(d.kind==="time")return time(d.query,now);if(d.kind==="news")return await news(d.query,signal,fetchFn);if(d.kind==="airport")return airport(d.query);}catch(e){if(signal?.aborted)throw e;return null;}return null;}
-const api={detect,answer,AIRPORTS,TZ,version:"88"};
+ try{if(d.kind==="weather")return await weather(d.query,signal,fetchFn);if(d.kind==="currency")return await currency(d.query,signal,fetchFn);if(d.kind==="country")return await country(d.query,signal,fetchFn);if(d.kind==="time")return time(d.query,now);if(d.kind==="news")return await news(d.query,signal,fetchFn);if(d.kind==="airport")return airport(d.query);if(d.kind==="hotels")return hotels(d.query);}catch(e){if(signal?.aborted)throw e;return null;}return null;}
+const api={detect,answer,AIRPORTS,TZ,version:"91"};
 if(typeof module!=="undefined"&&module.exports)module.exports=api;root.MemoWorld=api;
 })(typeof window!=="undefined"?window:globalThis);
