@@ -43,7 +43,7 @@
       '**Swap rule:**\n' +
       '- Heavy task? Say **swap to antigravity: <task>** — Memo scrubs secrets and builds a clean paste-ready prompt.\n' +
       '- Quota ended or failed? Say **antigravity failed** — Memo auto-continues your last task in the same turn.\n' +
-      '- Tip: In **Settings → Assistant instructions**, use **Copy Antigravity prompt** when opening a fresh Antigravity chat.';
+      '- Tip: Open **Settings → Antigravity setup** for one-tap open, quota check, kickoff prompt, last-chat swap, and free Gemini API key shortcut.';
   }
   function swapAnswer(task, context) {
     var prompt = handoffPrompt(task, context);
@@ -85,5 +85,5 @@
     return '\n\n🔁 **Swap option:** Memo free models failed' + (errorText ? ' (' + scrub(errorText).slice(0, 120) + ')' : '') +
       '. Say **swap to antigravity: ' + scrub(task).slice(0, 120) + '** to get a clean handoff prompt for your Antigravity account (Free or Pro).';
   }
-  window.MemoAntigravity = { command: command, taskFrom: taskFrom, scrub: scrub, handoffPrompt: handoffPrompt, panel: panel, swapAnswer: swapAnswer, backAnswer: backAnswer, continueTask: continueTask, continueHeader: continueHeader, isFailureOnly: isFailureOnly, failureOffer: failureOffer, OPEN_URL: OPEN_URL, QUOTA_URL: QUOTA_URL, PRICING_URL: PRICING_URL, PLAN_URL: PLAN_URL, MEMO_SMOOTH_PROMPT: MEMO_SMOOTH_PROMPT, KICKOFF_PROMPT: KICKOFF_PROMPT, version: 'v130' };
+  window.MemoAntigravity = { command: command, taskFrom: taskFrom, scrub: scrub, handoffPrompt: handoffPrompt, panel: panel, swapAnswer: swapAnswer, backAnswer: backAnswer, continueTask: continueTask, continueHeader: continueHeader, isFailureOnly: isFailureOnly, failureOffer: failureOffer, OPEN_URL: OPEN_URL, QUOTA_URL: QUOTA_URL, PRICING_URL: PRICING_URL, PLAN_URL: PLAN_URL, MEMO_SMOOTH_PROMPT: MEMO_SMOOTH_PROMPT, KICKOFF_PROMPT: KICKOFF_PROMPT, version: 'v131' };
 })();
