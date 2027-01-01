@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=66';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=68';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=66';
+} from './web-tools.js?v=68';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=66';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=66';
+} from './agent-tools.js?v=68';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=68';
 
-const APP_VERSION = 'v67';
+const APP_VERSION = 'v68';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe');
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -1163,7 +1163,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=66' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=68' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1820,7 +1820,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=66' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=68' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2714,8 +2714,9 @@ function isNearBottom(container, threshold = 96) {
 }
 
 function switchView(view) {
+  if (!['chat','memos','tasks','settings'].includes(view)) view = 'chat';
   if (activeView === 'settings' && view !== 'settings') {
-    persistDraftInputs();
+    try { persistDraftInputs(); } catch {}
   }
   activeView = view;
   setDrawerOpen(false);
@@ -2745,7 +2746,7 @@ function switchView(view) {
     if (topbarIcon) topbarIcon.hidden = true;
     modelPickerWrap.hidden = true;
     headerActionBtn.hidden = true;
-    renderTasks();
+    try { renderTasks(); } catch (e) { console.warn('Memo view render', e); }
     checkDueReminders();
   } else if (view === 'memos') {
     topbarTitle.textContent = 'Memos';
@@ -2756,7 +2757,7 @@ function switchView(view) {
     headerActionBtn.hidden = false;
     headerActionBtn.setAttribute('aria-label', 'New memo');
     headerActionBtn.title = 'New memo';
-    renderMemos();
+    try { renderMemos(); } catch (e) { console.warn('Memo view render', e); }
   } else {
     topbarTitle.textContent = 'Settings';
     if (openDrawerBtn) openDrawerBtn.hidden = true;
@@ -2764,7 +2765,7 @@ function switchView(view) {
     if (topbarIcon) topbarIcon.hidden = true;
     modelPickerWrap.hidden = true;
     headerActionBtn.hidden = true;
-    renderSettingsForm();
+    try { renderSettingsForm(); } catch (e) { console.warn('Memo view render', e); }
   }
 }
 
@@ -5870,13 +5871,14 @@ function usePrompt(id, saved) {
 
 // Event bindings
 function bindEvents() {
-  openDrawerBtn.addEventListener('click', () => setDrawerOpen(true));
-  backToChatBtn?.addEventListener('click', () => switchView('chat'));
-  closeDrawerBtn.addEventListener('click', () => setDrawerOpen(false));
-  drawerBackdrop.addEventListener('click', () => setDrawerOpen(false));
-
-  document.querySelectorAll('[data-view]').forEach((btn) => {
-    btn.addEventListener('click', () => switchView(btn.dataset.view));
+  // v68: navigation first, delegated — side panel must work even if later bindings fail.
+  window.__memoSwitchView = switchView;
+  document.addEventListener('click', (e) => {
+    const navBtn = e.target.closest?.('[data-view]');
+    if (navBtn) { switchView(navBtn.dataset.view); return; }
+    if (e.target.closest?.('#openDrawerBtn')) setDrawerOpen(true);
+    else if (e.target.closest?.('#closeDrawerBtn') || e.target.closest?.('#drawerBackdrop')) setDrawerOpen(false);
+    else if (e.target.closest?.('#backToChatBtn')) switchView('chat');
   });
 
   newChatBtn.addEventListener('click', () => createNewChat());

@@ -2931,7 +2931,7 @@ body{background:linear-gradient(180deg,var(--mood-tint),var(--bg) 340px)}
 .send-btn{background:var(--mood-accent)!important}
 .starter-chip:hover,.idea-chip:hover{border-color:var(--mood-accent);background:var(--mood-soft)}
 .empty-title{background:linear-gradient(90deg,var(--ink),var(--mood-accent));-webkit-background-clip:text;background-clip:text;color:transparent}
-.memo-bunny{position:fixed;right:calc(10px + var(--safe-right));bottom:calc(104px + var(--safe-bottom));z-index:60;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+.memo-bunny{position:fixed;right:calc(10px + var(--safe-right));bottom:calc(104px + var(--safe-bottom));z-index:30;display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
 .memo-bunny[hidden]{display:none!important}
 .bunny-btn{pointer-events:auto;position:relative;width:66px;height:66px;border-radius:50%;background:var(--surface-glass);border:2px solid var(--mood-soft);box-shadow:var(--shadow-md);display:grid;place-items:center;padding:2px;transition:transform .25s ease,border-color .5s ease}
 .bunny-btn:active{transform:scale(.93)}
@@ -2970,3 +2970,10 @@ body{background:linear-gradient(180deg,var(--mood-tint),var(--bg) 340px)}
 .idea-chip{min-height:44px;padding:9px 14px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--ink);font-size:14px}
 @media (max-width:640px){.memo-bunny{bottom:calc(96px + var(--safe-bottom));right:calc(6px + var(--safe-right))}.bunny-btn{width:58px;height:58px}.bunny-svg{width:51px;height:51px}}
 @media (prefers-reduced-motion:reduce){.memo-bunny *,.bunny-ear{animation:none!important;transition:none!important}html,body{transition:none!important}}
+
+/* v68 navigation fix: drawer above bunny/overlays, reliable iOS taps */
+.sidebar{z-index:90!important;pointer-events:auto}
+.drawer-backdrop{z-index:85!important}
+.nav-item,.settings-nav-card,#openDrawerBtn,#closeDrawerBtn,#backToChatBtn{min-height:48px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}
+.nav-item{pointer-events:auto;position:relative;z-index:2}
+.app-shell.drawer-open .memo-bunny{visibility:hidden}

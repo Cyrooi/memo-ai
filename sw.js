@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v67';
+const CACHE_VERSION = 'v68';
 const CACHE_NAME = `memo-ai-shell-${CACHE_VERSION}`;
 const CRITICAL_ASSETS = [
   './index.html',
@@ -133,7 +133,7 @@ self.addEventListener('fetch', (event) => {
     // Stale-while-revalidate: open instantly from cache, refresh in background.
     // The version check in app.js still prompts/reloads when a new build lands.
     event.respondWith(
-      caches.match(request.mode === 'navigate' ? './index.html' : request).then((cached) => {
+      caches.match(request.mode === 'navigate' ? './index.html' : request, { ignoreSearch: true }).then((cached) => {
         const network = fetch(request, { cache: 'no-cache' })
         .then((res) => {
           if (res && res.ok) {

@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=67">
+  <link rel="manifest" href="./manifest.webmanifest?v=68">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=67">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=67">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=67">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=68">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=68">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=68">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css?v=67">
+  <link rel="stylesheet" href="./styles.css?v=68">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -821,7 +821,31 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
-  // v67 startup watchdog: if app module hangs, offer safe mode / reset cache.
+  // v68 early navigation: side panel + Settings work even if app module is slow/mixed-cache.
+  (function(){
+    function show(view){
+      if(['chat','memos','tasks','settings'].indexOf(view)<0)view='chat';
+      var map={chat:'viewChat',memos:'viewMemos',tasks:'viewTasks',settings:'viewSettings'};
+      Object.keys(map).forEach(function(k){var s=document.getElementById(map[k]);if(s)s.classList.toggle('active',k===view);});
+      document.querySelectorAll('[data-view]').forEach(function(b){b.classList.toggle('active',b.dataset.view===view);});
+      var t=document.getElementById('topbarTitle');if(t)t.textContent=view==='chat'?'Memo Ai':view[0].toUpperCase()+view.slice(1);
+      var back=document.getElementById('backToChatBtn');if(back)back.hidden=view==='chat';
+      var open=document.getElementById('openDrawerBtn');if(open)open.hidden=view!=='chat';
+      var shell=document.getElementById('appShell');if(shell)shell.classList.remove('drawer-open');
+      window.__memoEarlyView=view;
+    }
+    document.addEventListener('click',function(e){
+      var nav=e.target.closest&&e.target.closest('[data-view]');
+      if(nav){show(nav.dataset.view);return;}
+      if(e.target.closest&&e.target.closest('#openDrawerBtn')){document.getElementById('appShell').classList.add('drawer-open');}
+      else if(e.target.closest&&(e.target.closest('#closeDrawerBtn')||e.target.closest('#drawerBackdrop'))){document.getElementById('appShell').classList.remove('drawer-open');}
+      else if(e.target.closest&&e.target.closest('#backToChatBtn')){show('chat');}
+    },true);
+    window.__memoEarlyShow=show;
+  })();
+  </script>
+  <script>
+  // v68 startup watchdog: if app module hangs, offer safe mode / reset cache.
   window.__memoWatchdog=setTimeout(function(){
     if(window.__memoReady)return;
     var d=document.createElement('div');d.id='memoWatchdog';
@@ -832,12 +856,12 @@
     document.getElementById('memoResetBtn').onclick=async function(){try{if(window.caches){var ks=await caches.keys();await Promise.all(ks.map(function(k){return caches.delete(k)}))}if(navigator.serviceWorker){var rs=await navigator.serviceWorker.getRegistrations();await Promise.all(rs.map(function(r){return r.unregister()}))}}catch(e){}location.replace(location.pathname+'?safe=1&r='+Date.now());};
   },8000);
   </script>
-  <script src="./memo-brain.js?v=67"></script>
-  <script src="./memo-ops.js?v=67"></script>
-  <script src="./memo-plus.js?v=67"></script>
-  <script src="./memo-connect.js?v=67"></script>
-  <script src="./sherpa-voice.js?v=67"></script>
-  <script src="./memo-bunny.js?v=67"></script>
-  <script type="module" src="./app.js?v=67"></script>
+  <script src="./memo-brain.js?v=68"></script>
+  <script src="./memo-ops.js?v=68"></script>
+  <script src="./memo-plus.js?v=68"></script>
+  <script src="./memo-connect.js?v=68"></script>
+  <script src="./sherpa-voice.js?v=68"></script>
+  <script src="./memo-bunny.js?v=68"></script>
+  <script type="module" src="./app.js?v=68"></script>
 </body>
 </html>
