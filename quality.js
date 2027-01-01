@@ -214,11 +214,16 @@ export function classifyTask(text = '', opts = {}) {
   const explainy = /\b(how does|how do|why does|why do|explain|what is|what are|tell me about|difference between)\b/.test(lower);
   const editFollowUp = /\b(fix it|redo|again|not good|make it|add|remove|change|improve|bigger|smaller|faster|slower|colou?r|zoom|buttons?|properly)\b/.test(lower);
 
+  // v107: non-visual engineering asks are code/complex, never HTML builds.
+  if (/\b(database schema|schema for|refactor|full[- ]stack|backend|login system|authentication system)\b/.test(lower)) return { tier:'complex', kind:'code', reason:'engineering not build' };
+  if (/\b(why is|why does|diagnose|lagging|slow|not working|fix my)\b/.test(lower) && !/\b(build|create|make me|design)\b/.test(lower)) return { tier:'complex', kind:'complex', reason:'diagnosis not build' };
+  if (/\b(train|flight|bus).{0,40}\b(time|duration|calculate|calculation)\b/.test(lower)) return { tier:'complex', kind:'reason', reason:'calculation' };
   if (previousWasBuild && editFollowUp && t.length < 400) {
     return { tier: 'build', kind: previousBuildKind || 'build', reason: 'edit previous build' };
   }
   let kind = 'chat';
-  if (/\b(map|globe|airports?|world map|route map)\b/.test(lower) && (visualNoun || buildVerb)) kind = 'map3d';
+  if (/\b(website|web ?app|app|dashboard)\b/.test(lower) && /\b(flights?|hotels?|travel|payments?)\b/.test(lower)) kind = 'website';
+  else if (/\b(map|globe|airports?|world map|route map)\b/.test(lower) && (visualNoun || buildVerb)) kind = 'map3d';
   else if (/\b(game|snake|tetris|flappy|racing)\b/.test(lower)) kind = 'game';
   else if (/\b(dashboard|analytics|tracker)\b/.test(lower)) kind = 'dashboard';
   else if (/\b(chart|graph|plot)\b/.test(lower)) kind = 'chart';
@@ -478,7 +483,7 @@ export function assessAnswerQuality(text = '', task = {}, sourceCount = 0) {
   const kind = task.kind || 'chat';
   const thinAt = ['complex', 'code', 'writing', 'longctx'].includes(kind) ? 350
     : kind === 'browse' ? 120 : task.tier === 'complex' ? 350 : task.tier === 'standard' ? 10 : 0;
-  if (thinAt && s.length < thinAt) fail(`answer too short/thin for this task (${s.length} chars)`, 35, true);
+  if (thinAt && s.length < thinAt && !/```/.test(s)) fail(`answer too short/thin for this task (${s.length} chars)`, 20, false); // v107 short correct code ok
   if (/as an ai|i (?:cannot|can't|can not) (?:browse|access|check)|no (?:internet|real-time) (?:access|data|information)|knowledge cutoff/i.test(s)) {
     fail('false capability refusal', 45, true);
   }

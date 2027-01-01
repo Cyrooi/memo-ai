@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=102';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=107';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=102';
+} from './web-tools.js?v=107';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=102';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=102';
+} from './agent-tools.js?v=107';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=107';
 
-const APP_VERSION = 'v104';
+const APP_VERSION = 'v107';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1097,7 +1097,7 @@ function relevantMemories(query, limit = 14) {
     const ranked = window.MemoBrain?.rankMemory(query, memories.map((m) => ({ id: m.id, title: '', text: m.text, ts: m.updatedAt })), limit) || [];
     const byId = new Map(memories.map((m) => [m.id, m]));
     const picked = ranked.map((r) => byId.get(r.id)).filter(Boolean);
-    return picked.slice(0, limit); // v89: relevance only, no recency padding
+    const core=memories.slice(0,3); const merged=[...core,...picked].filter((m,i,a)=>a.findIndex(x=>x.id===m.id)===i); return merged.slice(0,limit); // v107 pinned core + relevant
   } catch { return [...memories].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit); }
 }
 
@@ -1519,7 +1519,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=102' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=107' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2190,7 +2190,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=102' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=107' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -4041,7 +4041,7 @@ async function streamOnce({ messages, onToken, onMeta, signal, images = [], task
 }
 
 
-// v104 Infinity fallback: rounds across different families, backoff, cached, never dead-end.
+// v107 Infinity fallback: rounds across different families, backoff, cached, never dead-end.
 async function streamChatCompletion(opts) {
   const INF = window.MemoInfinity;
   if (!INF) return streamOnce(opts);
@@ -5528,6 +5528,13 @@ async function sendMessage(text, { allowStop = false } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
+    if (!attached.length && window.MemoWorst?.command(clean)) {
+      const wCmd = window.MemoWorst.command(clean);
+      if (wCmd === 'panel') { assistantMsg.content = window.MemoWorst.panel(); assistantMsg.pending = false; return; }
+      clean = window.MemoWorst.protocol(window.MemoWorst.taskFrom(clean)); slash = null;
+      assistantMsg.provider = 'Worst-task engine · scripts + 3-checker verify';
+      assistantMsg.notice = 'Worst-task protocol: plan, script, run, verify 3/3';
+    }
     if (!attached.length && window.MemoInfinity?.command(clean)) { assistantMsg.content = window.MemoInfinity.panel(); assistantMsg.pending = false; }
     else if (!attached.length && window.MemoAntigravity?.command(clean)) {
       const agCmd = window.MemoAntigravity.command(clean);
@@ -8128,7 +8135,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=102','./memo-world.js?v=102','./memo-plugins.js?v=102','./memo-next.js?v=102','./memo-max.js?v=102','./memo-brain.js?v=102','./memo-ops.js?v=102','./memo-plus.js?v=102','./memo-connect.js?v=102','./sherpa-voice.js?v=102'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=107','./memo-world.js?v=107','./memo-plugins.js?v=107','./memo-next.js?v=107','./memo-max.js?v=107','./memo-brain.js?v=107','./memo-ops.js?v=107','./memo-plus.js?v=107','./memo-connect.js?v=107','./sherpa-voice.js?v=107'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -8136,7 +8143,7 @@ function loadLazyModules() {
     for (const src of LAZY_MODULES) {
       await new Promise((resolve) => {
         const s = document.createElement('script');
-        s.src = src; s.async = false;
+        s.src = src; s.async = true; // v107 parallel lazy
         let done=false; const fin=()=>{if(!done){done=true;resolve();}};
         s.onload = fin; s.onerror = () => { lazyModulesPromise = null; fin(); };
         setTimeout(fin, 8000); // hung module never blocks the rest
