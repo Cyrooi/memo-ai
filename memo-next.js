@@ -1,12 +1,26 @@
-// Memo Ai v97 — next-level hub: visible planner, multi-tool one ask,
+// Memo Ai v110 — next-level hub: visible planner, multi-tool one ask,
 // self-test/health auto-fix suggestions, speed metrics, capability map.
 // Pure logic, no keys, no network. Mobile-first, free.
 (function () {
   'use strict';
   var APPROVAL = /\b(send|post|publish|delete|buy|pay|book|star|fork|push|email|message|share publicly)\b/i;
+  // Numbered / bulleted / batch prompts are ONE ask: the model must do
+  // every item in order in a single answer. Splitting them into tool
+  // parts dropped items and produced "Ask this separately" dead ends.
+  function isBatchPrompt(text) {
+    var s = String(text || '').trim();
+    if (!s) return false;
+    var numbered = (s.match(/(?:^|\n|\s)(?:\d{1,2}[.)]|\(\d{1,2}\))\s+\S/g) || []).length;
+    var bullets = (s.match(/(?:^|\n)\s*[-*•]\s+\S/g) || []).length;
+    if (numbered >= 2 || bullets >= 2) return true;
+    if (/^(batch|do all|all of these|these tasks|task list|do these|complete all)\b/i.test(s)) return true;
+    if (/\b(all at once|in one go|one by one|step by step|do everything|answer all)\b/i.test(s) && s.length > 60) return true;
+    return false;
+  }
   function splitMultiAsk(text) {
     var s = String(text || '').trim();
     if (!s) return [];
+    if (isBatchPrompt(s)) return [s];
     var parts = s.split(/\s*(?:;|\n+|\s\+\s|,\s*(?:and\s+)?|\s+and\s+(?=(?:what|convert|weather|time|capital|latest|search|remind|add)\b)|\s+and then\s+|\s+then\s+|\s+also\s+)\s*/i)
       .map(function (p) { return p.replace(/^\d+[.)]\s*/, '').trim(); })
       .filter(function (p) { return p.length > 2; });
@@ -153,7 +167,7 @@
   function makeUndo(kind,id,label){return {kind:String(kind||''),id:String(id||''),label:String(label||kind||'action').slice(0,120),at:Date.now()};}
   function pushUndo(stack,entry){var s=(Array.isArray(stack)?stack:[]).filter(function(x){return x&&x.id;});if(entry&&entry.id)s.unshift(entry);return s.slice(0,20);}
   function popUndo(stack){var s=Array.isArray(stack)?stack.slice():[];return {entry:s.shift()||null,stack:s};}
-  window.MemoNext = { splitMultiAsk: splitMultiAsk, classify: classify, isComplex: isComplex,
+  window.MemoNext = { splitMultiAsk: splitMultiAsk, isBatchPrompt: isBatchPrompt, classify: classify, isComplex: isComplex,
     planSteps: planSteps, capabilityMap: capabilityMap, speedMetrics: speedMetrics,
     selfTest: selfTest, command: command, buildYearPlan: buildYearPlan, formatYearPlan: formatYearPlan,
     parseYearPlanCommand: parseYearPlanCommand, AGENT_MAX_TOOLS: AGENT_MAX_TOOLS, isExternalTool: isExternalTool,

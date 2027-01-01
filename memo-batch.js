@@ -1,4 +1,4 @@
-// Memo Ai v108 one-batch: worst-colon fix, physics built-in, connector
+// Memo Ai v110 one-batch: worst-colon fix, physics built-in, connector
 // tools (Calendar/Gmail/GitHub), dated booking deep links, persistent
 // attachments, build verification. Pure logic where possible; external
 // writes always need approval. Free, mobile-first, no login scraping.
@@ -59,11 +59,44 @@
   }
 
   // --- Booking deep links (dated, no sample-price dead end) ------------
-  function isoDate(d) { return d.toISOString().slice(0, 10); }
+  function isoDate(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function addMonths(base, months) {
+    var d = new Date(base.getFullYear(), base.getMonth() + months, 1);
+    var lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(base.getDate(), lastDay));
+    return d;
+  }
+  var MONTH_NAMES = { jan:0, january:0, feb:1, february:1, mar:2, march:2, apr:3, april:3, may:4, jun:5, june:5, jul:6, july:6, aug:7, august:7, sep:8, sept:8, september:8, oct:9, october:9, nov:10, november:10, dec:11, december:11 };
   function parseDate(text, now) {
     var t = String(text || '').toLowerCase(); var base = now ? new Date(now) : new Date();
     var m = t.match(/\b(20\d\d)-(\d{1,2})-(\d{1,2})\b/);
     if (m) return m[1] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0');
+    m = t.match(/\b(\d{1,2})[\/](\d{1,2})(?:[\/](20\d\d))?\b/);
+    if (m) {
+      var dmy = new Date(Number(m[3] || base.getFullYear()), Number(m[2]) - 1, Number(m[1]));
+      if (!m[3] && dmy < new Date(base.getFullYear(), base.getMonth(), base.getDate())) dmy.setFullYear(dmy.getFullYear() + 1);
+      return isoDate(dmy);
+    }
+    m = t.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+(20\d\d))?\b/)
+      || t.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d\d))?\b/);
+    if (m) {
+      var dayFirst = /^\d/.test(m[1]);
+      var named = new Date(Number(m[3] || base.getFullYear()), MONTH_NAMES[dayFirst ? m[2] : m[1]], Number(dayFirst ? m[1] : m[2]));
+      if (!m[3] && named < new Date(base.getFullYear(), base.getMonth(), base.getDate())) named.setFullYear(named.getFullYear() + 1);
+      return isoDate(named);
+    }
+    if (/\bnext month\b/.test(t)) return isoDate(addMonths(base, 1));
+    var mm = t.match(/\bin\s+(\d+)\s+months?\b/);
+    if (mm) return isoDate(addMonths(base, Number(mm[1])));
+    if (/\bnext week\b/.test(t)) return isoDate(new Date(base.getTime() + 7 * 864e5));
+    var wm = t.match(/\bin\s+(\d+)\s+weeks?\b/);
+    if (wm) return isoDate(new Date(base.getTime() + Number(wm[1]) * 7 * 864e5));
+    if (/\b(this\s+)?weekend\b/.test(t)) {
+      var sat = new Date(base); sat.setDate(sat.getDate() + ((6 - sat.getDay() + 7) % 7 || 7));
+      return isoDate(sat);
+    }
     var add = 7;
     if (/\btomorrow\b/.test(t)) add = 1;
     else if (/\btoday\b/.test(t)) add = 0;
@@ -98,7 +131,10 @@
   function parseConnector(text) {
     var t = String(text || '').trim();
     var m;
-    if (/^(connectors|connector status|connect help|tools status)$/i.test(t)) return { tool: 'connectors', action: 'status' };
+    // Connectors intent wins over booking words in the same prompt
+    // ("connectors and flights…", "show connectors, not flights").
+    if (/\bconnectors?\b/i.test(t) && !/^(find|search|book)\s+(me\s+)?(flights?|hotels?)\b/i.test(t)) return { tool: 'connectors', action: 'status' };
+    if (/^(connector status|connect help|tools status|what is connected|connection status)$/i.test(t)) return { tool: 'connectors', action: 'status' };
     m = t.match(/^(?:search\s+)?(?:my\s+)?(?:gmail|email|inbox)(?:\s+(?:search|for))?[:\s]+(.+)$/i) || t.match(/^check\s+(?:my\s+)?(?:gmail|email|inbox)\??$/i);
     if (m) return { tool: 'gmail', action: 'search', query: (m[1] || 'newer_than:7d').trim() };
     m = t.match(/^send\s+(?:an?\s+)?email\s+to\s+([^\s]+@[^\s]+)\s+(?:subject[:\s]+(.+?)\s+)?(?:body|message)[:\s]+([\s\S]+)$/i);

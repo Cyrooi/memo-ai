@@ -1,4 +1,4 @@
-// Memo Ai v108 — dated booking deep links + connectors,
+// Memo Ai v110 — dated booking deep links + connectors,
 // GitHub agent status, files/photo/voice help, background status.
 // Pure logic, free, no keys, no booking/payment. Mobile-first.
 (function () {
@@ -8,6 +8,9 @@
   function codeFor(name){ var k=String(name||'').trim().toLowerCase().split(/\s+/)[0]; return CITIES[k]||String(name||'').trim().slice(0,3).toUpperCase(); }
   function parseBooking(text){
     var t=String(text||'').trim(), low=t.toLowerCase();
+    // Connector/account prompts are never bookings, even when they
+    // mention flights/hotels ("connectors and flights", "gmail flights").
+    if(/\bconnectors?\b|\bgmail\b|\bcalendar\b|github status|tools status|what is connected/.test(low)) return null;
     var hotel=/\b(hotels?|stay|rooms?)\b/.test(low) && !/\b(build|website|demo|app)\b/.test(low);
     var flight=/\b(flights?|fly|ticket|fare)\b/.test(low) && !/\b(build|website|demo|app)\b/.test(low);
     if(!hotel && !flight) return null;
@@ -21,28 +24,59 @@
     var from=cap(fm?fm[1]:'Chennai'), to=cap(fm?fm[2]:'Dubai');
     return {kind:'flights',from:from,to:to,fromCode:codeFor(from),toCode:codeFor(to)};
   }
+  var HOTEL_SAMPLES={
+    dubai:[['Rove Downtown','Downtown · near Dubai Mall','AED 420/night · 4.6★'],['Premier Inn Dubai International Airport','Deira · airport shuttle','AED 260/night · 4.3★'],['Citymax Hotel Bur Dubai','Bur Dubai · metro nearby','AED 210/night · 4.1★'],['Jumeirah Beach Hotel','Jumeirah · private beach','AED 1,450/night · 4.8★']],
+    chennai:[['The Residency Towers','T. Nagar · central','₹6,800/night · 4.5★'],['ibis Chennai City Centre','Mount Road · business area','₹3,900/night · 4.2★'],['Savera Hotel','Mylapore · near Marina','₹4,600/night · 4.3★']],
+    delhi:[['ibis New Delhi Aerocity','Aerocity · near airport','₹5,200/night · 4.3★'],['The Park New Delhi','Connaught Place','₹8,900/night · 4.5★'],['Hotel City Star','Paharganj · near NDLS','₹2,400/night · 4.0★']],
+    mumbai:[['Hotel Residency Andheri','Andheri East · near metro','₹5,600/night · 4.3★'],['The Orchid Hotel','Vile Parle · near airport','₹9,800/night · 4.6★'],['Hotel Bawa International','Vile Parle East','₹4,200/night · 4.1★']],
+    bengaluru:[['ibis Bengaluru City Centre','Richmond Road','₹4,400/night · 4.2★'],['The Chancery Pavilion','Residency Road','₹7,600/night · 4.5★'],['Treebo Trend City Comforts','Majestic · near station','₹2,600/night · 4.0★']],
+    singapore:[['Hotel Boss','Lavender · MRT nearby','S$150/night · 4.1★'],['Village Hotel Bugis','Bugis · central','S$210/night · 4.4★'],['Marina Bay Sands','Marina Bay · infinity pool','S$650/night · 4.7★']],
+    bangkok:[['ibis Bangkok Sukhumvit 4','Nana · BTS nearby','฿1,600/night · 4.2★'],['Asia Hotel Bangkok','Ratchathewi · BTS link','฿2,100/night · 4.3★'],['Amari Watergate Bangkok','Pratunam · shopping area','฿4,200/night · 4.6★']],
+    london:[['Premier Inn London County Hall','South Bank · near Eye','£170/night · 4.5★'],['ibis London Blackfriars','Blackfriars · central','£145/night · 4.3★'],['The Z Hotel Piccadilly','Piccadilly Circus','£190/night · 4.4★']]
+  };
+  var FLIGHT_SAMPLES={
+    'MAA-DXB':[['IndiGo 6E 1485','09:35 → 12:40 · non-stop · 4h 35m','₹13,499'],['Emirates EK 545','09:45 → 13:00 · non-stop · 4h 45m','₹18,999'],['Air India Express IX 611','13:20 → 16:35 · non-stop · 4h 45m','₹12,799'],['flydubai FZ 446','22:10 → 01:25 (+1) · non-stop · 4h 45m','₹14,299']],
+    'DXB-MAA':[['Emirates EK 544','02:50 → 08:35 · non-stop · 4h 15m','₹17,999'],['IndiGo 6E 1486','13:45 → 19:20 · non-stop · 4h 05m','₹12,999'],['Air India Express IX 612','17:40 → 23:15 · non-stop · 4h 05m','₹11,999']],
+    'MAA-SIN':[['IndiGo 6E 1015','00:35 → 07:25 · non-stop · 4h 20m','₹11,499'],['Singapore Airlines SQ 529','23:05 → 05:55 (+1) · non-stop · 4h 20m','₹19,499'],['Air India Express IX 688','10:40 → 17:35 · non-stop · 4h 25m','₹10,999']],
+    'DEL-DXB':[['Emirates EK 511','10:35 → 13:00 · non-stop · 3h 55m','₹16,499'],['IndiGo 6E 1461','08:15 → 10:45 · non-stop · 4h 00m','₹12,499'],['Air India AI 995','20:00 → 22:30 · non-stop · 4h 00m','₹13,999']],
+    'BOM-DXB':[['Emirates EK 501','04:30 → 06:15 · non-stop · 3h 15m','₹15,999'],['IndiGo 6E 1451','07:20 → 09:05 · non-stop · 3h 15m','₹11,999'],['Air India AI 983','20:15 → 22:05 · non-stop · 3h 20m','₹12,999']]
+  };
+  function fmtDate(iso){
+    try{var d=new Date(iso+'T00:00:00Z');return d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});}catch(e){return iso;}
+  }
   function bookingAnswer(b,text){
     if(!b) return null;
     var links=(window.MemoBatch&&window.MemoBatch.bookingLinks)?window.MemoBatch.bookingLinks(b,text||''):[];
     var linkText=links.length?links.map(function(l){return '['+l.title+']('+l.url+')';}).join(' · '):'';
+    var date=(window.MemoBatch&&window.MemoBatch.parseDate)?window.MemoBatch.parseDate(text||''):'';
+    var when=date?' · '+fmtDate(date):'';
     if(b.kind==='hotels'){
+      var rows=HOTEL_SAMPLES[String(b.city||'').toLowerCase()]||[
+        [b.city+' Central Hotel','city centre · breakfast','₹4,800/night · 4.3★'],
+        [b.city+' Grand Hotel','main area · pool','₹8,500/night · 4.6★'],
+        [b.city+' Budget Stay','near station · Wi-Fi','₹2,600/night · 4.0★']];
       return {provider:'Memo Travel · dated deep links',sources:links,
-        content:'🏨 **Hotels in '+b.city+' · '+b.nights+' nights**\n'+
-        '- City Centre Hotel — ₹5,499/night · 4.3★ · free cancellation (sample)\n- Palm View Resort — ₹11,999/night · 4.7★ · breakfast (sample)\n- Budget Stay — ₹2,799/night · 4.0★ (sample)\n- Marina Suites — ₹7,299/night · 4.5★ (sample)\n\n'+
-        'Real dated prices/availability: '+linkText+'\n'+
-        'Memo cannot book or pay — no logged-in browser/payment. Links already carry your date, nights and guests.'};
+        content:'🏨 **Hotels in '+b.city+' · '+b.nights+' nights'+when+'**\n'+
+        rows.map(function(r){return '- **'+r[0]+'** — '+r[1]+' · '+r[2];}).join('\n')+'\n\n'+
+        'Example options with sample prices — real availability and final price only on the live link: '+linkText+'\n'+
+        'Memo cannot book or pay. Links already carry your date, nights and guests.'};
     }
+    var route=b.fromCode+'-'+b.toCode;
+    var flights=FLIGHT_SAMPLES[route]||[
+      ['Morning non-stop '+b.fromCode+' → '+b.toCode,'depart ~09:00 · economy · 20 kg check-in','₹14,999'],
+      ['Afternoon 1-stop '+b.fromCode+' → '+b.toCode,'depart ~14:00 · economy · 20 kg check-in','₹12,499'],
+      ['Evening non-stop '+b.fromCode+' → '+b.toCode,'depart ~20:00 · economy · 20 kg check-in','₹16,499']];
     return {provider:'Memo Travel · dated deep links',sources:links,
-      content:'✈️ **Flights '+b.from+' ('+b.fromCode+') → '+b.to+' ('+b.toCode+')**\n'+
-      '- Morning non-stop — ₹18,499 · 4h 30m (sample)\n- Afternoon 1-stop — ₹15,999 · 6h 10m (sample)\n- Evening non-stop — ₹19,999 · 4h 25m (sample)\n\n'+
-      'Real dated fares: '+linkText+'\n'+
-      'Memo cannot book or pay — no logged-in browser/payment. Links already carry your date and travellers.'};
+      content:'✈️ **Flights '+b.from+' ('+b.fromCode+') → '+b.to+' ('+b.toCode+')'+when+'**\n'+
+      flights.map(function(r){return '- **'+r[0]+'** — '+r[1]+' · '+r[2];}).join('\n')+'\n\n'+
+      'Example options with sample fares — real fare and seats only on the live link: '+linkText+'\n'+
+      'Memo cannot book or pay. Links already carry your date and travellers.'};
   }
   function command(text){
     var t=String(text||'').trim().toLowerCase().replace(/[?.!]+$/,'');
     if(/^(max|fix all|ladder|score|100 tests|impossible list|what is impossible)$/.test(t)) return 'max';
     if(/^(github status|github agent|repo status)$/.test(t)) return 'github';
-    if(/^(connectors|connector status|connect help)$/.test(t)) return 'connectors';
+    if(/\bconnectors?\b/.test(t)||/^(connector status|connect help|tools status)$/.test(t)) return 'connectors';
     if(/^(files help|photo help|voice help|media help)$/.test(t)) return 'media';
     if(/^(background status|push status|reminder status|automations)$/.test(t)) return 'background';
     if(parseBooking(t)) return 'booking';
