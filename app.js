@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=73';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=74';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=73';
+} from './web-tools.js?v=74';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=73';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=73';
+} from './agent-tools.js?v=74';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=74';
 
-const APP_VERSION = 'v73';
+const APP_VERSION = 'v74';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -1463,7 +1463,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=73' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=74' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2120,7 +2120,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=73' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=74' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -3580,8 +3580,14 @@ const STREAM_IDLE_TIMEOUT_MS = 30000;
 const HEDGE_DELAY_MS = 2800;
 const MAX_RACE_ATTEMPTS = 3;
 
-async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null }) {
+async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
   let targets = getCompletionTargets(task);
+  const capability = capabilityForTask(task);
+  // v74: only capability-matched models may run; weak/incapable never final.
+  const capable = capableTargets(targets, task);
+  if (capable.length) targets = capable;
+  else if (task && task.tier !== 'trivial') throw new Error(`No capable free ${capabilityLabel(capability)} model available with your keys right now. Add a free key in Settings or retry.`);
+  targets.forEach(t => { t.capability = capability; });
   if (excludeModels?.size) {
     const filtered = targets.filter((t) => !excludeModels.has(`${t.id}::${t.model}`));
     if (filtered.length) targets = filtered;
@@ -3668,7 +3674,14 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
           if (signal?.aborted) { onExternalAbort(); return; }
           const att = attempts.get(key);
           if (winnerKey === key) { finish(reject, err); return; }
-          if (!att?.abortedByRace) errors.push(err?.message || String(err));
+          if (!att?.abortedByRace) {
+            errors.push(err?.message || String(err));
+            const next = targets[nextIdx];
+            if (next && onSwitch) {
+              const why = /slow|timed out|stalled/i.test(err?.message || '') ? 'previous model slow' : /429|rate/i.test(err?.message || '') ? 'previous model rate-limited' : 'previous model failed';
+              onSwitch(`Switching model… ${next.label} · ${next.model} (${capabilityLabel(capability)} capable) — ${why}`);
+            }
+          }
         })
         .finally(() => {
           active--;
@@ -3697,7 +3710,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       };
       // v49 auto-switch: until first token, deadline is total elapsed, not per-read.
       const armFirstTokenTimeout = () => {
-        const budget = task && task.tier !== 'trivial' ? 45000 : STREAM_FIRST_TOKEN_TIMEOUT_MS;
+        const budget = task?.tier === 'build' || task?.tier === 'complex' ? 25000 : task && task.tier !== 'trivial' ? 15000 : STREAM_FIRST_TOKEN_TIMEOUT_MS;
         const left = budget - (performance.now() - startedAt);
         armTimeout(Math.max(1, left), `${target.label}: slow first token (>${STREAM_FIRST_TOKEN_TIMEOUT_MS / 1000}s), auto-switching`);
       };
@@ -3732,7 +3745,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
       try {
         // Best free models are slower to first token. 12s was switching away
         // from them to weak fast models; hard tasks now wait for quality.
-        armTimeout(task && task.tier !== 'trivial' ? 45000 : STREAM_TTFB_TIMEOUT_MS, `Request timed out after ${(task && task.tier !== 'trivial' ? 45000 : STREAM_TTFB_TIMEOUT_MS) / 1000}s`);
+        armTimeout(task?.tier === 'build' || task?.tier === 'complex' ? 25000 : task && task.tier !== 'trivial' ? 15000 : STREAM_TTFB_TIMEOUT_MS, 'slow first token, auto-switching');
         const res = await fetch(target.url, {
           method: 'POST',
           headers: target.headers,
@@ -5020,6 +5033,7 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
     let text = ''; let meta = '';
     const winner = await streamChatCompletion({
       messages, task, signal, images, excludeModels,
+      onSwitch: (label) => setStatus(label),
       onMeta: (label) => { meta = label; },
       onToken: (tok) => { text += tok; }
     });
@@ -5030,7 +5044,7 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
     let best = null;
     let messages = apiMessages;
     for (let pass = 1; pass <= 3; pass++) {
-      setStatus(pass === 1 ? 'Planning… building with best free model…' : `Checking… fixing build (pass ${pass}/3, stronger model)…`);
+      setStatus(pass === 1 ? `Planning… building with most capable free model (${capabilityLabel(capabilityForTask(task))})…` : `Quality gate failed — switching to stronger capable model (pass ${pass}/3)…`);
       const { text, meta, winner } = await collect(messages, exclude);
       if (winner) exclude.add(`${winner.providerId}::${winner.model}`);
       const html = extractHtmlBlock(text);
@@ -5045,7 +5059,7 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
         return;
       }
       if (pass === 3) break;
-      setStatus(`Quality check ${gate.score}/100 — fixing: ${gate.issues[0] || 'improving'}…`);
+      setStatus(`Quality check ${gate.score}/100 — switching model to fix: ${gate.issues[0] || 'improving'}…`);
       messages = [
         { role: 'system', content: `You are a senior front-end builder. Repair the build to top quality. ${buildScaffold(task, clean)}` },
         { role: 'user', content: `Original request: ${clean}\n\nQuality gate failed (${gate.score}/100):\n- ${gate.issues.join('\n- ')}\n\nPrevious attempt HTML (fix ALL issues, keep what works, output ONE short line + ONE complete corrected \`\`\`html block, nothing else):\n${(html || text).slice(0, 14000)}` }
@@ -5073,7 +5087,7 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
   }
   // v72: EVERY non-trivial answer: best model draft -> gate (high bar
   // 92) -> reviewer rewrite with different model, up to 2 reviews.
-  setStatus(task.kind === 'browse' ? 'Writing answer with best free model…' : 'Thinking with best free model…');
+  setStatus(`Thinking with most capable free model (${capabilityLabel(capabilityForTask(task))})…`);
   let first = await collect(apiMessages, null);
   let gate = assessAnswerQuality(first.text, task, assistantMsg.sources?.length || 0);
   if (first.winner?.truncated) { gate.ok = false; gate.score = Math.min(gate.score, 40); gate.issues.push('answer was cut off'); }
@@ -5085,7 +5099,7 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
   }
   const excludeAll = new Set(first.winner ? [`${first.winner.providerId}::${first.winner.model}`] : []);
   for (let reviewPass = 1; reviewPass <= 2; reviewPass++) {
-  setStatus(`Checking answer (${gate.score}/100)… improving with another model…`);
+  setStatus(`Quality check ${gate.score}/100 — switching to another capable model…`);
   const exclude = excludeAll;
   try {
     const sourceList = (assistantMsg.sources || []).map((src, i) =>
@@ -5558,6 +5572,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         task: taskInfo,
         images: attached.map((f) => f.imageDataUrl).filter(Boolean),
         signal: controller.signal,
+        onSwitch: (label) => { assistantMsg.provider = label; scheduleUpdate(); },
         onMeta: (providerLabel) => {
           assistantMsg.provider = providerLabel;
         },
@@ -7627,7 +7642,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=73','./memo-ops.js?v=73','./memo-plus.js?v=73','./memo-connect.js?v=73','./sherpa-voice.js?v=73'];
+const LAZY_MODULES = ['./memo-brain.js?v=74','./memo-ops.js?v=74','./memo-plus.js?v=74','./memo-connect.js?v=74','./sherpa-voice.js?v=74'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

@@ -1,4 +1,4 @@
-// Memo Ai v73 quality system: task-aware free-model routing, strict
+// Memo Ai v74 capability auto-switch quality system: task-aware free-model routing, strict
 // build/answer gates, scaffolds, deterministic fallbacks.
 // Rule (Mukthar, 2027-01-01): one more scrap result presented as done is
 // not acceptable. Weak/fast models are for trivial chat only; a failed
@@ -49,6 +49,19 @@ export const TASK_LADDERS = {
     ['nvidia', 'z-ai/glm-5.3-flash'],
     ['openrouter', '~z-ai/glm-latest:free'],
     ['nvidia', 'qwen/qwen4-35b-a3b']
+  ],
+  reason: [
+    ['openrouter', 'z-ai/glm-5.3:free'],
+    ['openrouter', 'prime-intellect/intellect-4:free'],
+    ['nvidia', 'moonshotai/kimi-k3.1-pro'],
+    ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
+    ['groq', 'openai/gpt-oss-120b'],
+    ['google', 'gemini-flash-latest']
+  ],
+  voice: [
+    ['groq', 'whisper-large-v3-turbo'],
+    ['groq', 'whisper-large-v3'],
+    ['google', 'gemini-flash-latest']
   ],
   browse: [
     ['nvidia', 'nvidia/nemotron-3-ultra-550b-a55b'],
@@ -134,10 +147,42 @@ export function isVisionModel(providerId, model) {
   return VISION_MODELS.has(`${providerId}::${model}`) || /gemini|super-vl|particle|gemma-4/i.test(String(model || ''));
 }
 
+// v74 capability auto-switch: detect capability needed, only capable
+// free models may run/finish a non-trivial task.
+export function capabilityForTask(task = {}) {
+  if (!task) return 'standard';
+  if (task.tier === 'build') return 'build';
+  if (task.tier === 'trivial') return 'trivial';
+  const k = task.kind || '';
+  if (['code','browse','vision','voice','translate','longctx','writing','reason'].includes(k)) return k;
+  if (k === 'complex' || task.tier === 'complex') return 'reason';
+  return 'standard';
+}
+export function capabilityLabel(cap) {
+  return {build:'build',code:'code',reason:'reasoning',browse:'browsing',vision:'vision',voice:'voice',translate:'translation',longctx:'long context',writing:'writing',standard:'chat',trivial:'quick chat'}[cap] || cap;
+}
+export function modelCapable(providerId, model, capability) {
+  const m = String(model || '');
+  if (!m) return false;
+  if (capability === 'voice') return /whisper/i.test(m) || providerId === 'google';
+  if (/whisper/i.test(m)) return false; // transcription-only, never chat final
+  if (capability === 'vision') return isVisionModel(providerId, m);
+  if (capability === 'trivial') return true;
+  if (isWeakModel(m)) return false; // weak/incapable never final non-trivial
+  if (capability === 'longctx' && providerId === 'groq') return false;
+  if ((capability === 'build' || capability === 'code') && /gemma|qwen3\.8-27b/i.test(m)) return false;
+  return true;
+}
+export function capableTargets(targets, task) {
+  const cap = capabilityForTask(task);
+  const ok = (targets || []).filter(t => modelCapable(t.id, t.model, cap));
+  return ok.length ? ok : (cap === 'trivial' ? targets : ok);
+}
 function ladderKeyFor(task) {
   if (!task) return 'standard';
   if (task.tier === 'build') return 'build';
   if (task.tier === 'trivial') return 'trivial';
+  if (task.kind === 'voice') return 'standard';
   if (TASK_LADDERS[task.kind]) return task.kind;
   if (task.tier === 'complex') return 'complex';
   return 'standard';
@@ -189,14 +234,16 @@ export function classifyTask(text = '', opts = {}) {
     (buildVerb || wantVerb || t.length <= 60);
   if (isBuild) return { tier: 'build', kind, reason: 'visual build' };
 
+  if (/\b(transcribe|voice note|read (it |this )?aloud|speak this|speech to text|text to speech)\b/.test(lower)) return { tier: 'standard', kind: 'voice', reason: 'voice capability' };
   if (hasImages) return { tier: 'complex', kind: 'vision', reason: 'image attached' };
-  if (fileChars > 30000) return { tier: 'complex', kind: 'longctx', reason: 'long file/context' };
+  if (fileChars > 30000 || t.length > 6000) return { tier: 'complex', kind: 'longctx', reason: 'long file/context' };
   if (hasSources) return { tier: 'complex', kind: 'browse', reason: 'browsing synthesis' };
   if (/\btranslate\b/.test(lower)) {
     return t.length > 400
       ? { tier: 'complex', kind: 'translate', reason: 'long translation' }
       : { tier: 'standard', kind: 'translate', reason: 'translation' };
   }
+  if (/\b(solve|proof|prove|logic puzzle|maths? problem|calculate step|reason through|riddle)\b/.test(lower)) return { tier: 'complex', kind: 'reason', reason: 'reasoning' };
   const code = /\b(code|function|bug|debug|algorithm|api|sql|python|javascript|typescript|regex|script|error in my|stack trace)\b/.test(noAirportCode);
   if (code) return { tier: 'complex', kind: 'code', reason: 'code' };
   const writing = /\b(write|draft|compose|rewrite)\b[^.]{0,40}\b(email|essay|poem|story|resume|cv|cover letter|complaint|letter|speech|caption|bio|summary|copy|content)\b/.test(lower)
@@ -227,12 +274,14 @@ export function modelsForTask(providerId, task, userOverride = '', defaultModel 
   // Strict free-only: an unknown/paid override never leads, never runs.
   const override = isKnownFreeModel(providerId, userOverride) ? String(userOverride).trim() : '';
   if (override && !(tier !== 'trivial' && isWeakModel(override))) push(override);
-  ladder.filter(m=>tier==='trivial'||!isWeakModel(m)).forEach(push);
-  if (override && (tier === 'trivial' || !isWeakModel(override))) push(override);
-  if (defaultModel && isKnownFreeModel(providerId, defaultModel) && (tier==='trivial'||!isWeakModel(defaultModel))) push(defaultModel);
-  if (!out.length && defaultModel) push(defaultModel);
-  const cap = tier === 'build' ? 4 : tier === 'complex' ? 4 : tier === 'standard' ? 3 : 1;
-  return out.slice(0, cap);
+  const cap = capabilityForTask(task);
+  ladder.filter(m=>modelCapable(providerId,m,cap)).forEach(push);
+  if (override && modelCapable(providerId,override,cap)) push(override);
+  if (defaultModel && isKnownFreeModel(providerId, defaultModel) && modelCapable(providerId,defaultModel,cap)) push(defaultModel);
+  // v74: no incapable fallback for non-trivial tasks.
+  if (!out.length && defaultModel && tier === 'trivial') push(defaultModel);
+  const limit = tier === 'build' ? 4 : tier === 'complex' ? 4 : tier === 'standard' ? 3 : 1;
+  return out.slice(0, limit);
 }
 
 // Per-task system prompt: compact core + rubric. Replaces generic filler.

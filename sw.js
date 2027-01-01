@@ -1,4 +1,4 @@
-// Memo Ai service worker — v73 biggest-free-models (kill-switch for caching).
+// Memo Ai service worker — v74 capability-auto-switch (kill-switch for caching).
 // v71: API keys live in localStorage + IndexedDB vault; SW updates only
 // delete Cache Storage, never localStorage/IndexedDB, so keys survive.
 // NO fetch handler, NO precache: the browser always loads fresh files from
@@ -6,7 +6,7 @@
 // On activate it deletes every old app cache (sherpa voice engine kept).
 // It exists only for push notifications. Chats/keys in localStorage and
 // IndexedDB are never touched.
-const CACHE_VERSION = 'v73';
+const CACHE_VERSION = 'v74';
 const SHERPA_CACHE = 'memo-sherpa-engine'; // ~44MB voice engine: keep across updates
 
 self.addEventListener('install', () => {
