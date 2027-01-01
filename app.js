@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=100';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=101';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=100';
+} from './web-tools.js?v=101';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=100';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=100';
+} from './agent-tools.js?v=101';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=101';
 
-const APP_VERSION = 'v100';
+const APP_VERSION = 'v101';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1519,7 +1519,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=100' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=101' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2190,7 +2190,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=100' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=101' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5538,6 +5538,18 @@ async function sendMessage(text, { allowStop = false } = {}) {
     // v85 next level: self-test / capabilities / speed / connect / offline + multi-tool one ask
     if (!window.MemoWorld || !window.MemoKnowledge) { try { await Promise.race([loadLazyModules(), new Promise((res)=>setTimeout(res,3000))]); } catch {} }
     if (!attached.length && /^\/?(phone|iphone|android) checklist( please)?[.!?]?$/i.test(clean)) { assistantMsg.provider='Memo · phone · on this device'; assistantMsg.content=phoneChecklistText(); assistantMsg.pending=false; return; }
+    if (!attached.length && window.MemoAntigravity?.command(clean)) {
+      const agCmd = window.MemoAntigravity.command(clean);
+      const agTask = window.MemoAntigravity.taskFrom(clean);
+      assistantMsg.provider = 'Antigravity plugin · swap partner';
+      if (agCmd === 'panel') assistantMsg.content = window.MemoAntigravity.panel();
+      else if (agCmd === 'swap') {
+        const prev = [...chat.messages].reverse().find((m) => m.role === 'assistant' && m.id !== assistantMsg.id && m.content);
+        assistantMsg.content = window.MemoAntigravity.swapAnswer(agTask || prev?.content?.slice(0, 300) || '', prev?.content?.slice(0, 1500) || '');
+      } else assistantMsg.content = window.MemoAntigravity.backAnswer(agTask);
+      assistantMsg.pending = false;
+      return;
+    }
     if (!attached.length && window.MemoRepair?.command(clean)) {
       assistantMsg.provider = 'Memo Repair · on this device + best free model';
       assistantMsg.content = await runSelfRepair(clean, assistantMsg);
@@ -5988,9 +6000,10 @@ async function sendMessage(text, { allowStop = false } = {}) {
     } else {
       assistantMsg.error = true;
       try { theme()?.taskDone(false); } catch {}
-      assistantMsg.content = assistantMsg.content
+      assistantMsg.content = (assistantMsg.content
         ? `${assistantMsg.content}\n\n_Reply cut off: ${err.message || 'connection lost'}_`
-        : err.message || 'Could not reach an AI provider. Check your connection in Setup.';
+        : err.message || 'Could not reach an AI provider. Check your connection in Setup.')
+        + (window.MemoAntigravity ? window.MemoAntigravity.failureOffer(clean, err.message || '') : '');
       connectionState = 'error';
       updateConnectionUi();
     }
@@ -8055,7 +8068,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=100','./memo-world.js?v=100','./memo-plugins.js?v=100','./memo-next.js?v=100','./memo-max.js?v=100','./memo-brain.js?v=100','./memo-ops.js?v=100','./memo-plus.js?v=100','./memo-connect.js?v=100','./sherpa-voice.js?v=100'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=101','./memo-world.js?v=101','./memo-plugins.js?v=101','./memo-next.js?v=101','./memo-max.js?v=101','./memo-brain.js?v=101','./memo-ops.js?v=101','./memo-plus.js?v=101','./memo-connect.js?v=101','./sherpa-voice.js?v=101'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
