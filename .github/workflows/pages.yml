@@ -28,7 +28,7 @@ jobs:
         run: |
           rm -rf _site
           mkdir -p _site
-          cp index.html app.js skills-data.js web-tools.js agent-tools.js styles.css sw.js manifest.webmanifest apple-touch-icon.png .nojekyll _site/
+          cp index.html app.js skills-data.js web-tools.js agent-tools.js quality.js memo-brain.js memo-ops.js memo-plus.js memo-connect.js sherpa-voice.js memo-theme.js styles.css sw.js manifest.webmanifest apple-touch-icon.png .nojekyll _site/
           cp -r icons _site/
           node << 'EOF'
           const fs = require('node:fs');
@@ -41,7 +41,7 @@ jobs:
           const baseNum = baseVer.slice(1);
           const buildVer = `${baseVer}-${sha}`;
           const buildNum = buildVer.slice(1);
-          for (const f of ['_site/index.html', '_site/app.js', '_site/sw.js', '_site/manifest.webmanifest']) {
+          for (const f of fs.readdirSync('_site').filter((n) => /\.(html|js|webmanifest)$/.test(n)).map((n) => `_site/${n}`)) {
             let content = fs.readFileSync(f, 'utf8');
             content = content.replaceAll(`?v=${baseNum}`, `?v=${buildNum}`);
             content = content.replaceAll(`const CACHE_VERSION = '${baseVer}';`, `const CACHE_VERSION = '${buildVer}';`);
