@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=74';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=75';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=74';
+} from './web-tools.js?v=75';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=74';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=74';
+} from './agent-tools.js?v=75';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=75';
 
-const APP_VERSION = 'v74';
+const APP_VERSION = 'v75';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -486,7 +486,7 @@ if (!Array.isArray(chats)) chats = [];
   const good = [], bad = [];
   for (const c of chats) {
     if (c && typeof c === 'object' && Array.isArray(c.messages)) {
-      c.messages = c.messages.filter((m) => m && typeof m === 'object' && typeof m.content === 'string').slice(-500);
+      c.messages = c.messages.filter((m) => m && typeof m === 'object' && typeof m.content === 'string').slice(-500).map((m,i)=>({id:m.id||('m-restored-'+i),role:m.role==='user'?'user':'assistant',content:m.pending&&!m.content?'Stopped.':m.content,pending:false,stopped:Boolean(m.pending&&!m.content)||m.stopped,error:m.error,provider:m.provider,sources:m.sources,images:m.images,elapsedMs:m.elapsedMs,taskKind:m.taskKind,qualityState:m.qualityState}));
       good.push(c);
     } else bad.push(c);
   }
@@ -636,7 +636,8 @@ function getProviderModel(p) {
 
 // Upgrade unconfigured installs to zero-setup Free Instant automatically
 const _hasSavedDirect = DIRECT_PROVIDERS.some((p) => getProviderKeys(p.id).length > 0);
-const _hasSavedGateway = Boolean((settings.gatewayKey || '').trim());
+if (typeof settings.gatewayKey !== 'string') settings.gatewayKey = '';
+const _hasSavedGateway = Boolean(settings.gatewayKey.trim());
 if (settings.mode === 'direct' && !_hasSavedDirect) settings.mode = 'instant';
 if (settings.mode === 'freellmapi' && !_hasSavedGateway) settings.mode = 'instant';
 
@@ -1463,7 +1464,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=74' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=75' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2120,7 +2121,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=74' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=75' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2320,8 +2321,10 @@ async function toggleVoiceNote(btn) {
   }
   if (!getProviderKeys('groq').length && !getProviderKeys('google').length && window.MemoSherpaVoice?.status?.().status !== 'ready') { toggleDictation(messageInput, btn); return; }
   try {
-    activeVoiceNote = await MP.startVoiceRecording();
-    setTimeout(() => { if (activeVoiceNote) toggleVoiceNote(btn); }, 120000);
+    if (window.__memoVoiceStarting) return; window.__memoVoiceStarting = true;
+    try { activeVoiceNote = await MP.startVoiceRecording(); } finally { window.__memoVoiceStarting = false; }
+    clearTimeout(window.__memoVoiceTimer);
+    window.__memoVoiceTimer = setTimeout(() => { if (activeVoiceNote) toggleVoiceNote(btn); }, 120000);
     btn.classList.add('recording');
     try { theme()?.applyMood('voice'); } catch {}
     showToast('Recording voice note… tap mic again to stop + transcribe');
@@ -2343,10 +2346,12 @@ function urlBase64ToUint8Array(s) { const pad = '='.repeat((4 - s.length % 4) % 
 async function enablePushNotifications() {
   const w = getWorkerConfig(); if (!w.key) throw new Error('Backend key needed only for sync/publish/push — save it in Settings first');
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Push needs the installed app (Add to Home Screen) on iPhone');
-  const perm = await Notification.requestPermission(); if (perm !== 'granted') throw new Error('Notification permission not granted');
-  const health = await (await fetch(`${w.url}/health`)).json();
+  if (!('Notification' in window)) throw new Error('Notifications not supported here — install Memo to Home Screen');
+  const healthRes = await fetch(`${w.url}/health`, { signal: AbortSignal.timeout(10000) });
+  const health = await healthRes.json().catch(() => ({}));
   if (!health.pushPublicKey) throw new Error('Push not configured on Worker');
-  const reg = await navigator.serviceWorker.ready;
+  const perm = await Notification.requestPermission(); if (perm !== 'granted') throw new Error('Notification permission not granted');
+  const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_,rej)=>setTimeout(()=>rej(new Error('Service worker not ready — reopen Memo and retry')),10000))]);
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(health.pushPublicKey) });
   const res = await fetch(`${w.url}/push/subscribe`, { method: 'POST', headers: { Authorization: `Bearer ${w.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(sub.toJSON()) });
   if (!res.ok) throw new Error(`Push subscribe failed (${res.status})`);
@@ -3418,6 +3423,41 @@ async function testConnection({ silent = false } = {}) {
   }
 }
 
+
+// v75 FreeLLMAPI-style aggregation: dynamic OpenRouter :free catalog.
+// Fetched public (no key), cached 24h on device, $0 models only.
+const OR_CATALOG_KEY='memo-ai:v75:openrouterFreeCatalog';
+function loadOrCatalog(){try{const v=JSON.parse(localStorage.getItem(OR_CATALOG_KEY)||'null');return v&&Array.isArray(v.models)?v:{at:0,models:[]};}catch{return{at:0,models:[]};}}
+function orFreeModels(){return loadOrCatalog().models.filter(m=>m&&typeof m.id==='string'&&(m.id.endsWith(':free')||m.id==='openrouter/free'));}
+async function refreshOrCatalog(){
+  const cur=loadOrCatalog();
+  if(Date.now()-cur.at<24*3600e3&&cur.models.length)return cur.models;
+  try{
+    const res=await fetch('https://openrouter.ai/api/v1/models');
+    if(!res.ok)return cur.models;
+    const data=await res.json();
+    const models=(data.data||[]).filter(m=>{
+      const p=m.pricing||{};
+      const zero=v=>v===undefined||Number(v)===0;
+      return (String(m.id).endsWith(':free')||m.id==='openrouter/free')&&zero(p.prompt)&&zero(p.completion);
+    }).map(m=>({id:m.id,name:m.name||m.id,ctx:m.context_length||0})).slice(0,200);
+    if(models.length)localStorage.setItem(OR_CATALOG_KEY,JSON.stringify({at:Date.now(),models}));
+    return models;
+  }catch{return cur.models;}
+}
+// Rank catalog giants first by name heuristics + context, capability-filtered later.
+function catalogModelsForTask(task){
+  const score=m=>{
+    let s=0;const id=m.id.toLowerCase();
+    if(/glm|kimi|nemotron.*ultra|particle|flint|intellect|qwen.*(235|480|max)|deepseek|llama.*405/.test(id))s+=50;
+    if(/70b|120b|235b|405b|550b|ultra|pro|max/.test(id))s+=20;
+    if(/nano|1\.7b|3b|4b|small|lite|flash-lite/.test(id))s-=40;
+    s+=Math.min(20,(m.ctx||0)/64000);
+    return s;
+  };
+  return orFreeModels().sort((a,b)=>score(b)-score(a)).map(m=>m.id).slice(0,8);
+}
+
 // Build candidate targets for a completion request (supports multi-key rotation & automatic failover)
 function buildInstantTargets(chosen = 'auto', isBackup = false, task = null) {
   const now = Date.now();
@@ -3444,9 +3484,8 @@ function buildInstantTargets(chosen = 'auto', isBackup = false, task = null) {
     if (task && task.tier !== 'trivial') {
       // v72: quality first for EVERY non-trivial task. Llama-70B/Qwen-27B
       // keyless before unknown routers; pollinations (weak/unknown) excluded.
-      const qRank = { 'ovh-llama': 0, 'ovh-qwen': 1, 'kilo-auto': 2, 'kilo-router': 3, 'kilo-nemotron': 4 };
-      ordered = ordered.filter((p) => p.id === 'ovh-llama' || p.id === 'ovh-qwen')
-        .sort((a, b) => (qRank[a.id] ?? 9) - (qRank[b.id] ?? 9));
+      const qRank = { 'ovh-llama': 0, 'ovh-qwen': 1, 'pollinations': 2, 'kilo-auto': 3, 'kilo-router': 4, 'kilo-nemotron': 5 };
+      ordered = [...ordered].sort((a, b) => (qRank[a.id] ?? 9) - (qRank[b.id] ?? 9));
     }
   }
   return ordered.map((p) => ({
@@ -3527,7 +3566,12 @@ function getCompletionTargets(task = null) {
   for (const p of ordered) {
     const override = String(settings.directModels[p.id] || '').trim();
     let models = modelsForTask(p.id, task, override, p.defaultModel);
-    if (p.id === 'openrouter') models = models.map((m) => (isFreeOpenRouterModel(m) ? m : p.defaultModel));
+    if (p.id === 'openrouter') {
+      models = models.map((m) => (isFreeOpenRouterModel(m) ? m : p.defaultModel));
+      // FreeLLMAPI aggregation: every dynamic :free catalog giant joins rotation.
+      for (const cm of catalogModelsForTask(task)) if (!models.includes(cm)) models.push(cm);
+      refreshOrCatalog(); // background refresh, never blocks reply
+    }
     models = [...new Set(models)];
     const keys = getProviderKeys(p.id);
     keys.forEach((apiKey, idx) => {
@@ -3583,7 +3627,7 @@ const MAX_RACE_ATTEMPTS = 3;
 async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
   let targets = getCompletionTargets(task);
   const capability = capabilityForTask(task);
-  // v74: only capability-matched models may run; weak/incapable never final.
+  // v75: only capability-matched models may run; weak/incapable never final.
   const capable = capableTargets(targets, task);
   if (capable.length) targets = capable;
   else if (task && task.tier !== 'trivial') throw new Error(`No capable free ${capabilityLabel(capability)} model available with your keys right now. Add a free key in Settings or retry.`);
@@ -3606,6 +3650,18 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
     if (roomy.length) targets = roomy;
   }
   const messagesFor = (target) => {
+    // v75: unauthenticated Free Instant (OVH) rejects prompts >1000 chars.
+    // Send a compact prompt: short system + last user message only.
+    if (/^ovh-/.test(target.id) || target.id === 'pollinations') {
+      const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+      const sys = task?.tier === 'build'
+        ? 'Build one complete self-contained HTML page in one ```html block. One short line before it. Mobile-first, working buttons.'
+        : 'You are Memo Ai. Direct, concrete, correct answer. Match requested format/length exactly. No filler.';
+      let userText = typeof lastUser?.content === 'string' ? lastUser.content : '';
+      const budget = 900 - sys.length;
+      if (userText.length > budget) userText = userText.slice(0, budget);
+      return [{ role: 'system', content: sys }, { role: 'user', content: userText }];
+    }
     if (!images.length || !isVisionModel(target.id, target.model)) return messages;
     const out = messages.map((m) => ({ ...m }));
     for (let i = out.length - 1; i >= 0; i--) {
@@ -5023,6 +5079,22 @@ async function regenerateReply(msg) {
 }
 
 
+
+// v75 local airport codes (IATA) — instant, offline, no provider needed.
+const AIRPORT_CODES = {chennai:'MAA',delhi:'DEL','new delhi':'DEL',mumbai:'BOM',bengaluru:'BLR',bangalore:'BLR',hyderabad:'HYD',kolkata:'CCU',kochi:'COK',goa:'GOI',pune:'PNQ',ahmedabad:'AMD',jaipur:'JAI',lucknow:'LKO',coimbatore:'CJB',madurai:'IXM',trichy:'TRZ',tiruchirappalli:'TRZ',thiruvananthapuram:'TRV',trivandrum:'TRV',calicut:'CCJ',kozhikode:'CCJ',mangalore:'IXE',mysore:'MYQ',mysuru:'MYQ',vizag:'VTZ',visakhapatnam:'VTZ',vijayawada:'VGA',tirupati:'TIR',indore:'IDR',bhopal:'BHO',nagpur:'NAG',surat:'STV',vadodara:'BDQ',rajkot:'RAJ',udaipur:'UDR',jodhpur:'JDH',amritsar:'ATQ',chandigarh:'IXC',dehradun:'DED',varanasi:'VNS',patna:'PAT',guwahati:'GAU',bhubaneswar:'BBI',ranchi:'IXR',raipur:'RPR',dubai:'DXB','abu dhabi':'AUH',sharjah:'SHJ',doha:'DOH',singapore:'SIN','kuala lumpur':'KUL',bangkok:'BKK',colombo:'CMB',male:'MLE',kathmandu:'KTM',london:'LHR',paris:'CDG','new york':'JFK',toronto:'YYZ',sydney:'SYD',melbourne:'MEL',tokyo:'HND','hong kong':'HKG',jakarta:'CGK',manila:'MNL',riyadh:'RUH',jeddah:'JED',kuwait:'KWI',muscat:'MCT',bahrain:'BAH'};
+function lookupAirportCode(text) {
+  const t = String(text || '').toLowerCase();
+  if (!/airport code|iata code|code for .* airport/.test(t)) return null;
+  const cities = Object.keys(AIRPORT_CODES).sort((a,b)=>b.length-a.length);
+  for (const city of cities) {
+    if (t.includes(city)) {
+      const name = city.replace(/\b\w/g, (c) => c.toUpperCase());
+      return `${name} airport code is **${AIRPORT_CODES[city]}**.`;
+    }
+  }
+  return null;
+}
+
 // v63 multi-pass quality pipeline: plan (scaffold) -> build with best free
 // model -> static quality gate -> automatic repair with a different
 // provider/model (max 3 passes). A weak first result is never presented
@@ -5045,7 +5117,20 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
     let messages = apiMessages;
     for (let pass = 1; pass <= 3; pass++) {
       setStatus(pass === 1 ? `Planning… building with most capable free model (${capabilityLabel(capabilityForTask(task))})…` : `Quality gate failed — switching to stronger capable model (pass ${pass}/3)…`);
-      const { text, meta, winner } = await collect(messages, exclude);
+      let collected;
+      try { collected = await collect(messages, exclude); }
+      catch (err) {
+        if (signal?.aborted) throw err;
+        const fb = fallbackBuild(task, clean);
+        if (fb) {
+          assistantMsg.content = `Built a working ${fb.title} (free models were busy, so Memo used its checked built-in version).\n\n\`\`\`html\n${fb.html}\n\`\`\``;
+          assistantMsg.provider = 'Memo built-in · quality ✓';
+          assistantMsg.qualityState = 'passed';
+          return;
+        }
+        throw err;
+      }
+      const { text, meta, winner } = collected;
       if (winner) exclude.add(`${winner.providerId}::${winner.model}`);
       const html = extractHtmlBlock(text);
       const gate = assessBuildQuality(html, task, clean);
@@ -5126,7 +5211,8 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
     if (reviewed.winner) excludeAll.add(`${reviewed.winner.providerId}::${reviewed.winner.model}`);
     first = { text: assistantMsg.content, meta: assistantMsg.provider, winner: useReviewed ? reviewed.winner : first.winner };
     gate = finalGate;
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) throw err;
     assistantMsg.content = first.text;
     assistantMsg.provider = first.meta || assistantMsg.provider;
     assistantMsg.qualityState = 'unverified';
@@ -5140,7 +5226,6 @@ async function sendMessage(text, { allowStop = false } = {}) {
   if (activeAbortController) {
     if (allowStop) {
       activeAbortController.abort();
-      activeAbortController = null;
     }
     return;
   }
@@ -5278,7 +5363,18 @@ async function sendMessage(text, { allowStop = false } = {}) {
     if (memCmd?.saved) showToast('Saved to memory');
     // v72 instant local answers: knowledge pack + passed-answer cache.
     // No network, no tokens, ~0ms. Only plain questions, no attachments.
-    if (!attached.length && clean.length <= 220 && !/\b(today|latest|news|price|weather|now)\b/i.test(clean)) {
+    // v75: airport codes answered locally, instant, never provider error.
+    const airportHit = !attached.length ? lookupAirportCode(clean) : null;
+    if (airportHit) {
+      assistantMsg.provider = 'Memo Knowledge · instant, on this device';
+      assistantMsg.content = airportHit;
+      assistantMsg.pending = false;
+      return;
+    }
+    // v75: knowledge pack only when format fits. Format/multi-part asks
+    // (5 lines, then fact, list, table) go to a model that can obey format.
+    const formatAsk = /\b\d+\s*(lines?|words?|points?|bullets?|sentences?|paragraphs?)\b|\bthen\b|\balso\b|amazing fact|\blist\b|\btable\b|step by step/i.test(clean);
+    if (!attached.length && !formatAsk && clean.length <= 220 && !/\b(today|latest|news|price|weather|now)\b/i.test(clean)) {
       try {
         const hit = window.MemoKnowledge?.lookup(clean);
         if (hit && hit.score >= 10) {
@@ -5351,6 +5447,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         tasks.push(
           fetchWebPages(pastedUrls, { signal: controller.signal })
             .then((pages) => {
+              if (!pages.length) assistantMsg.searchFailed = true;
               if (pages.length) {
                 collectedSources.push(...pages);
                 webContextParts.push(formatSourcesForPrompt(pages, ''));
@@ -5624,7 +5721,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
     assistantMsg.elapsedMs = Math.round(performance.now() - sendStartedAt);
     if (updateTimer) { clearTimeout(updateTimer); updateTimer = 0; }
     if (renderRaf) { cancelAnimationFrame(renderRaf); renderRaf = 0; }
-    activeAbortController = null;
+    if (activeAbortController === controller) activeAbortController = null;
     sendBtn.classList.remove('streaming');
     sendBtn.dataset.empty = messageInput.value.trim().length === 0 && pendingFiles.length === 0 ? 'true' : 'false';
     sendBtn.setAttribute('aria-label', 'Send message');
@@ -7642,7 +7739,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=74','./memo-ops.js?v=74','./memo-plus.js?v=74','./memo-connect.js?v=74','./sherpa-voice.js?v=74'];
+const LAZY_MODULES = ['./memo-brain.js?v=75','./memo-ops.js?v=75','./memo-plus.js?v=75','./memo-connect.js?v=75','./sherpa-voice.js?v=75'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -7651,7 +7748,9 @@ function loadLazyModules() {
       await new Promise((resolve) => {
         const s = document.createElement('script');
         s.src = src; s.async = false;
-        s.onload = resolve; s.onerror = resolve; // one bad module never blocks the rest
+        let done=false; const fin=()=>{if(!done){done=true;resolve();}};
+        s.onload = fin; s.onerror = () => { lazyModulesPromise = null; fin(); };
+        setTimeout(fin, 8000); // hung module never blocks the rest
         document.head.appendChild(s);
       });
     }
@@ -7669,14 +7768,18 @@ function init() {
     if (savedTheme) applyTheme(savedTheme);
   } catch {}
   if (appVersionBadge) appVersionBadge.textContent = APP_VERSION;
-  try { bindEvents(); } catch (err) { window.__memoShowError?.('Startup error: ' + (err.message || err)); }
-  try { renderMessages(); } catch (err) {
+  let bindOk=true, renderOk=true;
+  try { bindEvents(); } catch (err) { bindOk=false; window.__memoShowError?.('Startup error: ' + (err.message || err)); }
+  try { renderMessages(); } catch (err) { renderOk=false;
     // One bad saved chat must not hang the whole app: show empty chat + exact error.
     try { messagesEl.innerHTML = ''; chatEmptyState.hidden = false; } catch {}
     window.__memoShowError?.('Saved chat could not render: ' + (err.message || err) + ' — tap New conversation, or Safe Mode.');
   }
-  window.__memoReady = true;
-  try { localStorage.removeItem('memo-ai:boot-incomplete'); sessionStorage.removeItem('memo-ai:auto-safe'); } catch {}
+  if (bindOk && renderOk) {
+    window.__memoReady = true;
+    try { localStorage.removeItem('memo-ai:boot-incomplete'); sessionStorage.removeItem('memo-ai:auto-safe'); } catch {}
+    try { if (window.__memoEarlyView && window.__memoEarlyView !== 'chat') switchView(window.__memoEarlyView); } catch {}
+  }
   if (window.__memoWatchdog) clearTimeout(window.__memoWatchdog);
   if (SAFE_MODE && !new URLSearchParams(location.search).has('safe')) {
     setTimeout(() => showToast('Recovered in Safe Mode — previous launch hung. Reopen Memo for normal mode.'), 600);

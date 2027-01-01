@@ -1,4 +1,4 @@
-// Memo Ai v74 capability auto-switch quality system: task-aware free-model routing, strict
+// Memo Ai v75 capability auto-switch quality system: task-aware free-model routing, strict
 // build/answer gates, scaffolds, deterministic fallbacks.
 // Rule (Mukthar, 2027-01-01): one more scrap result presented as done is
 // not acceptable. Weak/fast models are for trivial chat only; a failed
@@ -147,7 +147,7 @@ export function isVisionModel(providerId, model) {
   return VISION_MODELS.has(`${providerId}::${model}`) || /gemini|super-vl|particle|gemma-4/i.test(String(model || ''));
 }
 
-// v74 capability auto-switch: detect capability needed, only capable
+// v75 capability auto-switch: detect capability needed, only capable
 // free models may run/finish a non-trivial task.
 export function capabilityForTask(task = {}) {
   if (!task) return 'standard';
@@ -278,7 +278,7 @@ export function modelsForTask(providerId, task, userOverride = '', defaultModel 
   ladder.filter(m=>modelCapable(providerId,m,cap)).forEach(push);
   if (override && modelCapable(providerId,override,cap)) push(override);
   if (defaultModel && isKnownFreeModel(providerId, defaultModel) && modelCapable(providerId,defaultModel,cap)) push(defaultModel);
-  // v74: no incapable fallback for non-trivial tasks.
+  // v75: no incapable fallback for non-trivial tasks.
   if (!out.length && defaultModel && tier === 'trivial') push(defaultModel);
   const limit = tier === 'build' ? 4 : tier === 'complex' ? 4 : tier === 'standard' ? 3 : 1;
   return out.slice(0, limit);
@@ -666,6 +666,41 @@ animate();
 </script></body></html>` };
   }
 
+
+  if (/travel|flight|hotel|makemytrip|make my trip|trip|tour|holiday|booking/i.test(prompt) && (kind==='website'||kind==='dashboard'||kind==='build'||kind==='tool')) {
+    return { title: 'SkyTrip — Flights & Hotels', html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SkyTrip — Flights & Hotels</title>
+<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:#f1f5f9;color:#0f172a}header{background:linear-gradient(120deg,#0b2a6b,#2563eb);color:#fff;padding:18px}header h1{margin:0;font-size:26px}header p{margin:4px 0 0;opacity:.9}.wrap{max-width:980px;margin:auto;padding:16px}.tabs{display:flex;gap:8px;margin-bottom:12px}.tabs button{flex:1;min-height:52px;border:0;border-radius:14px;background:#e2e8f0;font-weight:800;font-size:16px}.tabs button.on{background:#f97316;color:#fff}.card{background:#fff;border-radius:18px;padding:16px;box-shadow:0 8px 28px rgba(15,23,42,.08);margin-bottom:14px}label{font-size:13px;font-weight:700;color:#475569;display:block;margin:10px 0 4px}input,select{width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:12px;font-size:16px}.grid{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:end}#swap{min-height:48px;border:0;border-radius:999px;background:#0b2a6b;color:#fff;padding:0 16px;font-weight:800}#search{width:100%;min-height:54px;border:0;border-radius:14px;background:#f97316;color:#fff;font-size:18px;font-weight:900;margin-top:14px}.result{display:flex;justify-content:space-between;gap:10px;border:1px solid #e2e8f0;border-radius:14px;padding:14px;margin-top:10px}.price{font-weight:900;color:#ea580c;font-size:19px}.small{color:#64748b;font-size:13px}@media(max-width:640px){.grid{grid-template-columns:1fr}.result{flex-direction:column}}</style></head>
+<body><header><h1>✈️ SkyTrip</h1><p>Flights · Hotels · Holidays — demo, sample prices</p></header>
+<main class="wrap">
+<div class="tabs"><button id="tabF" class="on">✈️ Flights</button><button id="tabH">🏨 Hotels</button></div>
+<section class="card" id="flightBox">
+<div class="grid"><div><label>From</label><input id="from" value="Chennai (MAA)"></div><button id="swap" aria-label="Swap cities">⇄ Swap</button><div><label>To</label><input id="to" value="Dubai (DXB)"></div></div>
+<label>Departure date</label><input id="date" type="date">
+<label>Travellers</label><select id="pax"><option>1 adult</option><option>2 adults</option><option>2 adults, 1 child</option><option>Family of 4</option></select>
+<button id="search">Search flights</button><div id="results"></div>
+</section>
+<section class="card" id="hotelBox" hidden>
+<label>City</label><input id="city" value="Dubai">
+<label>Check-in</label><input id="checkin" type="date">
+<label>Guests</label><select id="guests"><option>2 guests</option><option>1 guest</option><option>Family</option></select>
+<button id="searchH">Search hotels</button><div id="hotelResults"></div>
+</section>
+<p class="small">Demo only — sample fares, no real booking or payment. Ask Memo to change cities, colours or add packages.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const today=new Date(Date.now()+7*864e5).toISOString().slice(0,10);$('date').value=today;$('checkin').value=today;
+function tab(h){$('flightBox').hidden=h;$('hotelBox').hidden=!h;$('tabF').classList.toggle('on',!h);$('tabH').classList.toggle('on',h);}
+$('tabF').addEventListener('click',()=>tab(false));$('tabH').addEventListener('click',()=>tab(true));
+$('swap').addEventListener('click',()=>{const a=$('from').value;$('from').value=$('to').value;$('to').value=a;});
+const FLIGHTS=[['IndiGo','06:10','09:35','Non-stop · 4h 55m',18499],['Air India Express','11:20','14:50','Non-stop · 5h 00m',19250],['Emirates','21:45','00:55','Non-stop · 4h 40m',24799]];
+$('search').addEventListener('click',()=>{const f=$('from').value,t=$('to').value,d=$('date').value;
+$('results').innerHTML='<h3>'+f+' → '+t+' · '+d+' · '+$('pax').value+'</h3>'+FLIGHTS.map(x=>'<div class="result"><div><b>'+x[0]+'</b><br>'+x[1]+' → '+x[2]+'<br><span class="small">'+x[3]+'</span></div><div class="price">₹'+x[4].toLocaleString('en-IN')+'<br><span class="small">per person</span></div></div>').join('');});
+const HOTELS=[['City Centre Hotel','★★★★ · Near metro · Free breakfast',5499],['Palm View Resort','★★★★★ · Pool · Sea view',11999],['Budget Stay Inn','★★★ · Clean rooms · Wi-Fi',2799]];
+$('searchH').addEventListener('click',()=>{$('hotelResults').innerHTML='<h3>Hotels in '+$('city').value+' · '+$('checkin').value+'</h3>'+HOTELS.map(x=>'<div class="result"><div><b>'+x[0]+'</b><br><span class="small">'+x[1]+'</span></div><div class="price">₹'+x[2].toLocaleString('en-IN')+'<br><span class="small">per night</span></div></div>').join('');});
+$('search').click();
+</script></body></html>` };
+  }
   if (kind === 'website' || kind === 'dashboard' || kind === 'build') {
     return { title, html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{margin:0;font-family:system-ui;background:linear-gradient(160deg,#fff7ed,#fdf2f8);color:#1f2937}nav{position:sticky;top:0;background:rgba(255,255,255,.9);backdrop-filter:blur(8px);padding:14px 20px;font-weight:800;display:flex;justify-content:space-between}nav button{border:0;background:#111827;color:#fff;border-radius:999px;padding:10px 16px;min-height:44px}.hero{padding:48px 20px;text-align:center}.hero h1{font-size:38px;margin:0 0 12px}.hero p{color:#4b5563;max-width:560px;margin:0 auto 20px}.cta{background:#db2777;color:#fff;border:0;border-radius:999px;padding:14px 24px;font-size:17px;font-weight:700;min-height:48px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;padding:20px;max-width:980px;margin:auto}.card{background:#fff;border-radius:18px;padding:20px;box-shadow:0 10px 30px rgba(0,0,0,.08)}.card h3{margin-top:0}footer{text-align:center;color:#6b7280;padding:28px}input{width:min(92vw,420px);padding:13px 16px;border-radius:999px;border:1px solid #e5e7eb;font-size:16px}</style></head>

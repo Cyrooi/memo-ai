@@ -2947,3 +2947,13 @@ body{background:linear-gradient(180deg,var(--mood-tint),var(--bg) 340px)}
   white-space: nowrap;
 }
 :root[data-theme="dark"] .key-saved-indicator { color: #86efac; }
+
+/* v75 audit: toast above drawer, touch targets, overflow safety */
+.toast{z-index:1000 !important;overflow-wrap:anywhere;max-width:calc(100vw - 24px)}
+.settings-desc,.test-feedback{overflow-wrap:anywhere}
+.password-wrap input{min-width:0}
+@media (max-width:640px){
+  .icon-btn,.send-btn,.composer-btn{min-width:44px;min-height:44px}
+  select{font-size:16px}
+  button{white-space:normal}
+}
