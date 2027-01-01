@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=88';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=89';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=88';
+} from './web-tools.js?v=89';
 import {
   runPython,
   extractPdfText,
@@ -134,11 +134,11 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=88';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=88';
+} from './agent-tools.js?v=89';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=89';
 
-const APP_VERSION = 'v88';
-// v88: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
+const APP_VERSION = 'v89';
+// v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
 const CACHE_VERSION_KEY = 'memo-ai:cacheVersion';
@@ -1050,6 +1050,8 @@ function addMemory(text) {
   const key = clean.toLowerCase();
   const existing = memories.find((m) => m.text.toLowerCase() === key);
   if (existing) { existing.updatedAt = Date.now(); persistMemories(); return existing; }
+  const subject = clean.toLowerCase().split(/\W+/).filter(Boolean).slice(0,4).join(' ');
+  memories = memories.filter((m) => m.text.toLowerCase().split(/\W+/).filter(Boolean).slice(0,4).join(' ') !== subject); // v89 supersede
   const item = { id: uid('mem'), text: clean, createdAt: Date.now(), updatedAt: Date.now() };
   memories.unshift(item);
   memories = memories.slice(0, 100);
@@ -1074,13 +1076,12 @@ function forgetMemories(query) {
 }
 
 function relevantMemories(query, limit = 14) {
-  if (memories.length <= limit) return memories;
+  if (!query) return memories.slice(0, limit);
   try {
     const ranked = window.MemoBrain?.rankMemory(query, memories.map((m) => ({ id: m.id, title: '', text: m.text, ts: m.updatedAt })), limit) || [];
     const byId = new Map(memories.map((m) => [m.id, m]));
     const picked = ranked.map((r) => byId.get(r.id)).filter(Boolean);
-    const rest = [...memories].sort((a, b) => b.updatedAt - a.updatedAt).filter((m) => !picked.includes(m));
-    return [...picked, ...rest].slice(0, limit);
+    return picked.slice(0, limit); // v89: relevance only, no recency padding
   } catch { return [...memories].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit); }
 }
 
@@ -1502,7 +1503,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=88' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=89' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2159,7 +2160,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=88' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=89' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2351,7 +2352,7 @@ async function toggleVoiceNote(btn) {
       if (!text) {
         // Instant fallback on mobile data while sherpa downloads in background.
         try { if (localStorage.getItem('memo-sherpa-voice') === 'on') sherpa?.enable?.().catch(() => {}); } catch {}
-        text = await MP.transcribeVoice(blob, { groqKey: getProviderKeys('groq')[0] || '', geminiKey: getProviderKeys('google')[0] || '' });
+        text = await MP.transcribeVoice(blob, { groqKey: getProviderKeys('groq')[0] || '', geminiKey: getProviderKeys('google')[0] || '', language: 'en' }); // v89 Indian-English hint
       }
       if (text) { const sep = messageInput.value.trim() ? ' ' : ''; messageInput.value += sep + text; messageInput.dispatchEvent(new Event('input')); showToast('Voice note added'); } else { showToast('No speech heard — tap mic and try again, closer to the phone'); }
     } catch (err) { showToast(err.message || 'Transcription failed — try keyboard mic'); }
@@ -2600,6 +2601,16 @@ function downloadProjectZip(msg) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
   showToast(`Project zip downloaded (${files.length - 1} file${files.length === 2 ? '' : 's'} + reply)`);
 }
+function buildFileContext(attached, query='') {
+  // v89: chunk-rank attached files to ~12k chars instead of dumping 300k.
+  const chunks=[];
+  for (const f of attached) { const t=String(f.text||''); for(let i=0;i<t.length;i+=1200) chunks.push({name:f.name,text:t.slice(i,i+1200)}); }
+  const words=String(query||'').toLowerCase().split(/\W+/).filter(w=>w.length>2);
+  chunks.sort((a,b)=>{const sc=c=>words.reduce((n,w)=>n+(c.text.toLowerCase().includes(w)?1:0),0);return sc(b)-sc(a);});
+  let out='',used=0;
+  for(const c of chunks){ if(used+c.text.length>12000) break; out+=`Attached file: ${c.name}\n---\n${c.text}\n---\n\n`; used+=c.text.length; }
+  return out.trim();
+}
 let speakingMsgId = null;
 function toggleSpeakMessage(msg, btn) {
   if (!('speechSynthesis' in window)) { showToast('Voice output not supported in this browser'); return; }
@@ -2612,17 +2623,13 @@ function toggleSpeakMessage(msg, btn) {
   speechSynthesis.cancel();
   const text = stripForSpeech(msg.content);
   if (!text) { showToast('Nothing to read aloud'); return; }
-  const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = navigator.language || 'en-US';
-  utter.rate = 1;
   speakingMsgId = msg.id;
   if (btn) btn.textContent = 'Stop';
   const done = () => { if (speakingMsgId === msg.id) speakingMsgId = null; if (btn) btn.textContent = 'Listen'; };
-  const doneSpeaking = () => { done(); };
-  utter.onend = doneSpeaking;
-  utter.onerror = doneSpeaking;
   try { theme()?.applyMood('voice'); } catch {}
-  speechSynthesis.speak(utter);
+  // v89: sentence-chunked TTS (iOS truncates one giant utterance)
+  const parts = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
+  parts.forEach((part,i)=>{ const u=new SpeechSynthesisUtterance(part.trim()); u.lang='en-IN'; u.rate=1; if(i===parts.length-1){u.onend=done;u.onerror=done;} speechSynthesis.speak(u); });
 }
 function renderAgentModeUi() {
   const on = Boolean(settings.agentMode);
@@ -4416,7 +4423,7 @@ function showTapToLoadPreview(box, code) {
   box.appendChild(btn);
 }
 function maybeMountPreview(box, code) {
-  if (SAFE_MODE || String(code || '').length > 8000 || mountedPreviewCount >= 1) { showTapToLoadPreview(box, code); return; }
+  if (SAFE_MODE || String(code || '').length > 60000 || mountedPreviewCount >= 1) { showTapToLoadPreview(box, code); return; }
   mountHtmlPreview(box, code);
 }
 function observeHtmlPreview(box, code) {
@@ -5057,7 +5064,10 @@ async function executeAgentTool(call, { attached = [], signal } = {}) {
       text: hits.length ? hits.slice(0, 8).join('\n\n') : 'No matches in attached files, memos, tasks, or memory.'
     };
   }
-  return { label: `Tool: ${tool} (unknown)`, text: `Tool error: unknown tool "${tool}". Available: web_search, read_url, github_repo, search_files.` };
+  if (tool === 'create_task') { const title=String(call.title||call.query||'').slice(0,160); if(!title) return {label:'Tool: create task (empty)',text:'Tool error: title needed.'}; tasks.unshift({id:uid('task'),title,done:false,createdAt:Date.now()}); saveJson(STORAGE_KEYS.tasks,tasks); renderTasks?.(); return {label:`Tool: created task "${title.slice(0,50)}"`,text:`Task created: ${title}`}; }
+  if (tool === 'remember') { const m=addMemory(String(call.text||call.query||'')); return {label:'Tool: remember',text:m?`Remembered: ${m.text}`:'Could not save memory (too short/long).'}; }
+  if (tool === 'list_tasks') { const open=tasks.filter(x=>!x.done).slice(0,20); return {label:'Tool: list tasks',text:open.length?open.map(x=>'- '+x.title).join('\n'):'No open tasks.'}; }
+  return { label: `Tool: ${tool} (unknown)`, text: `Tool error: unknown tool "${tool}". Available: web_search, read_url, github_repo, search_files, create_task, remember, list_tasks.` };
 }
 
 async function runAgentLoop({ apiMessages, assistantMsg, attached, signal, onUi, task = null }) {
@@ -5686,9 +5696,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
         githubContext = `GitHub read note: ${err.message || 'could not read repo'}`;
       }
     }
-    const fileContext = attached.length
-      ? attached.map((f) => `Attached file: ${f.name}\n---\n${f.text}\n---`).join('\n\n')
-      : '';
+    const fileContext = attached.length ? buildFileContext(attached, clean) : '';
     assistantMsg.agentSteps = buildAgentPlan(clean, { hasFiles: attached.length > 0, github: githubRepo, wantSearch });
 
     const apiMessages = [];
@@ -7943,7 +7951,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=88','./memo-ops.js?v=88','./memo-plus.js?v=88','./memo-connect.js?v=88','./sherpa-voice.js?v=88'];
+const LAZY_MODULES = ['./memo-brain.js?v=89','./memo-ops.js?v=89','./memo-plus.js?v=89','./memo-connect.js?v=89','./sherpa-voice.js?v=89'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

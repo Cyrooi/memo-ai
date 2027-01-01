@@ -68,19 +68,19 @@
   function selfTest(state) {
     state = state || {};
     var checks = [];
-    function add(name, ok, fix, action) { checks.push({ name: name, ok: !!ok, fix: ok ? '' : fix, action: ok ? '' : (action || '') }); }
+    function add(name, ok, fix, action, optional) { checks.push({ name: name, ok: !!ok, optional: !!optional, fix: ok ? '' : fix, action: ok ? '' : (action || '') }); }
     add('Online', state.online !== false, 'You are offline — local tools, knowledge and cached answers still work.', 'offline');
     add('Free keys saved (' + (state.keysReady || 0) + '/4)', (state.keysReady || 0) >= 1, 'Add one free key in Settings → AI connection for best models. Free Instant still works without.', 'keys');
-    add('All 4 providers ready', (state.keysReady || 0) >= 4, 'Add missing free keys so Memo can auto-switch when one is busy.', 'keys');
+    add('All 4 providers ready', (state.keysReady || 0) >= 4, 'Add missing free keys so Memo can auto-switch when one is busy.', 'keys', true);
     add('Storage healthy', state.storageOk !== false, 'Storage is full/blocked — export a backup, then clear old chats.', 'storage');
-    add('Push reminders', !!state.pushReady, 'Install Memo to home screen, then Settings → Enable push reminders.', 'push');
-    add('GitHub connected', !!state.github, 'Optional: add GitHub token in Settings for star/fork/Actions (approval each time).', 'github');
-    add('Google connected', !!state.google, 'Optional: add Google client ID + Connect for read-only Gmail/Calendar.', 'google');
-    add('Backend publish/sync', !!state.backend, 'Optional: backend key only for publish/share, sync and push. NVIDIA does not need it.', 'backend');
+    add('Push reminders', !!state.pushReady, 'Install Memo to home screen, then Settings → Enable push reminders.', 'push', true);
+    add('GitHub connected', !!state.github, 'Optional: add GitHub token in Settings for star/fork/Actions (approval each time).', 'github', true);
+    add('Google connected', !!state.google, 'Optional: add Google client ID + Connect for read-only Gmail/Calendar.', 'google', true);
+    add('Backend publish/sync', !!state.backend, 'Optional: backend key only for publish/share, sync and push. NVIDIA does not need it.', 'backend', true);
     add('Memory approvals clear', !(state.pendingMemory > 0), (state.pendingMemory || 0) + ' memory suggestion(s) waiting — approve/reject in Settings → Memory.', 'memory');
     add('No recent provider errors', !(state.recentErrors > 2), 'Providers erroring — Memo auto-switches; check Health & logs, retry in a minute.', 'health');
-    var passed = checks.filter(function (c) { return c.ok; }).length;
-    return { score: Math.round(passed / checks.length * 100), passed: passed, total: checks.length, checks: checks,
+    var core = checks.filter(function(c){return !c.optional;}); var passed = core.filter(function (c) { return c.ok; }).length;
+    return { score: Math.round(passed / Math.max(1,core.length) * 100), passed: passed, total: core.length, checks: checks,
       fixes: checks.filter(function (c) { return !c.ok; }) };
   }
   function command(text) {

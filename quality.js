@@ -510,6 +510,9 @@ export function assessAnswerQuality(text = '', task = {}, sourceCount = 0) {
   if (/\b(various|many different|a wide range of|numerous) (factors|things|aspects|options)\b/i.test(s) && !/\d/.test(s)) fail('vague answer with no concrete detail', 20);
   if ((s.match(/\b(maybe|possibly|probably|might|could be)\b/gi)||[]).length>=4) fail('too much hedging, be direct', 15);
   if (/\[insert|\bTODO\b|placeholder|lorem ipsum/i.test(s)) fail('placeholder text', 40, true);
+  const wantLines = String(task.prompt||'').match(/(\d+)\s*lines/i);
+  if (wantLines) { const lines=s.split(/\n+/).filter(x=>x.trim()).length; if (Math.abs(lines-Number(wantLines[1]))>1) fail(`format: asked ${wantLines[1]} lines, got ${lines}`,30,true); }
+  if (/\btable\b/i.test(task.prompt||'') && !/\|/.test(s)) fail('format: table requested, none given',25,true);
   if (!hard.length && s.length <= 220 && score < 90) score = 90; // short direct reply is correct, not thin
   score = Math.max(0, score);
   return { ok: score >= 85 && hard.length === 0, score, issues, hard };
