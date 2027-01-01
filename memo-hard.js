@@ -1,4 +1,4 @@
-// Memo v139 hard/impossible + internet layer. Honest limits, no fake results.
+// Memo v140 hard/impossible + internet layer. Honest limits, no fake results.
 (function(root){'use strict';
 const src=(title,url,snippet)=>({title,url,snippet:snippet||''});
 async function jget(u,ms){const c=typeof AbortController!=='undefined'?new AbortController():null;const t=c?setTimeout(()=>c.abort(),ms||8000):null;try{const r=await fetch(u,{headers:{Accept:'application/json'},signal:c?c.signal:undefined});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json();}finally{if(t)clearTimeout(t);}}
@@ -104,5 +104,5 @@ async function handle(raw){
  }
  return null;
 }
-root.MemoHard={handle,isBigDesign,version:'v139'};
+root.MemoHard={handle,isBigDesign,version:'v140'};
 })(typeof window!=='undefined'?window:globalThis);

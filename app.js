@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=141';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=138';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=141';
+} from './web-tools.js?v=138';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=141';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=141';
+} from './agent-tools.js?v=138';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=138';
 
-const APP_VERSION = 'v141';
+const APP_VERSION = 'v140';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -481,16 +481,13 @@ const INSTANT_PROVIDERS = [
 const IS_LOCAL_PROXY_HOST =
   location.hostname === 'localhost' || location.hostname === '127.0.0.1';
 
-const SMOOTH_SYSTEM_PROMPT = 'Work carefully: give the direct answer first, verify facts from live sources when provided, never claim you lack internet or tools when results are attached, give complete practical replies without unnecessary filler, and keep steps short and plain for mobile.';
-
 const DEFAULT_SETTINGS = {
   mode: 'instant', // 'instant' | 'direct' | 'freellmapi'
   webSearchMode: 'auto', // 'auto' | 'always' | 'off'
   gatewayUrl: IS_LOCAL_PROXY_HOST ? '/llm/v1' : '',
   gatewayKey: '',
   selectedModel: 'auto',
-  systemPrompt: SMOOTH_SYSTEM_PROMPT,
-  antigravityPlan: 'free', // 'free' | 'pro'
+  systemPrompt: 'You are Memo Ai, a calm, sharp personal assistant. Give complete, clear, practical answers. Never shorten, summarise or cut an answer unless the user asks for short/brief/summary.',
   directKeys: {},
   directOrder: ['openrouter','nvidia','groq','google',...DIRECT_PROVIDERS.map((p) => p.id).filter((id) => !['openrouter','nvidia','groq','google'].includes(id))], // Xchange order
   directModels: {},
@@ -608,11 +605,6 @@ let keyVault = normalizeVault(loadJson(STORAGE_KEYS.keyVault, null));
 }
 if (!settings.directModels || typeof settings.directModels !== 'object') settings.directModels = {};
 if (typeof settings.fallbackToInstant !== 'boolean') settings.fallbackToInstant = true;
-if (!settings.systemPrompt?.trim() || /^You are Memo Ai, a calm, sharp(, and concise)? personal assistant\./.test(settings.systemPrompt.trim())) {
-  settings.systemPrompt = SMOOTH_SYSTEM_PROMPT;
-  saveJson(STORAGE_KEYS.settings, settings);
-}
-if (settings.antigravityPlan !== 'pro') settings.antigravityPlan = 'free';
 // Normalize provider priority order to include any newly added providers
 {
   const validIds = new Set(DIRECT_PROVIDERS.map((p) => p.id));
@@ -1529,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=141' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=138' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2200,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=141' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=138' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5746,13 +5738,14 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       }
     }
 
-    // v141: laptop bridge is strictly opt-in (phone-only default).
-    // When no Worker key is set (or bridge is unreachable), run big tasks
-    // directly on the phone's free models instead of blocking the user.
+    // v136: big work -> Antigravity alone. Exact-local above already handled
+    // instant builds; everything big here is queued, NEVER free-model tried.
     if (!attached.length && window.MemoBridge) {
       const big = window.MemoBridge.classifyBigWork(clean);
-      const w = getWorkerConfig();
-      if (big.big && w.key) {
+      if (big.big) {
+        const w = getWorkerConfig();
+        if (!w.key) { /* Antigravity unavailable: fall through to free agents */ }
+        else {
         try {
           const job = await window.MemoBridge.createJob({ fetchImpl: fetch, workerUrl: w.url, key: w.key,
             task: clean, kind: big.kind, idempotencyKey: assistantMsg.id });
@@ -5762,9 +5755,8 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
           assistantMsg.pending = false;
           persistChats();
           bridgePoll(targetChatId, assistantMsg.id, job.id);
-          return;
-        } catch (err) {
-          assistantMsg.notice = 'laptop bridge offline — running on phone models';
+        } catch (err) { assistantMsg.notice = 'Antigravity unavailable — using other free agents'; }
+        if (assistantMsg.bridgeJobId) return;
         }
       }
     }
@@ -6675,17 +6667,6 @@ function renderSettingsForm() {
   gatewayUrlInput.value = settings.gatewayUrl || '';
   gatewayKeyInput.value = settings.gatewayKey || '';
   systemPromptInput.value = settings.systemPrompt || '';
-  const agPlan = settings.antigravityPlan === 'pro' ? 'pro' : 'free';
-  const agFreeBtn = document.getElementById('agPlanFreeBtn');
-  const agProBtn = document.getElementById('agPlanProBtn');
-  const agHint = document.getElementById('agPlanHint');
-  if (agFreeBtn) { agFreeBtn.classList.toggle('active', agPlan === 'free'); agFreeBtn.setAttribute('aria-checked', String(agPlan === 'free')); }
-  if (agProBtn) { agProBtn.classList.toggle('active', agPlan === 'pro'); agProBtn.setAttribute('aria-checked', String(agPlan === 'pro')); }
-  if (agHint) {
-    agHint.textContent = agPlan === 'pro'
-      ? 'Refreshes every 5 hours · Gemini Neon, Carbon, Helium & Hydrogen (+ Orchestrator)'
-      : 'Weekly rate limit · Gemini Helium & Hydrogen';
-  }
 
   const orderedProviders = getOrderedDirectProviders();
   const totalKeys = getTotalPooledKeys();
@@ -8057,111 +8038,6 @@ function bindEvents() {
     showToast('Instructions saved');
   });
 
-  // v141 Antigravity-first wiring (safe copy/open handoff, zero login/token scraping)
-  const agCopyPromptWithFallback = async (text, okLabel, openFallbackInSettings = false) => {
-    const fb = document.getElementById('agCopyFallback');
-    let ok = false;
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        ok = true;
-      }
-    } catch { /* fall through */ }
-    if (!ok) {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.top = '-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        ok = document.execCommand('copy');
-        ta.remove();
-      } catch { ok = false; }
-    }
-    if (ok) {
-      if (fb) fb.hidden = true;
-      showToast(okLabel);
-    } else if (fb) {
-      if (openFallbackInSettings) {
-        switchView('settings');
-        renderSettingsForm();
-        document.getElementById('antigravitySetupSection')?.scrollIntoView({ behavior: 'instant', block: 'start' });
-      }
-      fb.value = text;
-      fb.hidden = false;
-      fb.focus();
-      fb.select();
-      showToast('Select and copy the prompt shown below');
-    } else {
-      showToast('Copy failed — select text manually');
-    }
-  };
-
-  const agCopyLastChatSwap = (openFallbackInSettings = false) => {
-    const AG = window.MemoAntigravity;
-    if (!AG?.handoffPrompt) { showToast('Antigravity plugin not loaded yet'); return; }
-    const chat = getActiveChat();
-    const msgs = Array.isArray(chat?.messages) ? chat.messages : [];
-    const lastUser = [...msgs].reverse().find((m) => m.role === 'user' && String(m.content || '').trim());
-    const lastAsst = [...msgs].reverse().find((m) => m.role === 'assistant' && !m.stopped && !m.error && String(m.content || '').trim());
-    const prompt = lastUser
-      ? AG.handoffPrompt(lastUser.content, lastAsst?.content ? String(lastAsst.content).slice(0, 1500) : '')
-      : (AG.KICKOFF_PROMPT || AG.handoffPrompt('Continue my current Memo Ai task.', ''));
-    const label = lastUser ? 'Scrubbed swap prompt copied' : 'Antigravity kickoff prompt copied';
-    agCopyPromptWithFallback(prompt, label, openFallbackInSettings);
-  };
-
-  document.getElementById('agHomeSetupBtn')?.addEventListener('click', () => {
-    switchView('settings');
-    renderSettingsForm();
-    document.getElementById('antigravitySetupSection')?.scrollIntoView({ behavior: 'instant', block: 'start' });
-  });
-  document.getElementById('agHomeSwapBtn')?.addEventListener('click', () => agCopyLastChatSwap(true));
-  document.getElementById('agPlanFreeBtn')?.addEventListener('click', () => {
-    settings.antigravityPlan = 'free';
-    saveJson(STORAGE_KEYS.settings, settings);
-    renderSettingsForm();
-    showToast('Antigravity plan: Free (weekly)');
-  });
-  document.getElementById('agPlanProBtn')?.addEventListener('click', () => {
-    settings.antigravityPlan = 'pro';
-    saveJson(STORAGE_KEYS.settings, settings);
-    renderSettingsForm();
-    showToast('Antigravity plan: Google AI Pro (5h)');
-  });
-  document.getElementById('enableSmoothPromptBtn')?.addEventListener('click', () => {
-    settings.systemPrompt = SMOOTH_SYSTEM_PROMPT;
-    systemPromptInput.value = SMOOTH_SYSTEM_PROMPT;
-    saveJson(STORAGE_KEYS.settings, settings);
-    showToast('Smooth prompt enabled');
-  });
-  document.getElementById('copyAntigravityPromptBtn')?.addEventListener('click', () => {
-    const prompt = window.MemoAntigravity?.KICKOFF_PROMPT || '';
-    if (!prompt) { showToast('Antigravity plugin not loaded yet'); return; }
-    agCopyPromptWithFallback(prompt, 'Antigravity kickoff prompt copied', false);
-  });
-  document.getElementById('copyAntigravitySwapBtn')?.addEventListener('click', () => agCopyLastChatSwap(false));
-  document.getElementById('agJumpKeyPoolBtn')?.addEventListener('click', () => {
-    settings.mode = 'direct';
-    saveJson(STORAGE_KEYS.settings, settings);
-    renderSettingsForm();
-    panelDirect?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    showToast('Switched to Key Pool — paste your Google Gemini key');
-  });
-  document.querySelectorAll('[data-ag-cmd]').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      const cmd = chip.getAttribute('data-ag-cmd') || '';
-      const shouldSend = chip.getAttribute('data-ag-send') === 'true';
-      switchView('chat');
-      messageInput.value = cmd;
-      messageInput.dispatchEvent(new Event('input', { bubbles: true }));
-      if (shouldSend) sendBtn.click();
-      else messageInput.focus();
-    });
-  });
-
 
   // v60 connect/pair/push/encrypted wiring
   const $id = (id) => document.getElementById(id);
@@ -8612,7 +8488,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=141','./memo-world.js?v=141','./memo-plugins.js?v=141','./memo-next.js?v=141','./memo-max.js?v=141','./memo-brain.js?v=141','./memo-ops.js?v=141','./memo-plus.js?v=141','./memo-connect.js?v=141','./sherpa-voice.js?v=141'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=138','./memo-world.js?v=138','./memo-plugins.js?v=138','./memo-next.js?v=138','./memo-max.js?v=138','./memo-brain.js?v=138','./memo-ops.js?v=138','./memo-plus.js?v=138','./memo-connect.js?v=138','./sherpa-voice.js?v=138'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;

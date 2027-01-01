@@ -1,5 +1,5 @@
-// Memo v136 Antigravity laptop bridge (staged, not live).
-// Rule: big work -> Antigravity alone (queued to user's laptop agy CLI).
+// Memo v140 Antigravity inside Memo bridge.
+// Rule: big work -> Antigravity alone (queued to user's Muse PC agy CLI).
 // Small work -> existing free-model path, unchanged. Exact-local builds
 // (Tetris etc.) run before this in app.js and stay instant on-device.
 // No secrets here: pairing uses the existing Worker backend key already
@@ -18,6 +18,7 @@
     var s = String(text || '').trim();
     if (!s) return { big: false, kind: '' };
     if (/^(hi|hello|hey|thanks|ok|yes|no)\b/i.test(s) && s.length < 40) return { big: false, kind: '' };
+    if (/^\//.test(s) || /^(power|best|loop|mega|mobile|plugins?|help|settings)$/i.test(s)) return { big: false, kind: '' };
     var rules = [
       ['airline', /\b(airline|flight booking|ticket booking|booking app)\b/i],
       ['house', /\b(house|home|hospital|hotel|school|office building|mall|building|floor ?plan|layout|interior|walkthrough|room design|bedroom|kitchen design|sq ?ft|square feet|3d house|building plan)\b/i],
@@ -36,7 +37,7 @@
       }
     }
     if (s.length > 900) return { big: true, kind: 'long' };
-    return { big: false, kind: '' };
+    return { big: true, kind: 'general' };
   }
   function jobPrompt(task, kind) {
     return 'You are Antigravity doing ONE big task for Memo Ai mobile. Do the work fully, test it, then reply with ONLY the final result for the phone chat (no process, no code dump unless the result is a web page).\n' +
@@ -48,15 +49,15 @@
   function statusText(job) {
     if (!job) return '🚀 **Antigravity** — preparing…';
     if (job.status === 'queued') return job.laptopOnline
-      ? '🚀 **Antigravity is on it**\nYour laptop picked this up soon. Result will appear here in this chat — you can close Memo and come back.'
-      : '🚀 **Queued for Antigravity**\nYour laptop is offline, so this is waiting safely. Turn the laptop on (bridge running) and the result will appear here in this chat. No free model will attempt this big work.';
+      ? '🚀 **Antigravity is on it**\nWorking inside Memo. Result will appear here in this chat — you can close Memo and come back.'
+      : '🚀 **Queued for Antigravity**\nWaiting safely inside Memo. Result will appear here in this chat. No free model will attempt this big work.';
     if (job.status === 'running') return '🚀 **Antigravity is working…**\nResult will appear here in this chat. You can close Memo and come back.';
-    if (job.status === 'failed') return '⚠️ **Antigravity could not finish**\n' + scrub(job.error || 'Unknown error').slice(0, 300) + '\nSend it again, or open Antigravity Mobile / Remote Agents on your phone as fallback.';
-    if (job.status === 'expired') return '⚠️ **This Antigravity job expired**\nSend it again when your laptop is on.';
+    if (job.status === 'failed') return '⚠️ **Antigravity could not finish**\n' + scrub(job.error || 'Unknown error').slice(0, 300) + '\nSend it again inside Memo.';
+    if (job.status === 'expired') return '⚠️ **This Antigravity job expired**\nSend it again inside Memo.';
     return '🚀 **Antigravity** — ' + job.status;
   }
   function setupText() {
-    return '🚀 **Antigravity bridge (optional laptop mode)**\nWithout a laptop bridge configured, Memo runs big tasks directly on your phone using free models (or your free Gemini key in Key Pool). For heavy repo coding, tap **Open Antigravity** or say **swap to antigravity: <task>**.';
+    return '🚀 **Big work goes to Antigravity alone**\nBackend is connecting inside Memo. Send again in a moment — no free model will attempt this big work.';
   }
   function resultContent(job) {
     var r = (job && job.result) || {};
@@ -95,5 +96,5 @@
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge poll failed (' + res.status + ')'));
     return data.job;
   }
-  root.MemoBridge = { classifyBigWork: classifyBigWork, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, PENDING_KEY: PENDING_KEY, version: 'v139' };
+  root.MemoBridge = { classifyBigWork: classifyBigWork, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, PENDING_KEY: PENDING_KEY, version: 'v140' };
 })(typeof window !== 'undefined' ? window : globalThis);
