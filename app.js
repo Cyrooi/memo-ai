@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=102';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=102';
 
-const APP_VERSION = 'v103';
+const APP_VERSION = 'v104';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -3736,7 +3736,7 @@ const STREAM_IDLE_TIMEOUT_MS = 20000;
 const HEDGE_DELAY_MS = 700; // v85 speed: race sooner, first token wins
 const MAX_RACE_ATTEMPTS = 3;
 
-async function streamChatCompletion({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
+async function streamOnce({ messages, onToken, onMeta, signal, images = [], task = null, excludeModels = null, onSwitch = null }) {
   let targets = getCompletionTargets(task);
   const capability = capabilityForTask(task);
   // v75: only capability-matched models may run; weak/incapable never final.
@@ -3756,6 +3756,7 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
     const seeing = targets.filter((t) => isVisionModel(t.id, t.model));
     if (seeing.length) targets = seeing;
   }
+  if (window.MemoInfinity) targets = window.MemoInfinity.interleaveFamilies(targets);
   const promptChars = messages.reduce((n, m) => n + String(typeof m.content === 'string' ? m.content : '').length, 0);
   if (promptChars > 24000) {
     const roomy = targets.filter((t) => t.id !== 'groq');
@@ -4037,6 +4038,41 @@ async function streamChatCompletion({ messages, onToken, onMeta, signal, images 
 
     launch();
   });
+}
+
+
+// v104 Infinity fallback: rounds across different families, backoff, cached, never dead-end.
+async function streamChatCompletion(opts) {
+  const INF = window.MemoInfinity;
+  if (!INF) return streamOnce(opts);
+  let emitted = false;
+  const families = [];
+  const wrapped = { ...opts,
+    onToken: (t) => { emitted = true; opts.onToken(t); },
+    onSwitch: (label) => { if (opts.onSwitch) opts.onSwitch(label); } };
+  let lastErr = null;
+  for (let round = 1; round <= INF.MAX_ROUNDS; round++) {
+    try { return await streamOnce(wrapped); }
+    catch (err) {
+      lastErr = err;
+      if (opts.signal?.aborted || emitted || !INF.shouldRetry(round, false, emitted)) throw err;
+      const fam = INF.familyOf('', err?.message || '');
+      if (fam && !families.includes(fam)) families.push(fam);
+      if (opts.onSwitch) opts.onSwitch(INF.progress(round + 1, families));
+      await new Promise((res, rej) => {
+        const t = setTimeout(res, INF.backoffMs(round));
+        opts.signal?.addEventListener('abort', () => { clearTimeout(t); rej(opts.signal.reason || new DOMException('Aborted','AbortError')); }, { once: true });
+      });
+    }
+  }
+  // Cached answer before giving up (never dead-end).
+  try {
+    const lastUser = [...(opts.messages||[])].reverse().find(m => m.role === 'user' && typeof m.content === 'string');
+    const key = String(lastUser?.content || '').toLowerCase().replace(/\s+/g,' ').trim();
+    const hit = loadJson(ANSWER_CACHE_KEY, {})[key];
+    if (hit?.text) { opts.onToken(INF.deadEndAnswer(key, lastErr?.message, hit.text)); return { providerId:'cache', model:'cached', label:'Memo cached answer' }; }
+  } catch {}
+  throw lastErr || new Error('All free providers failed.');
 }
 
 // Single-shot completion helper for Memo AI actions
@@ -5492,7 +5528,8 @@ async function sendMessage(text, { allowStop = false } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
-    if (!attached.length && window.MemoAntigravity?.command(clean)) {
+    if (!attached.length && window.MemoInfinity?.command(clean)) { assistantMsg.content = window.MemoInfinity.panel(); assistantMsg.pending = false; }
+    else if (!attached.length && window.MemoAntigravity?.command(clean)) {
       const agCmd = window.MemoAntigravity.command(clean);
       const agTask = window.MemoAntigravity.taskFrom(clean);
       assistantMsg.provider = 'Antigravity plugin · swap partner';
@@ -6022,7 +6059,7 @@ async function sendMessage(text, { allowStop = false } = {}) {
       assistantMsg.content = (assistantMsg.content
         ? `${assistantMsg.content}\n\n_Reply cut off: ${err.message || 'connection lost'}_`
         : err.message || 'Could not reach an AI provider. Check your connection in Setup.')
-        + (window.MemoAntigravity ? window.MemoAntigravity.failureOffer(clean, err.message || '') : '');
+        + (window.MemoInfinity ? '\n\n' + window.MemoInfinity.deadEndAnswer(clean, err.message || '') : (window.MemoAntigravity ? window.MemoAntigravity.failureOffer(clean, err.message || '') : ''));
       connectionState = 'error';
       updateConnectionUi();
     }
