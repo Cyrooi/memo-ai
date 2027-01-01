@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=70';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=71';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=70';
+} from './web-tools.js?v=71';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=70';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=70';
+} from './agent-tools.js?v=71';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel } from './quality.js?v=71';
 
-const APP_VERSION = 'v70';
+const APP_VERSION = 'v71';
 const SAFE_MODE = new URLSearchParams(location.search).has('safe') || (() => { try { return sessionStorage.getItem('memo-ai:auto-safe') === '1'; } catch { return false; } })();
 function afterFirstPaint(fn, delay = 0) { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(fn, delay))); }
 function whenIdle(fn, timeout = 3000) { if ('requestIdleCallback' in window) requestIdleCallback(fn, { timeout }); else setTimeout(fn, 800); }
@@ -179,8 +179,169 @@ const STORAGE_KEYS = {
   focusTimer: 'memo-ai:v1:focusTimer',
   composerDrafts: 'memo-ai:v1:composerDrafts',
   googleClientId: 'memo-ai:v1:googleClientId',
-  googleAuth: 'memo-ai:v1:googleAuth'
+  googleAuth: 'memo-ai:v1:googleAuth',
+  keyVault: 'memo-ai:v1:keyVault'
 };
+
+// === KEY VAULT (v71) START ===
+// API keys are saved ONCE and must survive every update/reset/safe-mode/
+// quarantine/migration. They live in THREE places on this device:
+// settings.directKeys (localStorage), this vault (localStorage), and an
+// IndexedDB backup of the vault. Recovery paths (cache reset, safe mode,
+// SW update, corrupt-data quarantine, storage migration) must never delete
+// PROTECTED_STORAGE_KEYS or the vault IndexedDB. Only an explicit user
+// action (clearing a key field, Remove backup key, Forget) removes a key.
+const KEY_VAULT_LS_KEY = 'memo-ai:v1:keyVault';
+const KEY_VAULT_IDB_NAME = 'memo-ai-key-vault';
+const PROTECTED_STORAGE_KEYS = [
+  'memo-ai:v1:settings', // directKeys + gatewayKey
+  'memo-ai:v1:keyVault',
+  'memo-ai:v1:worker', // backend key (sync/publish/push only)
+  'memo-ai:v1:githubToken'
+];
+function isProtectedStorageKey(key) { return PROTECTED_STORAGE_KEYS.includes(key); }
+function vaultParseKeys(raw) {
+  const list = Array.isArray(raw) ? raw : String(raw || '').split(/[\n,;]+/);
+  const seen = new Set(); const out = [];
+  for (const k of list) { const v = String(k || '').trim(); if (v && !seen.has(v)) { seen.add(v); out.push(v); } }
+  return out;
+}
+function normalizeVault(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const providers = {};
+  if (raw.providers && typeof raw.providers === 'object') {
+    for (const [pid, v] of Object.entries(raw.providers)) {
+      const keys = vaultParseKeys(v);
+      if (keys.length) providers[pid] = keys;
+    }
+  }
+  const savedAtByProvider = {};
+  if (raw.savedAtByProvider && typeof raw.savedAtByProvider === 'object') {
+    for (const [pid, ts] of Object.entries(raw.savedAtByProvider)) {
+      if (Number(ts) > 0) savedAtByProvider[pid] = Number(ts);
+    }
+  }
+  return {
+    v: 1,
+    savedAt: Number(raw.savedAt) || 0,
+    providers,
+    gatewayKey: String(raw.gatewayKey || '').trim(),
+    worker: {
+      url: String(raw.worker?.url || '').trim().replace(/\/+$/, ''),
+      key: String(raw.worker?.key || '').trim()
+    },
+    githubToken: String(raw.githubToken || '').trim(),
+    savedAtByProvider
+  };
+}
+function vaultHasKeys(vault) {
+  return Boolean(vault && (Object.keys(vault.providers).length || vault.gatewayKey || vault.worker.key || vault.githubToken));
+}
+function buildVault({ directKeys = {}, gatewayKey = '', worker = {}, githubToken = '', savedAtByProvider = {}, now = Date.now() } = {}) {
+  const providers = {};
+  for (const [pid, v] of Object.entries(directKeys || {})) {
+    const keys = vaultParseKeys(v);
+    if (keys.length) providers[pid] = keys;
+  }
+  return normalizeVault({
+    savedAt: now, providers, gatewayKey,
+    worker: { url: worker.url || '', key: worker.key || '' },
+    githubToken, savedAtByProvider
+  });
+}
+// Union-merge vault keys into settings (never removes a key). Returns changed.
+function mergeVaultIntoSettings(settings, vault) {
+  if (!vault) return false;
+  let changed = false;
+  if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
+  for (const [pid, keys] of Object.entries(vault.providers)) {
+    const merged = vaultParseKeys([...vaultParseKeys(settings.directKeys[pid]), ...keys]);
+    if (merged.join('\n') !== vaultParseKeys(settings.directKeys[pid]).join('\n')) {
+      settings.directKeys[pid] = merged.length <= 1 ? (merged[0] || '') : merged;
+      changed = true;
+    }
+  }
+  if (!String(settings.gatewayKey || '').trim() && vault.gatewayKey) {
+    settings.gatewayKey = vault.gatewayKey; changed = true;
+  }
+  return changed;
+}
+function pickNewerVault(a, b) {
+  const va = normalizeVault(a); const vb = normalizeVault(b);
+  if (!va) return vb;
+  if (!vb) return va;
+  return vb.savedAt > va.savedAt ? vb : va;
+}
+// Pre-v71 NVIDIA failures said a backend/proxy key was missing. That is no
+// longer true (default Worker proxy needs only the NVIDIA key), so such a
+// saved test result is stale and must not mark NVIDIA not-ready.
+function isStaleNvidiaHealth(health) {
+  return Boolean(health && health.ok === false &&
+    /proxy|backend|worker/i.test(String(health.reason || '')));
+}
+function providerReady({ providerId = '', keyCount = 0, health = null, coolSec = 0 } = {}) {
+  if (!keyCount || coolSec > 0) return false;
+  if (health && health.ok === false) {
+    if (providerId === 'nvidia' && isStaleNvidiaHealth(health)) return true;
+    return false;
+  }
+  return true;
+}
+// NVIDIA via the default Worker proxy: ONLY the NVIDIA key is sent
+// (X-Nvidia-Api-Key). No backend Authorization — a backend key is needed
+// only for sync/publish/push, never for NVIDIA.
+function nvidiaProxyRequest(apiKey, workerUrl, defaultUrl) {
+  const clean = String(workerUrl || '').trim().replace(/\/+$/, '');
+  const ok = /^https:\/\//i.test(clean) || /^http:\/\/(localhost|127\.0\.0\.1)/i.test(clean);
+  const base = ok ? clean : String(defaultUrl || '').replace(/\/+$/, '');
+  return { baseUrl: `${base}/nvidia/v1`, headers: { 'X-Nvidia-Api-Key': apiKey }, viaProxy: true };
+}
+function formatSavedTime(ts) {
+  const d = new Date(Number(ts) || 0);
+  if (!Number(ts)) return '';
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+function idbVaultOpen(idbFactory) {
+  return new Promise((resolve) => {
+    let factory = idbFactory;
+    if (!factory) { try { factory = globalThis.indexedDB; } catch { factory = null; } }
+    if (!factory) return resolve(null);
+    let done = false;
+    const finish = (db) => { if (!done) { done = true; resolve(db); } };
+    setTimeout(() => finish(null), 3000); // never hang startup on IDB
+    try {
+      const req = factory.open(KEY_VAULT_IDB_NAME, 1);
+      req.onupgradeneeded = () => { try { req.result.createObjectStore('vault'); } catch {} };
+      req.onsuccess = () => finish(req.result);
+      req.onerror = () => finish(null);
+      req.onblocked = () => finish(null);
+    } catch { finish(null); }
+  });
+}
+async function idbVaultPut(vault, idbFactory) {
+  const db = await idbVaultOpen(idbFactory);
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction('vault', 'readwrite');
+      tx.objectStore('vault').put(vault, 'keys');
+      tx.oncomplete = () => { try { db.close(); } catch {} resolve(true); };
+      tx.onerror = () => { try { db.close(); } catch {} resolve(false); };
+    } catch { resolve(false); }
+  });
+}
+async function idbVaultGet(idbFactory) {
+  const db = await idbVaultOpen(idbFactory);
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction('vault', 'readonly').objectStore('vault').get('keys');
+      req.onsuccess = () => { try { db.close(); } catch {} resolve(normalizeVault(req.result)); };
+      req.onerror = () => { try { db.close(); } catch {} resolve(null); };
+    } catch { resolve(null); }
+  });
+}
+// === KEY VAULT (v71) END ===
 
 // Verified CORS-enabled free no-card OpenAI-compatible providers (direct from mobile browser, $0)
 const DIRECT_PROVIDERS = [
@@ -218,7 +379,7 @@ const DIRECT_PROVIDERS = [
     defaultModel: 'nvidia/nemotron-3.5-lightning-30b-a3b',
     docsUrl: 'https://build.nvidia.com/settings/api-keys',
     placeholder: 'nvapi-...',
-    freeNote: 'Free Developer Program · ~40 req/min · NVIDIA blocks direct browser calls (no CORS), so Memo routes it through your free Worker proxy below (Backend sync + NVIDIA proxy). Key stays on this device.'
+    freeNote: 'Free Developer Program · ~40 req/min · Paste the key once — it autosaves on this device and Memo routes NVIDIA through the free Worker proxy automatically. No backend key needed for NVIDIA.'
   },
   {
     id: 'cerebras',
@@ -389,6 +550,40 @@ let editingMsgId = null; // v25 inline edit of a user message
 let pendingFiles = []; // {name, text} attached to next message, on-device only
 let settings = { ...DEFAULT_SETTINGS, ...loadJson(STORAGE_KEYS.settings, {}) };
 if (!settings.directKeys || typeof settings.directKeys !== 'object') settings.directKeys = {};
+// v71 key vault: restore keys from the vault if settings lost them (e.g.
+// corrupt-settings quarantine), and seed the vault from existing v70 keys
+// so they are backed up before anything else can touch storage.
+let keyVault = normalizeVault(loadJson(STORAGE_KEYS.keyVault, null));
+{
+  const restored = mergeVaultIntoSettings(settings, keyVault);
+  const seedWorker = loadJson(STORAGE_KEYS.worker, {});
+  let seedGithub = '';
+  try { seedGithub = localStorage.getItem(STORAGE_KEYS.githubToken) || ''; } catch {}
+  const savedAtByProvider = { ...(keyVault?.savedAtByProvider || {}) };
+  for (const pid of Object.keys(settings.directKeys)) {
+    if (vaultParseKeys(settings.directKeys[pid]).length && !savedAtByProvider[pid]) savedAtByProvider[pid] = Date.now();
+  }
+  const seeded = buildVault({
+    directKeys: settings.directKeys,
+    gatewayKey: settings.gatewayKey || keyVault?.gatewayKey || '',
+    worker: { url: seedWorker.url || keyVault?.worker.url || '', key: seedWorker.key || keyVault?.worker.key || '' },
+    githubToken: seedGithub || keyVault?.githubToken || '',
+    savedAtByProvider,
+    now: keyVault?.savedAt || Date.now()
+  });
+  const quarantined = window.__memoQuarantined || [];
+  if ((vaultHasKeys(seeded) || quarantined.includes(STORAGE_KEYS.keyVault)) &&
+      JSON.stringify(seeded) !== JSON.stringify(keyVault)) {
+    keyVault = seeded;
+    try { localStorage.setItem(STORAGE_KEYS.keyVault, JSON.stringify(keyVault)); } catch {}
+  }
+  if (restored || quarantined.includes(STORAGE_KEYS.settings)) {
+    try { localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings)); } catch {}
+  }
+  if (quarantined.includes(STORAGE_KEYS.worker) && keyVault?.worker?.key) {
+    try { localStorage.setItem(STORAGE_KEYS.worker, JSON.stringify(keyVault.worker)); } catch {}
+  }
+}
 if (!settings.directModels || typeof settings.directModels !== 'object') settings.directModels = {};
 if (typeof settings.fallbackToInstant !== 'boolean') settings.fallbackToInstant = true;
 // Normalize provider priority order to include any newly added providers
@@ -709,12 +904,18 @@ function loadJson(key, fallback) {
     // v70 quarantine: corrupt saved data must never hang/crash startup.
     // Keep a copy under a quarantine key (recoverable), clear the bad key,
     // start that slice fresh, and tell the user exactly what happened.
+    const seenQ = (window.__memoQuarantineSeen = window.__memoQuarantineSeen || new Set());
+    if (seenQ.has(key)) return fallback;
+    seenQ.add(key);
     try {
       localStorage.setItem(key + ':quarantine:' + Date.now(), raw.slice(0, 200000));
-      localStorage.removeItem(key);
+      // v71: protected key storage is NEVER removed by quarantine. The
+      // original stays put and the key vault restores/heals it on load.
+      if (!isProtectedStorageKey(key)) localStorage.removeItem(key);
     } catch {}
-    (window.__memoQuarantined = window.__memoQuarantined || []).push(key);
-    if (window.__memoShowError) window.__memoShowError('Saved data was corrupt and quarantined: ' + key + ' (' + (err.message || err) + '). Memo started that part fresh; your other chats/keys are untouched.');
+    const q = (window.__memoQuarantined = window.__memoQuarantined || []);
+    if (!q.includes(key)) q.push(key);
+    if (window.__memoShowError && !isProtectedStorageKey(key)) window.__memoShowError('Saved data was corrupt and quarantined: ' + key + ' (' + (err.message || err) + '). Memo started that part fresh; your other chats/keys are untouched.');
     return fallback;
   }
 }
@@ -728,6 +929,78 @@ function saveJson(key, value) {
     showToast('⚠️ NOT saved — storage is full on this device. Export a backup, then clear old chats.');
     return false;
   }
+}
+
+// v71: persist every key to settings + LS vault + IndexedDB vault backup.
+// Called immediately (debounced ~250ms) on paste/input — no Save tap needed,
+// and a later update/reset/safe-mode can never ask for the key again.
+const dirtyKeyProviders = new Set();
+let gatewayKeyDirty = false;
+function requestPersistentStorage() {
+  try { navigator.storage?.persist?.().catch(() => {}); } catch {}
+}
+function persistKeyVault(changedProviderId = '') {
+  const savedAtByProvider = { ...(keyVault?.savedAtByProvider || {}) };
+  if (changedProviderId && getProviderKeys(changedProviderId).length) savedAtByProvider[changedProviderId] = Date.now();
+  if (changedProviderId && !getProviderKeys(changedProviderId).length) delete savedAtByProvider[changedProviderId];
+  const w = loadJson(STORAGE_KEYS.worker, {});
+  keyVault = buildVault({
+    directKeys: settings.directKeys,
+    gatewayKey: settings.gatewayKey || '',
+    worker: { url: w.url || '', key: cleanBackendKey(w.key || '') },
+    githubToken: getGithubToken(),
+    savedAtByProvider
+  });
+  saveJson(STORAGE_KEYS.settings, settings);
+  saveJson(STORAGE_KEYS.keyVault, keyVault);
+  idbVaultPut(keyVault).catch(() => {});
+  requestPersistentStorage();
+  return keyVault;
+}
+function savedIndicatorText(providerId) {
+  if (!getProviderKeys(providerId).length) return '';
+  const ts = keyVault?.savedAtByProvider?.[providerId];
+  return ts ? `Saved ✓ ${formatSavedTime(ts)}` : 'Saved ✓';
+}
+function updateSavedIndicators() {
+  document.querySelectorAll('[data-saved-indicator]').forEach((node) => {
+    node.textContent = savedIndicatorText(node.dataset.savedIndicator);
+  });
+  const gw = el('gatewaySavedIndicator');
+  if (gw) gw.textContent = settings.gatewayKey ? 'Saved ✓ on this device' : '';
+}
+// Restore from IndexedDB if localStorage lost the vault/settings keys
+// (browser eviction, partial clear). Union-merge: never removes a key.
+async function restoreKeysFromIdb() {
+  try {
+    requestPersistentStorage();
+    const idbVault = await idbVaultGet();
+    if (!idbVault || !vaultHasKeys(idbVault)) {
+      if (vaultHasKeys(keyVault)) await idbVaultPut(keyVault); // seed backup
+      return false;
+    }
+    const before = JSON.stringify(settings.directKeys) + '|' + (settings.gatewayKey || '');
+    const changed = mergeVaultIntoSettings(settings, idbVault);
+    if (idbVault.worker.key && !loadJson(STORAGE_KEYS.worker, {}).key) {
+      saveJson(STORAGE_KEYS.worker, { url: idbVault.worker.url || DEFAULT_NVIDIA_PROXY_URL, key: idbVault.worker.key });
+    }
+    if (idbVault.githubToken && !getGithubToken()) {
+      try { localStorage.setItem(STORAGE_KEYS.githubToken, idbVault.githubToken); } catch {}
+    }
+    if (keyVault?.savedAtByProvider) {
+      keyVault = { ...keyVault, savedAtByProvider: { ...idbVault.savedAtByProvider, ...keyVault.savedAtByProvider } };
+    }
+    persistKeyVault();
+    const after = JSON.stringify(settings.directKeys) + '|' + (settings.gatewayKey || '');
+    if (changed || before !== after) {
+      renderModelSelect(); updateConnectionUi(); updateSavedIndicators();
+      renderWorkerStatus(); renderGithubTokenStatus();
+      if (activeView === 'settings') renderSettingsForm();
+      showToast('Your saved API keys were restored on this device ✓');
+      return true;
+    }
+  } catch {}
+  return false;
 }
 
 function escapeHtml(str) {
@@ -1190,7 +1463,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=70' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=71' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -1847,7 +2120,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=70' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=71' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -1949,27 +2222,24 @@ function getWorkerConfig() { const w = loadJson(STORAGE_KEYS.worker, {}); return
 // NVIDIA and never stores it. Without a Worker, fall back to direct (which
 // NVIDIA will CORS-block) and then to Free Instant backup.
 function providerRequest(p, apiKey) {
-  if (p.id === 'nvidia') {
-    const w = getWorkerConfig();
-    if (w.url && w.key && (/^https:\/\//i.test(w.url) || /^http:\/\/(localhost|127\.0\.0\.1)/i.test(w.url))) {
-      return {
-        baseUrl: `${w.url}/nvidia/v1`,
-        headers: { Authorization: `Bearer ${w.key}`, 'X-Nvidia-Api-Key': apiKey },
-        viaProxy: true
-      };
-    }
+  if (p.id === 'nvidia' && apiKey) {
+    // v71: NVIDIA needs ONLY its own key. Route through the default Worker
+    // proxy with X-Nvidia-Api-Key and NO backend Authorization header.
+    // A backend key is only for sync/publish/push.
+    return nvidiaProxyRequest(apiKey, getWorkerConfig().url, DEFAULT_NVIDIA_PROXY_URL);
   }
   return { baseUrl: p.baseUrl, headers: { Authorization: `Bearer ${apiKey}` }, viaProxy: false };
 }
 function nvidiaProxyMissing() {
-  const w = getWorkerConfig();
-  return !(w.url && w.key);
+  // With an NVIDIA key saved, the default proxy makes NVIDIA ready — no
+  // backend key required. Missing only when there is no NVIDIA key at all.
+  return getProviderKeys('nvidia').length === 0;
 }
 function renderWorkerStatus(msg = '') {
   const w = getWorkerConfig();
   if (workerUrlInput && !workerUrlInput.value) workerUrlInput.value = w.url;
   if (workerKeyInput && w.key && !workerKeyInput.value) workerKeyInput.placeholder = 'Saved — paste to replace';
-  if (workerStatus) workerStatus.textContent = msg || (w.url && w.key ? 'Saved on this device. NVIDIA will route through this Worker.' : 'Proxy URL is prefilled — paste your backend key once, then Save on device. Key stays only on this device.');
+  if (workerStatus) workerStatus.textContent = msg || (w.key ? 'Backend key Saved ✓ on this device (sync/publish/push). NVIDIA needs no backend key.' : 'No backend key needed for NVIDIA — it works with only your NVIDIA key. Add a backend key only for sync/publish/push.');
 }
 let workerAutoSyncTimer = null;
 function scheduleWorkerAutoSync() {
@@ -1980,11 +2250,11 @@ function scheduleWorkerAutoSync() {
 }
 async function syncWithWorker() {
   const w = getWorkerConfig();
-  if (!w.url || !w.key) throw new Error('Save your Worker URL + key first.');
+  if (!w.url || !w.key) throw new Error('Backend key needed only for sync — save it below first. (NVIDIA does not need it.)');
   if (!/^https:\/\//i.test(w.url) && !/^http:\/\/(localhost|127\.0\.0\.1)/i.test(w.url)) throw new Error('Worker URL must be HTTPS.');
   const headers = { Authorization: `Bearer ${w.key}`, 'Content-Type': 'application/json' };
   const getRes = await fetch(`${w.url}/state`, { headers });
-  if (!getRes.ok) throw new Error(getRes.status === 401 ? `Worker rejected the backend key (saved ${w.key.length} chars, expected 48) — tap Forget, re-paste the full key, then Save on device.` : (getRes.status === 404 || getRes.status === 501) ? 'NVIDIA proxy is ready. Sync is not enabled on this Worker — for NVIDIA, tap Save & test in the key section above.' : `Worker read failed (${getRes.status}).`);
+  if (!getRes.ok) throw new Error(getRes.status === 401 ? `Worker rejected the backend key for sync (saved ${w.key.length} chars, expected 48) — tap Forget, re-paste the full key. NVIDIA is unaffected.` : (getRes.status === 404 || getRes.status === 501) ? 'NVIDIA proxy is ready with only your NVIDIA key. Sync is not enabled on this Worker.' : `Worker read failed (${getRes.status}).`);
   const remote = await getRes.json();
   tasks = mergeById(tasks, remote.tasks, 500);
   reminders = mergeById(reminders, remote.reminders, 300);
@@ -2004,7 +2274,7 @@ async function publishBuildHtml(code, btn) {
     return;
   }
   const w = getWorkerConfig();
-  if (!w.url || !w.key) { showToast('Set up Backend sync key first (Settings), then Publish works'); return; }
+  if (!w.url || !w.key) { showToast('Backend key needed only for Publish — set it up in Settings first'); return; }
   const check = MP?.checkPreviewDoc ? MP.checkPreviewDoc(code) : { ok: true, issues: [] };
   const warn = check.ok ? '' : `\n\nSelf-check found: ${check.issues.map((i) => i.message).join('; ')}`;
   if (!window.confirm(`Publish this build as a PUBLIC link anyone can open? It expires in 30 days.${warn}`)) return;
@@ -2059,7 +2329,7 @@ async function toggleVoiceNote(btn) {
 }
 // v60: pairing code + push subscription + Google connect (all approval/local).
 async function workerPairCreate() {
-  const w = getWorkerConfig(); if (!w.key) throw new Error('Save backend key first');
+  const w = getWorkerConfig(); if (!w.key) throw new Error('Backend key needed only for sync/publish/push — save it in Settings first');
   const res = await fetch(`${w.url}/pair/create`, { method: 'POST', headers: { Authorization: `Bearer ${w.key}` } });
   const d = await res.json().catch(() => ({})); if (!res.ok) throw new Error(d.error || `Pair failed (${res.status})`); return d;
 }
@@ -2067,11 +2337,11 @@ async function workerPairRedeem(code) {
   const w = getWorkerConfig();
   const res = await fetch(`${w.url}/pair/redeem`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
   const d = await res.json().catch(() => ({})); if (!res.ok || !d.backendKey) throw new Error(d.error || 'Code wrong or expired');
-  saveJson(STORAGE_KEYS.worker, { url: d.workerUrl || w.url, key: d.backendKey }); renderWorkerStatus('Paired — backend key saved on this device.'); return d;
+  saveJson(STORAGE_KEYS.worker, { url: d.workerUrl || w.url, key: d.backendKey }); persistKeyVault(); renderWorkerStatus('Paired — backend key Saved ✓ on this device.'); return d;
 }
 function urlBase64ToUint8Array(s) { const pad = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); }
 async function enablePushNotifications() {
-  const w = getWorkerConfig(); if (!w.key) throw new Error('Save backend key first');
+  const w = getWorkerConfig(); if (!w.key) throw new Error('Backend key needed only for sync/publish/push — save it in Settings first');
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Push needs the installed app (Add to Home Screen) on iPhone');
   const perm = await Notification.requestPermission(); if (perm !== 'granted') throw new Error('Notification permission not granted');
   const health = await (await fetch(`${w.url}/health`)).json();
@@ -2690,10 +2960,14 @@ function setDrawerOpen(open) {
 function persistDraftInputs() {
   if (settings.mode === 'freellmapi') {
     settings.gatewayUrl = normalizeBaseUrl(gatewayUrlInput.value);
-    settings.gatewayKey = gatewayKeyInput.value.trim();
+    // v71: only a field the user actually edited may change a saved key.
+    if (gatewayKeyDirty) settings.gatewayKey = gatewayKeyInput.value.trim();
   } else if (settings.mode === 'direct') {
     const nextKeys = { ...settings.directKeys };
     DIRECT_PROVIDERS.forEach((p) => {
+      // v71: untouched provider rows keep their saved keys exactly — a
+      // blank/stale render can never wipe a key the user entered once.
+      if (!dirtyKeyProviders.has(p.id)) return;
       const inputs = directProvidersList.querySelectorAll(`[data-direct-key="${CSS.escape(p.id)}"]`);
       if (!inputs.length) return;
       const seen = new Set();
@@ -2724,7 +2998,8 @@ function persistDraftInputs() {
     if (fallbackToggle) settings.fallbackToInstant = Boolean(fallbackToggle.checked);
   }
   settings.systemPrompt = systemPromptInput.value.trim();
-  saveJson(STORAGE_KEYS.settings, settings);
+  // Keys autosave on input; this also refreshes LS+IDB vault copies.
+  persistKeyVault();
 }
 
 function isNearBottom(container, threshold = 96) {
@@ -2805,6 +3080,12 @@ function loadPoolStats() {
 let poolStats = loadPoolStats();
 let poolHealth = loadJson(STORAGE_KEYS.poolHealth, {});
 if (!poolHealth || typeof poolHealth !== 'object') poolHealth = {};
+// v71: drop the stale pre-v71 NVIDIA "needs backend/proxy key" test result
+// so a saved NVIDIA key counts ready (4/4) without re-testing/re-entering.
+if (isStaleNvidiaHealth(poolHealth.nvidia)) {
+  delete poolHealth.nvidia;
+  saveJson(STORAGE_KEYS.poolHealth, poolHealth);
+}
 const providerCooldowns = new Map(Object.entries(loadJson(STORAGE_KEYS.poolCooldowns, {}) || {}).filter(([, ts]) => Number(ts) > Date.now()));
 
 function saveCooldowns() {
@@ -3085,7 +3366,7 @@ async function testConnection({ silent = false } = {}) {
             providerCooldowns.delete(`${p.id}#${idx}`);
             return { pid: p.id, name: keyChecks.filter((c) => c.p.id === p.id).length > 1 ? `${p.name} #${idx + 1}` : p.name, ok: true };
           } catch (err) {
-            return { pid: p.id, name: keyChecks.filter((c) => c.p.id === p.id).length > 1 ? `${p.name} #${idx + 1}` : p.name, ok: false, reason: (p.id === 'nvidia' && nvidiaProxyMissing()) ? 'needs your free Worker proxy — see Backend sync + NVIDIA proxy below' : (err?.message || 'network/CORS error') };
+            return { pid: p.id, name: keyChecks.filter((c) => c.p.id === p.id).length > 1 ? `${p.name} #${idx + 1}` : p.name, ok: false, reason: err?.message || 'network/CORS error' };
           } finally {
             cleanup();
           }
@@ -5516,11 +5797,12 @@ function renderSettingsForm() {
   const orderedProviders = getOrderedDirectProviders();
   const totalKeys = getTotalPooledKeys();
   const todayStats = poolStats.date === getTodayKey() ? poolStats : { ok: 0, err: 0, byProvider: {} };
-  const readyCount = orderedProviders.filter((p) => {
-    const keys = getProviderKeys(p.id);
-    if (!keys.length) return false;
-    return getProviderCooldownLeftSec(p.id) === 0 && poolHealth[p.id]?.ok !== false;
-  }).length;
+  const readyCount = orderedProviders.filter((p) => providerReady({
+    providerId: p.id,
+    keyCount: getProviderKeys(p.id).length,
+    health: poolHealth[p.id] || null,
+    coolSec: getProviderCooldownLeftSec(p.id)
+  })).length;
   const activeCooldownCount = [...providerCooldowns.values()].filter((ts) => Number(ts) > Date.now()).length;
 
   const summaryHtml = `
@@ -5556,6 +5838,9 @@ function renderSettingsForm() {
       } else if (health && health.ok === true) {
         statusClass = 'ready';
         statusLabel = pStat > 0 ? `Ready · ${pStat} today` : 'Ready';
+      } else if (p.id === 'nvidia' && isStaleNvidiaHealth(health)) {
+        statusClass = 'ready';
+        statusLabel = 'Ready';
       } else if (health && health.ok === false) {
         statusClass = 'error';
         statusLabel = health.reason || 'Issue';
@@ -5598,7 +5883,7 @@ function renderSettingsForm() {
         </div>
         ${keyInputsHtml}
         <div class="pool-card-foot">
-          <span class="field-hint">${escapeHtml(p.freeNote || '')}</span>
+          <span class="field-hint">${escapeHtml(p.freeNote || '')} <span class="key-saved-indicator" data-saved-indicator="${escapeHtml(p.id)}" role="status">${escapeHtml(savedIndicatorText(p.id))}</span></span>
           <div class="pool-foot-links">
             <button class="pool-link-btn" type="button" data-add-key="${escapeHtml(p.id)}">+ Backup key</button>
             <a class="direct-provider-link" href="${escapeHtml(p.docsUrl)}" target="_blank" rel="noopener noreferrer">Get free key</a>
@@ -5623,6 +5908,8 @@ function renderSettingsForm() {
   }).join('');
 
   directProvidersList.innerHTML = summaryHtml + rowsHtml;
+  dirtyKeyProviders.clear(); gatewayKeyDirty = false;
+  updateSavedIndicators();
 
   renderWebSearchUi();
 }
@@ -6439,10 +6726,12 @@ function bindEvents() {
     const token = githubTokenInput.value.trim();
     if (!token) { showToast(getGithubToken() ? 'Token already saved on device' : 'Paste a token first'); return; }
     try { localStorage.setItem(STORAGE_KEYS.githubToken, token); } catch { showToast('Could not save token on this device'); return; }
-    githubTokenInput.value = ''; renderGithubTokenStatus(); showToast('GitHub token saved on this device only');
+    persistKeyVault();
+    renderGithubTokenStatus(); showToast('GitHub token Saved ✓ on this device only');
   });
   forgetGithubTokenBtn?.addEventListener('click', () => {
     try { localStorage.removeItem(STORAGE_KEYS.githubToken); } catch {}
+    persistKeyVault(); // explicit Forget clears the vault copy too
     if (githubTokenInput) { githubTokenInput.value = ''; githubTokenInput.placeholder = 'github_pat_…'; }
     renderGithubTokenStatus(); showToast('GitHub token forgotten');
   });
@@ -6474,21 +6763,24 @@ function bindEvents() {
     const prev = getWorkerConfig();
     const url = workerUrlInput.value.trim().replace(/\/+$/, '') || prev.url;
     const key = cleanBackendKey(workerKeyInput.value) || prev.key;
-    if (!url || !key) { renderWorkerStatus('Paste your backend key once — proxy URL is already prefilled.'); return; }
-    saveJson(STORAGE_KEYS.worker, { url, key }); workerKeyInput.value = '';
-    renderWorkerStatus(key.length === 48 ? 'Saved on this device only.' : `Saved, but key is ${key.length} chars (expected 48) — re-paste the full backend key.`);
+    saveJson(STORAGE_KEYS.worker, { url, key });
+    persistKeyVault();
+    if (!key) { renderWorkerStatus('Proxy URL saved. No backend key needed for NVIDIA — backend key is only for sync/publish/push.'); return; }
+    renderWorkerStatus(key.length === 48 ? `Backend key Saved ✓ ${formatSavedTime(Date.now())} on this device only.` : `Saved, but key is ${key.length} chars (expected 48) — re-paste the full backend key.`);
   });
   forgetWorkerBtn?.addEventListener('click', () => {
+    // Explicit user Forget: also clear the vault copy so it never returns.
     try { localStorage.removeItem(STORAGE_KEYS.worker); } catch {}
+    persistKeyVault();
     if (workerUrlInput) workerUrlInput.value = DEFAULT_NVIDIA_PROXY_URL; if (workerKeyInput) { workerKeyInput.value = ''; workerKeyInput.placeholder = 'Your MEMO_API_KEY'; }
-    renderWorkerStatus('Forgotten on this device.');
+    renderWorkerStatus('Backend key forgotten. NVIDIA still works with only your NVIDIA key.');
   });
   syncWorkerBtn?.addEventListener('click', async () => {
     // Auto-save typed URL/key first so Sync never uses stale saved values.
     const prevW = getWorkerConfig();
     const typedUrl = workerUrlInput?.value.trim().replace(/\/+$/, '') || prevW.url;
     const typedKey = cleanBackendKey(workerKeyInput?.value) || prevW.key;
-    if (typedUrl && typedKey) { saveJson(STORAGE_KEYS.worker, { url: typedUrl, key: typedKey }); if (workerKeyInput) workerKeyInput.value = ''; }
+    if (typedUrl && typedKey) { saveJson(STORAGE_KEYS.worker, { url: typedUrl, key: typedKey }); persistKeyVault(); }
     syncWorkerBtn.disabled = true; renderWorkerStatus('Syncing…');
     try { const r = await syncWithWorker(); renderWorkerStatus(`Synced: ${r.tasks} tasks, ${r.reminders} reminders, ${r.events} events.`); showToast('Backend sync done'); }
     catch (err) { renderWorkerStatus(err.message || 'Sync failed'); showToast(err.message || 'Sync failed'); }
@@ -6674,6 +6966,7 @@ function bindEvents() {
       const row = removeBtn.closest('.pool-key-row');
       if (card && row && card.querySelectorAll('.pool-key-row').length > 1) {
         row.remove();
+        dirtyKeyProviders.add(pid);
         persistDraftInputs();
         renderSettingsForm();
         renderModelSelect();
@@ -6692,7 +6985,86 @@ function bindEvents() {
     }
   });
 
+// v71 key autosave: paste/type -> saved immediately (250ms debounce;
+  // paste flushes at once). No Save tap, survives updates via the vault.
+  const keyAutosaveTimers = new Map();
+  const scheduleKeyAutosave = (id, fn, delay = 250) => {
+    clearTimeout(keyAutosaveTimers.get(id));
+    keyAutosaveTimers.set(id, setTimeout(() => { keyAutosaveTimers.delete(id); fn(); }, delay));
+  };
+  const flushKeyAutosaves = () => {
+    for (const [id, t] of [...keyAutosaveTimers]) { clearTimeout(t); keyAutosaveTimers.delete(id); }
+    // Re-collect every edited provider so nothing typed is ever lost.
+    for (const pid of [...dirtyKeyProviders]) collectProviderKeyFromDom(pid);
+    if (gatewayKeyDirty && gatewayKeyInput) { settings.gatewayKey = gatewayKeyInput.value.trim(); persistKeyVault(); updateSavedIndicators(); }
+  };
+  function collectProviderKeyFromDom(pid, snapshotValues = null) {
+    const inputs = directProvidersList.querySelectorAll(`[data-direct-key="${CSS.escape(pid)}"]`);
+    if (!inputs.length && !snapshotValues) return;
+    const values = snapshotValues || [...inputs].map((inp) => inp.value);
+    const collected = vaultParseKeys(values.flatMap((v) => parseKeyList(v)));
+    settings.directKeys[pid] = collected.length <= 1 ? (collected[0] || '') : collected;
+    if (poolHealth[pid]) { delete poolHealth[pid]; saveJson(STORAGE_KEYS.poolHealth, poolHealth); }
+    persistKeyVault(pid);
+    updateSavedIndicators();
+    const card = directProvidersList.querySelector(`[data-provider-card="${CSS.escape(pid)}"]`);
+    const badge = card?.querySelector('.pool-status-badge');
+    if (badge) {
+      badge.className = `pool-status-badge ${collected.length ? 'ready' : 'idle'}`;
+      badge.textContent = collected.length ? 'Ready' : 'No key';
+    }
+    const summary = directProvidersList.querySelector('.pool-summary-text');
+    if (summary) {
+      const total = getTotalPooledKeys();
+      const ready = getOrderedDirectProviders().filter((p) => providerReady({
+        providerId: p.id, keyCount: getProviderKeys(p.id).length,
+        health: poolHealth[p.id] || null, coolSec: getProviderCooldownLeftSec(p.id)
+      })).length;
+      summary.textContent = `${total} ${total === 1 ? 'key' : 'keys'} pooled · ${ready} ready`;
+    }
+    renderModelSelect(); updateConnectionUi();
+  }
+  const handleKeyFieldEvent = (e, immediate) => {
+    const t = e.target;
+    const delay = immediate ? 0 : 250;
+    if (t.matches?.('[data-direct-key]')) {
+      const pid = t.dataset.directKey;
+      dirtyKeyProviders.add(pid);
+      const snapshot = [...directProvidersList.querySelectorAll(`[data-direct-key="${CSS.escape(pid)}"]`)].map((inp) => inp.value);
+      scheduleKeyAutosave(`provider:${pid}`, () => collectProviderKeyFromDom(pid, snapshot), delay);
+    } else if (t === gatewayKeyInput) {
+      gatewayKeyDirty = true;
+      const snapshot = gatewayKeyInput.value;
+      scheduleKeyAutosave('gateway', () => {
+        settings.gatewayKey = snapshot.trim();
+        persistKeyVault(); updateSavedIndicators(); updateConnectionUi();
+      }, delay);
+    } else if (t === workerKeyInput || t === workerUrlInput) {
+      const urlSnapshot = workerUrlInput.value; const keySnapshot = workerKeyInput.value;
+      scheduleKeyAutosave('worker', () => {
+        const prev = getWorkerConfig();
+        const url = urlSnapshot.trim().replace(/\/+$/, '') || prev.url;
+        const key = cleanBackendKey(keySnapshot) || prev.key;
+        saveJson(STORAGE_KEYS.worker, { url, key });
+        persistKeyVault();
+        renderWorkerStatus(key ? `Backend key Saved ✓ ${formatSavedTime(Date.now())} on this device (sync/publish/push only).` : '');
+      }, immediate ? 0 : 400);
+    } else if (t === githubTokenInput) {
+      const snapshot = githubTokenInput.value;
+      scheduleKeyAutosave('github', () => {
+        const token = snapshot.trim();
+        if (!token) return; // empty = placeholder for saved token; Forget removes
+        try { localStorage.setItem(STORAGE_KEYS.githubToken, token); } catch { return; }
+        persistKeyVault();
+        if (githubTokenStatus) githubTokenStatus.textContent = `Saved ✓ ${formatSavedTime(Date.now())} on this device only.`;
+      }, immediate ? 0 : 400);
+    }
+  };
+  viewSettings.addEventListener('input', (e) => handleKeyFieldEvent(e, false));
+  viewSettings.addEventListener('paste', (e) => setTimeout(() => handleKeyFieldEvent(e, true), 0));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushKeyAutosaves(); });
   window.addEventListener('pagehide', () => {
+    flushKeyAutosaves();
     if (activeView === 'settings') persistDraftInputs();
   });
 
@@ -6820,7 +7192,7 @@ function bindEvents() {
   });
   $id('testPushBtn')?.addEventListener('click', async () => {
     try {
-      const w = getWorkerConfig(); if (!w.key) throw new Error('Save backend key first');
+      const w = getWorkerConfig(); if (!w.key) throw new Error('Backend key needed only for sync/publish/push — save it in Settings first');
       const res = await fetch(`${w.url}/push/test`, { method: 'POST', headers: { Authorization: `Bearer ${w.key}` } });
       if (!res.ok) throw new Error(`Test push failed (${res.status}) — enable push first`);
       showToast('Test push sent');
@@ -7029,7 +7401,7 @@ function bindEvents() {
   });
 
   clearAllDataBtn.addEventListener('click', () => {
-    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns, bills, Life Hub (journal/shopping/wishlist/ideas/decisions/inventory/travel/groups) and saved GitHub/Worker tokens on this device?')) return;
+    if (!window.confirm('Delete all chats, memos, memories, tasks, reminders, calendar events, saved prompts, goals, habits, artifacts, projects, saved messages, checklists, focus sessions, reading list, expenses, people, countdowns, bills, Life Hub (journal/shopping/wishlist/ideas/decisions/inventory/travel/groups) and saved GitHub/Worker tokens on this device? Your Key Pool API keys stay saved — you never have to re-enter them.')) return;
     chats = [];
     memos = [];
     memories = [];
@@ -7068,6 +7440,7 @@ function bindEvents() {
     persistHabits();
     persistArtifacts();
     try { localStorage.removeItem(STORAGE_KEYS.githubToken); localStorage.removeItem(STORAGE_KEYS.worker); localStorage.removeItem(STORAGE_KEYS.lastBriefingDate); localStorage.removeItem(STORAGE_KEYS.composerDrafts); messageInput.value = ''; } catch {}
+    persistKeyVault(); // Key Pool keys kept + re-backed-up; forgotten tokens cleared from vault
     persistCalendar(); renderGithubTokenStatus(); renderWorkerStatus('Forgotten on this device.');
     persistTasks();
     persistReminders();
@@ -7078,7 +7451,7 @@ function bindEvents() {
     renderChatList();
     renderMessages();
     renderMemos();
-    showToast('All local data cleared');
+    showToast('All local data cleared — Key Pool API keys kept ✓');
   });
 
   // PWA install prompt (Android / Desktop Chrome)
@@ -7202,7 +7575,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-brain.js?v=70','./memo-ops.js?v=70','./memo-plus.js?v=70','./memo-connect.js?v=70','./sherpa-voice.js?v=70'];
+const LAZY_MODULES = ['./memo-brain.js?v=71','./memo-ops.js?v=71','./memo-plus.js?v=71','./memo-connect.js?v=71','./sherpa-voice.js?v=71'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
@@ -7246,6 +7619,9 @@ function init() {
   }
 
   afterFirstPaint(() => {
+    // v71: keys restore from IndexedDB backup if localStorage lost them.
+    restoreKeysFromIdb().catch(() => {});
+    requestPersistentStorage();
     try { initVisualViewportSync(); } catch {}
     try { renderChatList(); } catch {}
     try { renderModelSelect(); renderAgentModeUi(); renderAttachmentBar(); } catch {}

@@ -2939,3 +2939,11 @@ body{background:linear-gradient(180deg,var(--mood-tint),var(--bg) 340px)}
 .drawer-backdrop{z-index:85!important}
 .nav-item,.settings-nav-card,#openDrawerBtn,#closeDrawerBtn,#backToChatBtn{min-height:48px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer}
 .nav-item{pointer-events:auto;position:relative;z-index:2}
+
+/* v71 key autosave indicator */
+.key-saved-indicator {
+  color: #166534;
+  font-weight: 700;
+  white-space: nowrap;
+}
+:root[data-theme="dark"] .key-saved-indicator { color: #86efac; }

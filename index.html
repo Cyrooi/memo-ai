@@ -7,16 +7,16 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=70">
+  <link rel="manifest" href="./manifest.webmanifest?v=71">
   <meta name="theme-color" content="#FFFFFF">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=70">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=70">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=70">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=71">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=71">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=71">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -27,7 +27,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
-  <link rel="stylesheet" href="./styles.css?v=70">
+  <link rel="stylesheet" href="./styles.css?v=71">
   <script>
   // v69 ?reset=1 recovery: clear service worker + caches ONLY.
   // Chats/keys in localStorage/IndexedDB are preserved. Runs before app code
@@ -662,14 +662,14 @@
                       <input id="gatewayKeyInput" type="password" placeholder="Paste your FreeLLMAPI unified key" autocomplete="off">
                       <button class="text-btn toggle-secret" type="button" data-target="gatewayKeyInput">Show</button>
                     </div>
-                    <span class="field-hint">Found in the header of the FreeLLMAPI Keys page.</span>
+                    <span class="field-hint">Found in the header of the FreeLLMAPI Keys page. Autosaves on paste. <span class="key-saved-indicator" id="gatewaySavedIndicator" role="status"></span></span>
                   </div>
                 </div>
 
                 <!-- Built-in Key Pool (Mini FreeLLMAPI) Mode -->
                 <div class="mode-panel" id="panelDirect" hidden>
                   <p class="field-hint" style="margin-bottom: 8px;">Built-in <strong>Mini FreeLLMAPI</strong> — stack free no-card keys with rotation, priority order, cooldowns &amp; Free Instant backup. No PC or VPN needed. Keep cards off provider accounts so usage stays $0.</p>
-                  <p class="settings-note">Xchange free chain: OpenRouter → NVIDIA → Groq → Gemini. Paste your own free keys here — they stay only on this device, never in the app code. On rate limit Memo tries the next provider. NVIDIA needs your free Worker proxy (Backend sync + NVIDIA proxy below) because NVIDIA blocks direct browser calls.</p>
+                  <p class="settings-note">Xchange free chain: OpenRouter → NVIDIA → Groq → Gemini. Paste each free key once — it <strong>autosaves on this device</strong> (watch for Saved ✓) and survives every update, so you never re-enter it. Keys stay only on this device, never in the app code. On rate limit Memo tries the next provider. NVIDIA works with only your NVIDIA key — no backend key needed.</p>
                   <div id="directProvidersList" class="direct-list"></div>
                 </div>
 
@@ -745,8 +745,8 @@
                 <div class="settings-actions"><button class="btn-secondary" id="enableSherpaBtn" type="button">Enable sherpa voice (mobile data OK)</button><span class="test-feedback" id="sherpaStatus" role="status"></span></div>
               </section>
               <section class="settings-group">
-                <h2 class="settings-heading">Backend sync + NVIDIA proxy (your Worker)</h2>
-                <p class="settings-desc">Your free NVIDIA proxy URL is already filled in below. Just paste your backend key once and tap Save on device — the key is never in the app code/repo, stays only on this device, and is excluded from backup export. Your NVIDIA key also stays on this device and is sent only to your Worker.</p>
+                <h2 class="settings-heading">Backend sync / publish / push (optional)</h2>
+                <p class="settings-desc"><strong>NVIDIA needs no backend key</strong> — with only your NVIDIA key in Key Pool above, Memo routes it through the free Worker proxy automatically. A backend key is needed <strong>only for sync, publish and push</strong>. If you add one, it autosaves on this device only, is never in the app code/repo, and is excluded from backup export.</p>
                 <div class="field"><label for="workerUrlInput">Worker URL</label><input id="workerUrlInput" type="url" inputmode="url" value="https://memo-ai-nvidia-proxy.mukthu-j.workers.dev" autocomplete="off"></div>
                 <div class="field"><label for="workerKeyInput">Backend key (local only)</label>
                   <div class="password-wrap"><input id="workerKeyInput" type="password" placeholder="Your MEMO_API_KEY" autocomplete="off"><button class="text-btn toggle-secret" type="button" data-target="workerKeyInput">Show</button></div>
@@ -917,7 +917,7 @@
     document.getElementById('memoResetBtn').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1');};
   },5000);
   </script>
-  <script src="./memo-theme.js?v=70"></script>
-  <script type="module" src="./app.js?v=70"></script>
+  <script src="./memo-theme.js?v=71"></script>
+  <script type="module" src="./app.js?v=71"></script>
 </body>
 </html>
