@@ -3324,3 +3324,6 @@ html[data-theme="light"],html[data-theme="light"] body{background-color:#fff}
 /* pause every animation when tab/app hidden (already memo-hidden; belt+braces) */
 html.memo-hidden .signature-orb-core,html.memo-hidden .ultron-orb-core,
 html.memo-hidden .ultron-orb-mini,html.memo-hidden .typing-dots span{animation:none!important}
+
+/* v167 Ultron self-test line */
+.ultron-diag{margin:6px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted,#9fb3c8);text-align:center;overflow-wrap:anywhere}

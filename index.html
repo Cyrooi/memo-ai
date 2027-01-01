@@ -8,7 +8,7 @@
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=166">
+  <link rel="manifest" href="./manifest.webmanifest?v=167">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#050914">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#050914">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,9 +16,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=166">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=166">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=166">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=167">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=167">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=167">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -32,28 +32,28 @@
 
   <style>html{background:#050914}html[data-theme="light"]{background:#fff}</style>
   <script>try{var t=localStorage.getItem("memo-ai:v1:theme");document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");}catch(e){}</script>
-  <link rel="stylesheet" href="./styles.css?v=166">
-  <link rel="modulepreload" href="./quality.js?v=166">
-  <link rel="modulepreload" href="./agent-tools.js?v=166">
-  <link rel="modulepreload" href="./web-tools.js?v=166">
-  <link rel="modulepreload" href="./skills-data.js?v=166">
-  <script defer src="./memo-heal.js?v=166"></script>
-  <script defer src="./memo-repair.js?v=166"></script>
-  <script defer src="./memo-antigravity.js?v=166"></script>
-  <script defer src="./memo-bridge.js?v=166"></script>
-  <script defer src="./memo-hard.js?v=166"></script>
-  <script defer src="./memo-anim.js?v=166"></script>
-  <script defer src="./memo-studio.js?v=166"></script>
-  <script defer src="./memo-ultron.js?v=166"></script>
-  <script defer src="./memo-infinity.js?v=166"></script>
-  <script defer src="./memo-worst.js?v=166"></script>
-  <script defer src="./memo-batch.js?v=166"></script>
-  <script defer src="./memo-mobile.js?v=166"></script>
-  <script defer src="./memo-fresh.js?v=166"></script>
-  <script defer src="./memo-mega.js?v=166"></script>
-  <script defer src="./memo-best.js?v=166"></script>
-  <script defer src="./memo-power.js?v=166"></script>
-  <script defer src="./memo-loop.js?v=166"></script>
+  <link rel="stylesheet" href="./styles.css?v=167">
+  <link rel="modulepreload" href="./quality.js?v=167">
+  <link rel="modulepreload" href="./agent-tools.js?v=167">
+  <link rel="modulepreload" href="./web-tools.js?v=167">
+  <link rel="modulepreload" href="./skills-data.js?v=167">
+  <script defer src="./memo-heal.js?v=167"></script>
+  <script defer src="./memo-repair.js?v=167"></script>
+  <script defer src="./memo-antigravity.js?v=167"></script>
+  <script defer src="./memo-bridge.js?v=167"></script>
+  <script defer src="./memo-hard.js?v=167"></script>
+  <script defer src="./memo-anim.js?v=167"></script>
+  <script defer src="./memo-studio.js?v=167"></script>
+  <script defer src="./memo-ultron.js?v=167"></script>
+  <script defer src="./memo-infinity.js?v=167"></script>
+  <script defer src="./memo-worst.js?v=167"></script>
+  <script defer src="./memo-batch.js?v=167"></script>
+  <script defer src="./memo-mobile.js?v=167"></script>
+  <script defer src="./memo-fresh.js?v=167"></script>
+  <script defer src="./memo-mega.js?v=167"></script>
+  <script defer src="./memo-best.js?v=167"></script>
+  <script defer src="./memo-power.js?v=167"></script>
+  <script defer src="./memo-loop.js?v=167"></script>
   <script>
   // v75 exact-error banner: never hang silently.
   window.__memoErrors=[];
@@ -994,6 +994,7 @@
         </button>
         <p class="ultron-status" id="ultronStatus" role="status" aria-live="polite">Tap the orb and speak</p>
         <p class="ultron-heard" id="ultronHeard"></p>
+        <p class="ultron-diag" id="ultronDiag" role="status">Voice: loading phone voices…</p>
         <p class="ultron-answer" id="ultronAnswer">Try: “weather in Chennai”, “remind me to call home in 30 minutes”, “latest news”, or ask anything.</p>
       </div>
       <label class="ultron-handsfree" for="ultronWakeToggle">
@@ -1020,15 +1021,15 @@
           <button class="ultron-voice-btn" type="button" data-ultron-voice="robot" aria-pressed="false">Fast robot</button>
         </div>
         <label class="ultron-slider" for="ultronPitch">
-          <span>Pitch <strong id="ultronPitchVal">1.05</strong></span>
-          <input id="ultronPitch" type="range" min="0.3" max="1.6" step="0.01" value="1.05" aria-label="Voice pitch">
+          <span>Pitch <strong id="ultronPitchVal">1.00</strong></span>
+          <input id="ultronPitch" type="range" min="0.3" max="1.6" step="0.01" value="1" aria-label="Voice pitch">
         </label>
         <label class="ultron-slider" for="ultronRate">
-          <span>Speed <strong id="ultronRateVal">0.95</strong></span>
-          <input id="ultronRate" type="range" min="0.6" max="1.6" step="0.01" value="0.95" aria-label="Voice speed">
+          <span>Speed <strong id="ultronRateVal">0.98</strong></span>
+          <input id="ultronRate" type="range" min="0.6" max="1.6" step="0.01" value="0.98" aria-label="Voice speed">
         </label>
         <button class="btn-secondary ultron-test-btn" id="ultronTestVoiceBtn" type="button">▶ Test voice</button>
-        <p class="anim-note ultron-voice-note">Saved on this phone. Exact voice depends on your phone’s voices — pitch and speed always apply.</p>
+        <p class="anim-note ultron-voice-note">Saved on this phone. Memo picks your best natural voice and skips robotic compact voices. If Test voice is silent, turn the iPhone silent switch off and raise volume.</p>
       </div>
       <div class="anim-actions">
         <button class="btn-secondary" id="ultronStopBtn" type="button">Stop</button>
@@ -1091,7 +1092,7 @@
     document.getElementById('memoResetBtn').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1');};
   },5000);
   </script>
-  <script defer src="./memo-theme.js?v=166"></script>
-  <script type="module" src="./app.js?v=166"></script>
+  <script defer src="./memo-theme.js?v=167"></script>
+  <script type="module" src="./app.js?v=167"></script>
 </body>
 </html>

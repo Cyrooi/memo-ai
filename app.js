@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=166';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=167';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=166';
+} from './web-tools.js?v=167';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=166';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=166';
+} from './agent-tools.js?v=167';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=167';
 
-const APP_VERSION = 'v166';
+const APP_VERSION = 'v167';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1553,7 +1553,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=166' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=167' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2224,7 +2224,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=166' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=167' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -2496,11 +2496,7 @@ function ultronHooks() {
       ensureNotificationPermission();
       setTimeout(() => {
         showToast('⏰ Timer done: ' + label);
-        if ('speechSynthesis' in window) {
-          const u = new SpeechSynthesisUtterance('Timer done. ' + label);
-          u.lang = 'en-IN';
-          speechSynthesis.speak(u);
-        }
+        if (window.MemoUltron?.speakText) window.MemoUltron.speakText('Timer done. ' + label);
       }, ms);
     },
     openCamera: () => {
@@ -2910,23 +2906,25 @@ function buildFileContext(attached, query='') {
 }
 let speakingMsgId = null;
 function toggleSpeakMessage(msg, btn) {
-  if (!('speechSynthesis' in window)) { showToast('Voice output not supported in this browser'); return; }
+  if (!window.MemoUltron?.speakText) { showToast('Voice output not supported in this browser'); return; }
   if (speakingMsgId === msg.id) {
-    speechSynthesis.cancel();
+    window.MemoUltron.cancelSpeech?.();
     speakingMsgId = null;
     if (btn) btn.textContent = 'Listen';
     return;
   }
-  speechSynthesis.cancel();
   const text = stripForSpeech(msg.content);
   if (!text) { showToast('Nothing to read aloud'); return; }
   speakingMsgId = msg.id;
   if (btn) btn.textContent = 'Stop';
-  const done = () => { if (speakingMsgId === msg.id) speakingMsgId = null; if (btn) btn.textContent = 'Listen'; };
   try { theme()?.applyMood('voice'); } catch {}
-  // v89: sentence-chunked TTS (iOS truncates one giant utterance)
-  const parts = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
-  parts.forEach((part,i)=>{ const u=new SpeechSynthesisUtterance(part.trim()); u.lang='en-IN'; u.rate=1; if(i===parts.length-1){u.onend=done;u.onerror=done;} speechSynthesis.speak(u); });
+  // v167: same fixed Ultron voice (best natural voice, chunked,
+  // watchdog) instead of the robotic en-IN default queue.
+  window.MemoUltron.unlockAudio?.(true);
+  window.MemoUltron.speakText(text).finally(() => {
+    if (speakingMsgId === msg.id) speakingMsgId = null;
+    if (btn) btn.textContent = 'Listen';
+  });
 }
 function renderAgentModeUi() {
   const on = Boolean(settings.agentMode);
@@ -8971,7 +8969,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=166','./memo-world.js?v=166','./memo-plugins.js?v=166','./memo-next.js?v=166','./memo-max.js?v=166','./memo-brain.js?v=166','./memo-ops.js?v=166','./memo-plus.js?v=166','./memo-connect.js?v=166','./sherpa-voice.js?v=166'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=167','./memo-world.js?v=167','./memo-plugins.js?v=167','./memo-next.js?v=167','./memo-max.js?v=167','./memo-brain.js?v=167','./memo-ops.js?v=167','./memo-plus.js?v=167','./memo-connect.js?v=167','./sherpa-voice.js?v=167'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
