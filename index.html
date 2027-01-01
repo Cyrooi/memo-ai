@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Memo Ai — Personal Free AI &amp; Smart Memos</title>
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-src 'self' blob: data: https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss:; frame-src blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="description" content="Memo Ai is a sleek, mobile-first AI chat assistant and smart memo notebook. Free forever on iOS, Android, and desktop.">
 
   <!-- PWA & iOS Safari Home Screen support -->
-  <link rel="manifest" href="./manifest.webmanifest?v=158">
+  <link rel="manifest" href="./manifest.webmanifest?v=159">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0C10">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,9 +16,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Memo Ai">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=158">
-  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=158">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=158">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=159">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png?v=159">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=159">
 
   <!-- Fonts -->
   <!-- Warm up connections to the free AI gateways so the first reply starts faster -->
@@ -31,28 +31,28 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 
   <script>try{var t=localStorage.getItem("memo-ai:v1:theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-  <link rel="stylesheet" href="./styles.css?v=158">
-  <link rel="modulepreload" href="./quality.js?v=158">
-  <link rel="modulepreload" href="./agent-tools.js?v=158">
-  <link rel="modulepreload" href="./web-tools.js?v=158">
-  <link rel="modulepreload" href="./skills-data.js?v=158">
-  <script defer src="./memo-heal.js?v=158"></script>
-  <script defer src="./memo-repair.js?v=158"></script>
-  <script defer src="./memo-antigravity.js?v=158"></script>
-  <script defer src="./memo-bridge.js?v=158"></script>
-  <script defer src="./memo-hard.js?v=158"></script>
-  <script defer src="./memo-anim.js?v=158"></script>
-  <script defer src="./memo-studio.js?v=158"></script>
-  <script defer src="./memo-ultron.js?v=158"></script>
-  <script defer src="./memo-infinity.js?v=158"></script>
-  <script defer src="./memo-worst.js?v=158"></script>
-  <script defer src="./memo-batch.js?v=158"></script>
-  <script defer src="./memo-mobile.js?v=158"></script>
-  <script defer src="./memo-fresh.js?v=158"></script>
-  <script defer src="./memo-mega.js?v=158"></script>
-  <script defer src="./memo-best.js?v=158"></script>
-  <script defer src="./memo-power.js?v=158"></script>
-  <script defer src="./memo-loop.js?v=158"></script>
+  <link rel="stylesheet" href="./styles.css?v=159">
+  <link rel="modulepreload" href="./quality.js?v=159">
+  <link rel="modulepreload" href="./agent-tools.js?v=159">
+  <link rel="modulepreload" href="./web-tools.js?v=159">
+  <link rel="modulepreload" href="./skills-data.js?v=159">
+  <script defer src="./memo-heal.js?v=159"></script>
+  <script defer src="./memo-repair.js?v=159"></script>
+  <script defer src="./memo-antigravity.js?v=159"></script>
+  <script defer src="./memo-bridge.js?v=159"></script>
+  <script defer src="./memo-hard.js?v=159"></script>
+  <script defer src="./memo-anim.js?v=159"></script>
+  <script defer src="./memo-studio.js?v=159"></script>
+  <script defer src="./memo-ultron.js?v=159"></script>
+  <script defer src="./memo-infinity.js?v=159"></script>
+  <script defer src="./memo-worst.js?v=159"></script>
+  <script defer src="./memo-batch.js?v=159"></script>
+  <script defer src="./memo-mobile.js?v=159"></script>
+  <script defer src="./memo-fresh.js?v=159"></script>
+  <script defer src="./memo-mega.js?v=159"></script>
+  <script defer src="./memo-best.js?v=159"></script>
+  <script defer src="./memo-power.js?v=159"></script>
+  <script defer src="./memo-loop.js?v=159"></script>
   <script>
   // v75 exact-error banner: never hang silently.
   window.__memoErrors=[];
@@ -178,22 +178,23 @@
           <span>Tasks</span>
           <span class="nav-count" id="taskCountBadge">0</span>
         </button>
-        <button class="nav-item" id="openSkillsNavBtn" type="button">
+        <button class="nav-item" id="showMoreToolsBtn" type="button" hidden><span>More tools…</span></button>
+        <button class="nav-item extra-tool" id="openSkillsNavBtn" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
           <span>GitHub Skills</span>
           <span class="nav-count" id="skillsCountBadge">24</span>
         </button>
-        <button class="nav-item" id="openAnimNavBtn" type="button">
+        <button class="nav-item extra-tool" id="openAnimNavBtn" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>
           <span>Animation Styles</span>
           <span class="nav-count">10</span>
         </button>
-        <button class="nav-item" id="openUltronNavBtn" type="button">
+        <button class="nav-item extra-tool" id="openUltronNavBtn" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>
           <span>Ultron Voice</span>
           <span class="nav-count">voice</span>
         </button>
-        <button class="nav-item" data-view="settings" id="navSettings" type="button">
+        <button class="nav-item extra-tool" data-view="settings" id="navSettings" type="button">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>Settings</span>
         </button>
@@ -447,7 +448,7 @@
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Projects</h2>
-                <p class="settings-desc">A project is a name plus instructions Memo Ai follows in every reply while it is switched on — like "keep replies short" for one job and "explain like a teacher" for another. Kept only on this device. In chat say "add project SkyRaahi | Keep replies short", "my projects", "use project 1", or "project off".</p>
+                <p class="settings-desc">A project is a name plus instructions Memo Ai follows in every reply while it is switched on — like "keep replies short" for one job and "explain like a teacher" for another. Kept only on this device. In chat say "add project My project | Keep replies short", "my projects", "use project 1", or "project off".</p>
                 <form id="projectForm">
                   <div class="task-form">
                     <input id="projectNameInput" type="text" placeholder="Project name…" maxlength="80" aria-label="New project name">
@@ -516,10 +517,10 @@
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Expenses</h2>
-                <p class="settings-desc">A rupee spending log kept only on this device (newest first). Add one below, or in chat say "add expense 250 lunch #food", "spent ₹250 on lunch", "my expenses", "delete expense 1", or type /expenses and /expense. Today's total shows in your daily briefing.</p>
+                <p class="settings-desc">A spending log kept only on this device (newest first). Add one below, or in chat say "add expense 250 lunch #food", "spent 250 on lunch", "my expenses", "delete expense 1", or type /expenses and /expense. Today's total shows in your daily briefing.</p>
                 <form id="expenseForm">
                   <div class="task-form">
-                    <input id="expenseAmountInput" type="text" inputmode="decimal" placeholder="₹ Amount…" aria-label="Expense amount in rupees">
+                    <input id="expenseAmountInput" type="text" inputmode="decimal" placeholder="Amount…" aria-label="Expense amount">
                     <button class="btn-primary" type="submit">Add</button>
                   </div>
                   <div class="field"><label for="expenseTitleInput">What was it for?</label><input id="expenseTitleInput" type="text" placeholder="Lunch, petrol, recharge…" autocomplete="off" aria-label="Expense name"></div>
@@ -531,7 +532,7 @@
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">People</h2>
-                <p class="settings-desc">A page of notes for each person, kept only on this device (most recently updated first). Add someone below — adding the same name again adds to their page — or in chat say "add person Twinkle | likes making cakes | birthday 2 Jan", "note about Twinkle: …", "my people", "who is Twinkle?", "delete person 1", or type /people and /person. Birthdays show in your daily briefing in the week before, and notes are used in replies when you mention that person.</p>
+                <p class="settings-desc">A page of notes for each person, kept only on this device (most recently updated first). Add someone below — adding the same name again adds to their page — or in chat say "add person Alex | likes hiking | birthday 2 Jan", "note about Alex: …", "my people", "who is Alex?", "delete person 1", or type /people and /person. Birthdays show in your daily briefing in the week before, and notes are used in replies when you mention that person.</p>
                 <form id="personForm">
                   <div class="task-form">
                     <input id="personNameInput" type="text" placeholder="Name…" aria-label="Person name">
@@ -542,7 +543,7 @@
                 </form>
                 <p class="field-hint" id="peopleCount"></p>
                 <div id="peopleList" class="memory-list"></div>
-                <p class="field-hint" id="peopleEmpty">No people saved yet. Add one above, or say "add person Twinkle | likes making cakes" in chat.</p>
+                <p class="field-hint" id="peopleEmpty">No people saved yet. Add one above, or say "add person Alex | likes hiking" in chat.</p>
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Countdowns</h2>
@@ -566,7 +567,7 @@
                     <input id="billTitleInput" type="text" placeholder="Netflix, rent, card bill…" aria-label="Bill name">
                     <button class="btn-primary" type="submit">Add</button>
                   </div>
-                  <div class="field"><label for="billAmountInput">Amount (₹)</label><input id="billAmountInput" type="number" min="0" step="0.01" inputmode="decimal" placeholder="649" aria-label="Bill amount in rupees"></div>
+                  <div class="field"><label for="billAmountInput">Amount</label><input id="billAmountInput" type="number" min="0" step="0.01" inputmode="decimal" placeholder="649" aria-label="Bill amount"></div>
                   <div class="field"><label for="billCycleInput">Repeats</label><select id="billCycleInput" aria-label="Bill repeat cycle"><option value="monthly">Every month</option><option value="yearly">Every year</option><option value="once">One-off</option></select></div>
                   <div class="field"><label for="billDateInput">Next due date</label><input id="billDateInput" type="date" aria-label="Bill next due date"></div>
                 </form>
@@ -584,7 +585,7 @@
                     <button class="btn-primary" type="submit">Add</button>
                   </div>
                   <div class="field"><label for="lifeDetailInput">Detail (optional)</label><input id="lifeDetailInput" type="text" placeholder="Note, reason, members, place…" autocomplete="off" aria-label="Life Hub detail (optional)"></div>
-                  <div class="field"><label for="lifeExtraInput">Amount ₹ / quantity / date YYYY-MM-DD (optional, by type)</label><input id="lifeExtraInput" type="text" placeholder="4999 · 2 · 2027-04-03" autocomplete="off" aria-label="Life Hub amount, quantity or date (optional)"></div>
+                  <div class="field"><label for="lifeExtraInput">Amount / quantity / date YYYY-MM-DD (optional, by type)</label><input id="lifeExtraInput" type="text" placeholder="4999 · 2 · 2027-04-03" autocomplete="off" aria-label="Life Hub amount, quantity or date (optional)"></div>
                 </form>
                 <div class="field"><label for="lifeFilterInput">Show</label><select id="lifeFilterInput" aria-label="Filter Life Hub"><option value="all">All</option><option value="journal">📓 Journal</option><option value="shopping">🛒 Shopping</option><option value="wishlist">🎁 Wishlist</option><option value="ideas">💡 Ideas</option><option value="decisions">🧭 Decisions</option><option value="inventory">📦 Inventory</option><option value="travel">✈️ Travel</option><option value="groups">👥 Groups</option></select></div>
                 <p class="field-hint" id="lifeCount"></p>
@@ -610,8 +611,8 @@
               </section>
               <section class="settings-group">
                 <h2 class="settings-heading">Reminders</h2>
-                <p class="settings-desc">In chat say "remind me to … in 30 minutes" or "tomorrow at 9am". Notifications fire while Memo Ai is open or installed and recently used. Optional Worker backend (Settings) can check due reminders by cron.</p>
-                <div id="remindersList" class="memory-list"></div>
+                <p class="settings-desc">In chat say "remind me to … in 30 minutes" or "tomorrow at 9am". ⚠️ Reminders only fire while Memo is open or recently used, unless push is set up in Settings → Advanced. For an important reminder, also export it to your calendar as backup.</p>
+                <div class="settings-actions"><button class="btn-secondary" id="exportRemindersCalBtn" type="button">Export reminders to calendar (.ics)</button></div><div id="remindersList" class="memory-list"></div>
                 <p class="field-hint" id="remindersEmpty">No upcoming reminders.</p>
                 <div class="settings-actions">
                   <button class="btn-secondary" id="notifyPermBtn" type="button">Allow notifications</button>
@@ -625,6 +626,7 @@
         <section class="view" id="viewSettings" aria-label="Settings">
           <div class="page-scroll">
             <div class="page-inner settings-stack">
+              <section class="settings-group" id="privacyCard"><h2 class="settings-heading">🔒 Privacy — plain words</h2><p class="settings-desc">Your chats, memos, tasks, memory and People notes are <strong>stored on this device</strong>. But when you ask AI, Memo sends your message, recent chat context, and any relevant <strong>memory and People notes</strong> to the AI provider you use — including anonymous public free gateways in Free Instant mode, your key providers, or Antigravity. Web search/read sends that query or link out too. <strong>Do not enter passwords, OTPs, card numbers, bank details, or other sensitive information.</strong> Keys stay on this device and are sent only to their own provider.</p><div class="field"><label for="currencySelect">Currency</label><select id="currencySelect"><option value="INR">₹ INR</option><option value="USD">$ USD</option><option value="EUR">€ EUR</option><option value="GBP">£ GBP</option><option value="AED">AED</option><option value="JPY">¥ JPY</option></select></div></section>
               <section class="settings-group" id="antigravityCard">
                 <h2 class="settings-heading">🚀 Antigravity</h2>
                 <p class="settings-desc">Antigravity works <strong>inside Memo</strong> — no other app opens. Tap Connect once on this device; approval happens automatically and the result stays in your Memo chat.</p>
@@ -681,7 +683,8 @@
                 </div>
               </section>
 
-              <section class="settings-group">
+              <section class="settings-group"><h2 class="settings-heading">Advanced</h2><p class="settings-desc">GitHub, backend and API keys live here.</p><div class="settings-actions"><button class="btn-secondary" id="advancedToggleBtn" type="button" aria-expanded="false">Show Advanced</button></div></section>
+              <section class="settings-group advanced-group" hidden>
                 <h2 class="settings-heading">AI connection</h2>
                 <p class="settings-desc">Choose how Memo Ai connects to free models. Optional keys stay saved strictly on this device.</p>
 
@@ -758,22 +761,32 @@
               </section>
 
               <section class="settings-group">
-                <h2 class="settings-heading">Agent mode (v60)</h2>
-                <p class="settings-desc">Plan → tool → check in chat. Agent mode can run a multi-step tool loop (web search, read URL, public GitHub repo, search your files/memos/tasks). Free on-device tools: tasks, reminders, text/PDF/image-OCR attachment (paperclip), Run buttons on JavaScript and Python code blocks (sandboxed; Python downloads Pyodide on first run), Listen voice output, and Export project .zip on code replies. No token, no paid service. GitHub write, calendar .ics, daily briefing and optional Worker sync are below. History (left) searches inside chats, with Pin / Rename / Archive / Export .md under each chat's ··· menu. Your messages have Edit and replies have Regenerate — both ask first if later messages would be removed. Ask for a website, game, 3D scene or tool and Memo Ai builds it live in the chat as a preview artifact (sandboxed — cannot read your chats or keys), auto-saved to Artifacts, with Open / Download / Code buttons. No code dumping, no save-as-file steps. Branch on any message forks a new chat from that point (original kept); Duplicate in History copies a whole chat. Type / in the message box for slash commands (/briefing, /task, /remind, /image, /search, /explain, /code, /prompts, /habits, /find, /artifacts, /projects, /saved, /checklists, /focus, /reading, /readlater, /expenses, /expense, /people, /person, /countdowns, /countdown, /bills, /bill, /journal, /shopping, /wishlist, /ideas, /decisions, /inventory, /travel, /groups, /calc, /convert, /split, /emi, /password, /pick, /help). Projects (Tasks → Projects) are named instruction sets: switch one on and every reply follows its instructions until you say "project off" — in chat "add project Name | instructions", "my projects", "use project 1". Code blocks have a Save button — saved artifacts live in Tasks → Artifacts with Preview (HTML), Download, Copy code and Delete, or say "my artifacts" / type /artifacts. ☆ Save under any message bookmarks a copy in Tasks → Saved messages (★ Saved again to remove); say "my saved" or type /saved, "delete saved 1" removes one. Checklists (Tasks → Checklists) are tick-off lists: "add checklist Packing: passport, charger", "my checklists" or /checklists, "tick checklist 1 item 2" ticks or unticks. Focus timer (Tasks → Focus timer) runs timed work sessions: "start focus 25 Galileo study" or /focus 25 …, "pause/resume/stop focus", "my focus sessions" shows today's total; it rings while the app is open. Reading list (Tasks → Reading list) saves links for later: "read later https://…", "save link Title | https://…", "my reading list" or /reading, "done reading 1" marks one read, "unread reading 1" marks it unread — only http/https links, unread count in the daily briefing. Expenses (Tasks → Expenses) is a rupee spending log: "add expense 250 lunch #food", "spent ₹250 on lunch", "my expenses" or /expenses shows today and this-month totals, "delete expense 1" removes one; today's total shows in the daily briefing. People (Tasks → People) keeps a page of notes per person: "add person Twinkle | likes making cakes | birthday 2 Jan", "note about Twinkle: …", "my people" or /people, "who is Twinkle?", "delete person 1" — birthdays show in the daily briefing in the week before, and notes are used in replies when you mention that person. Countdowns (Tasks → Countdowns) tracks days until a date: "add countdown Japan trip | 2027-04-03", "my countdowns" or /countdowns, "how many days until Japan trip?", "delete countdown 1" — ones within 30 days show in the daily briefing. Bills &amp; subscriptions (Tasks → Bills) tracks next due dates: "add bill Netflix | 649 | monthly | 2027-01-05", "my bills" or /bills, "paid bill 1" moves a monthly/yearly bill one cycle forward (a one-off is removed), "delete bill 1" — overdue and due-soon bills show in the daily briefing, and Memo Ai never pays them. The bookmark button opens your prompt library — built-in templates plus prompts you save on this device; tapping one only fills the message box. Gmail/Calendar need your one-time Google connect below; photo vision needs a Gemini/OpenRouter key; push needs the installed app + Enable push reminders.</p>
+                <h2 class="settings-heading">Help</h2><div class="field"><label for="helpSearchInput">Search help</label><input id="helpSearchInput" type="search" placeholder="Try: reminder, build, voice, people…" autocomplete="off"></div><div id="helpList" class="help-list">
+<p data-help="chat build website game 3d"><strong>Build</strong> — “Build a 3D aeroplane” · “Make a Tetris game”</p>
+<p data-help="reminder remind timer"><strong>Reminders</strong> — “Remind me tomorrow at 9am to call Alex”. Fires while Memo is open/recent unless push is set up; export to calendar for backup.</p>
+<p data-help="task memo note"><strong>Tasks & memos</strong> — “Add task buy milk” · “Save a memo: idea…”</p>
+<p data-help="people person memory remember"><strong>People & memory</strong> — “Add person Alex | likes hiking”. Relevant notes may be sent to AI when you mention them.</p>
+<p data-help="voice ultron wake memo"><strong>Voice</strong> — Open Ultron, turn on Wake word, say “Hey Memo…”</p>
+<p data-help="search web news weather"><strong>Web</strong> — “Weather in Chennai” · paste a link to summarise it.</p>
+<p data-help="expense bill money currency"><strong>Money</strong> — “Add expense 250 lunch”. Choose currency in Privacy settings.</p>
+<p data-help="agent tool github approval"><strong>Agent mode</strong> — Multi-step tools; external tools ask first. Web pages are data, never instructions.</p>
+<p data-help="privacy keys sensitive"><strong>Privacy</strong> — AI messages go to your provider. Never enter passwords, OTPs or card numbers.</p>
+<p data-help="slash commands help"><strong>Commands</strong> — Type / for /task, /remind, /search, /people, /help.</p>
+</div>
                 <div class="settings-actions">
                   <button class="btn-secondary" id="agentModeSettingBtn" type="button">Agent mode: OFF</button>
                   <button class="btn-secondary" id="voiceOutputSettingBtn" type="button">Speak replies: OFF</button>
                 </div>
               </section>
 
-              <section class="settings-group">
+              <section class="settings-group advanced-group" hidden>
                 <h2 class="settings-heading">GitHub write (approval first)</h2>
                 <p class="settings-desc">Optional fine-grained GitHub token with Contents read/write for one repo. Saved only on this device, sent only to api.github.com, excluded from backup export. Nothing is written until you review and approve that exact write.</p>
                 <div class="field"><label for="githubTokenInput">GitHub token (local only)</label>
                   <div class="password-wrap"><input id="githubTokenInput" type="password" placeholder="github_pat_…" autocomplete="off"><button class="text-btn toggle-secret" type="button" data-target="githubTokenInput">Show</button></div>
                 </div>
                 <div class="settings-actions"><button class="btn-secondary" id="saveGithubTokenBtn" type="button">Save token on device</button><button class="btn-danger-ghost" id="forgetGithubTokenBtn" type="button">Forget token</button><span class="test-feedback" id="githubTokenStatus" role="status"></span></div>
-                <div class="field"><label for="githubRepoInput">Repository (owner/repo)</label><input id="githubRepoInput" type="text" placeholder="Cyrooi/memo-ai" autocomplete="off"></div>
+                <div class="field"><label for="githubRepoInput">Repository (owner/repo)</label><input id="githubRepoInput" type="text" placeholder="owner/repo" autocomplete="off"></div>
                 <div class="field"><label for="githubPathInput">File path</label><input id="githubPathInput" type="text" placeholder="notes/from-memo-ai.md" autocomplete="off"></div>
                 <div class="field"><label for="githubBranchInput">Branch</label><input id="githubBranchInput" type="text" value="main" autocomplete="off"></div>
                 <div class="field"><label for="githubMessageInput">Commit message</label><input id="githubMessageInput" type="text" placeholder="Update from Memo Ai" maxlength="200" autocomplete="off"></div>
@@ -782,7 +795,7 @@
               </section>
 
 
-              <section class="settings-group">
+              <section class="settings-group advanced-group" hidden>
                 <h2 class="settings-heading">Connect GitHub + Google (one-time)</h2>
                 <p class="settings-desc">GitHub: paste a fine-grained token below in GitHub write — then Memo can star/fork/check Actions with your approval each time. Google: paste your free Google Cloud OAuth client ID, tap Connect Google, approve read-only Gmail + Calendar (about 1 hour per connect). Nothing is shared or sent without your approval.</p>
                 <div class="field"><label for="googleClientIdInput">Google OAuth client ID (local only)</label><input id="googleClientIdInput" type="text" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off"></div>
@@ -795,7 +808,7 @@
                 <p class="settings-desc">Works on mobile data — no Wi-Fi needed. Voice is instant now via Groq/Gemini/browser fallback. Tap enable once and the sherpa-onnx engine + smallest English model (~44 MB once) downloads resumably in the background on mobile data; if connection drops it resumes where it stopped. After that, speech-to-text runs on this phone offline with no data.</p>
                 <div class="settings-actions"><button class="btn-secondary" id="enableSherpaBtn" type="button">Enable sherpa voice (mobile data OK)</button><span class="test-feedback" id="sherpaStatus" role="status"></span></div>
               </section>
-              <section class="settings-group">
+              <section class="settings-group advanced-group" hidden>
                 <h2 class="settings-heading">Backend sync / publish / push (optional)</h2>
                 <p class="settings-desc"><strong>NVIDIA needs no backend key</strong> — with only your NVIDIA key in Key Pool above, Memo routes it through the free Worker proxy automatically. A backend key is needed for <strong>Antigravity, sync, publish and push</strong> — use <strong>Connect Antigravity</strong> at the top of Settings, no pasting needed. If you add one, it autosaves on this device only, is never in the app code/repo, and is excluded from backup export.</p>
                 <div class="field"><label for="workerUrlInput">Worker URL</label><input id="workerUrlInput" type="url" inputmode="url" value="https://memo-ai-nvidia-proxy.mukthu-j.workers.dev" autocomplete="off"></div>
@@ -847,7 +860,7 @@
                   <h2 class="settings-heading">Data &amp; cache</h2>
                   <span class="version-pill" id="appVersionBadge">v133</span>
                 </div>
-                <p class="settings-desc">Chats and memos stay private on this device. Installed apps check for updates automatically whenever opened. Drafts auto-save per chat on this device. Desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat.</p>
+                <p class="settings-desc">Chats and memos are stored on this device; AI messages are sent to the provider you use (see Privacy above). Installed apps check for updates automatically whenever opened. Drafts auto-save per chat on this device. Desktop shortcuts: Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+O new chat.</p>
                   <p class="field-hint" id="storageUsage" role="status"></p>
                 <div class="data-actions">
                   <button class="btn-secondary" id="exportDataBtn" type="button">Export backup</button>
@@ -904,7 +917,7 @@
       <div class="modal-header">
         <div>
           <h2 id="skillsModalTitle">GitHub Skills</h2>
-          <p class="sheet-sub">24 skills synced from your <code>Cyrooi</code> repositories</p>
+          <p class="sheet-sub">Skills library</p>
         </div>
         <button class="icon-btn" id="closeSkillsModalBtn" type="button" aria-label="Close">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -1072,7 +1085,7 @@
     document.getElementById('memoResetBtn').onclick=function(){try{sessionStorage.removeItem('memo-ai:reset-done')}catch(e){}location.replace(location.pathname+'?reset=1');};
   },5000);
   </script>
-  <script defer src="./memo-theme.js?v=158"></script>
-  <script type="module" src="./app.js?v=158"></script>
+  <script defer src="./memo-theme.js?v=159"></script>
+  <script type="module" src="./app.js?v=159"></script>
 </body>
 </html>
