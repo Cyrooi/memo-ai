@@ -3193,3 +3193,39 @@ button{min-width:44px}
 .ultron-orb-btn[data-wake="wake-listening"] .ultron-orb-mini,.ultron-orb-btn[data-wake="listening"] .ultron-orb-mini{animation:ultronPulse 1.1s ease-in-out infinite}
 .ultron-orb-btn[data-wake="thinking"] .ultron-orb-mini{animation:ultronSpin 2.4s linear infinite}
 @media (prefers-reduced-motion:reduce){.ultron-orb-btn .ultron-orb-mini{animation:none!important}}
+
+/* ===== v157 touch smooth: 60fps scroll/tap on iPhone PWA =====
+   Audit: remaining backdrop-blur on drawer/modal/toast/sheets repainted
+   full screen per frame; content-visibility estimates made Safari scroll
+   jump/stick; height/filter/box-shadow transitions forced layout/paint;
+   double-tap-zoom delay on controls; rubber-band chaining felt stuck. */
+*{-webkit-tap-highlight-color:transparent}
+button,a,input,select,textarea,label,[role="button"]{touch-action:manipulation}
+.chat-scroll,.page-scroll,.options-sheet-body,.sidebar-ideas,.sheet-card,.modal-card{
+  overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.chat-scroll::-webkit-scrollbar,.page-scroll::-webkit-scrollbar{display:none}
+html.memo-hidden *,html.memo-hidden *::before,html.memo-hidden *::after{animation-play-state:paused!important}
+@media (max-width:899px){
+  /* no blur anywhere on phone: solid surfaces composite for free */
+  *,*::before,*::after,.modal::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .drawer-backdrop{background:rgba(5,8,13,.62)}
+  .modal::backdrop{background:rgba(5,8,13,.68)}
+  .toast{background:rgba(18,22,29,.96)}
+  /* Safari content-visibility + intrinsic-size estimate = scroll jumps.
+     Chat already virtualised to last 30 in JS, so render them plainly. */
+  .msg,.memo-card{content-visibility:visible;contain-intrinsic-size:none}
+  /* compositor-only motion: no height/filter/shadow animation */
+  .composer-input{transition:none}
+  button,.nav-item,.starter-chip,.idea-chip,.composer,.tools-menu,.composer-tools{
+    transition:transform .16s cubic-bezier(.22,1,.36,1),opacity .16s ease}
+  html,body,.topbar,.composer,.settings-group,.starter-chip,.idea-chip{transition:none}
+  .sidebar{will-change:auto}
+  .app-shell.drawer-open .sidebar{will-change:transform}
+  /* preview iframe traps touch scroll: keep a scroll grip around it */
+  .html-preview-frame,.artifact-live .html-preview-frame{height:min(62dvh,560px);touch-action:pan-y;overscroll-behavior:contain}
+  .msg{box-shadow:none}
+}
+@keyframes memoSheetIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+.options-sheet:not([hidden]){animation:memoSheetIn .22s cubic-bezier(.22,1,.36,1)}
+.modal[open] .modal-card,.modal[open] .sheet-card{animation:memoSheetIn .22s cubic-bezier(.22,1,.36,1)}
+@media (prefers-reduced-motion:reduce){.options-sheet:not([hidden]),.modal[open] .modal-card,.modal[open] .sheet-card{animation:none}}

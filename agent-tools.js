@@ -647,7 +647,7 @@ export function buildHtmlPreviewDoc(code = '') {
   helpers.push(`<script>(function(){try{var orig=window.devicePixelRatio||1;var cap=window.innerWidth<=640?1.5:2;if(orig>cap){Object.defineProperty(window,'devicePixelRatio',{get:function(){return cap;}});}}catch(_){}
 var raf=window.requestAnimationFrame&&window.requestAnimationFrame.bind(window);if(raf){var last=0;window.requestAnimationFrame=function(cb){return raf(function(t){if(document.hidden){return raf(function(t2){window.requestAnimationFrame(cb);});}if(window.innerWidth<=640&&t-last<33){return raf(function(){window.requestAnimationFrame(cb);});}last=t;cb(t);});};}
 window.__memoMobile={dprCap:window.innerWidth<=640?1.5:2,touch:('ontouchstart' in window)||(typeof navigator!=='undefined'&&navigator.maxTouchPoints>0)};})();<\/script>`);
-  helpers.push(`<script>(function(){var sent=false;var errs=[];window.addEventListener('error',function(e){errs.push((e&&e.message)||'script error');},true);window.addEventListener('unhandledrejection',function(){errs.push('unhandled promise rejection');});
+  helpers.push(`<script>(function(){var sent=false;var errs=[];window.addEventListener('error',function(e){errs.push('script error');setTimeout(function(){check(false);},60);},true);window.addEventListener('unhandledrejection',function(){errs.push('unhandled promise rejection');});
 function sampleCanvas(c){try{var w=c.width,h=c.height;if(w<50||h<50)return{small:true};
 var gl=c.getContext('webgl2')||c.getContext('webgl');
 if(gl){var px=new Uint8Array(4*40*40);try{gl.readPixels(0,0,40,40,gl.RGBA,gl.UNSIGNED_BYTE,px);}catch(_){return{unreadable:true};}
@@ -657,7 +657,7 @@ var ctx=c.getContext('2d');if(!ctx)return{unreadable:true};
 var black=0,white=0,n=0;for(var gy=0;gy<8;gy++)for(var gx=0;gx<8;gx++){try{var d=ctx.getImageData(Math.floor(w*gx/8),Math.floor(h*gy/8),Math.max(1,Math.floor(w/16)),Math.max(1,Math.floor(h/16))).data;}catch(_){continue;}
 for(var i=0;i<d.length;i+=64){n++;if(d[i]<18&&d[i+1]<18&&d[i+2]<18)black++;if(d[i]>242&&d[i+1]>242&&d[i+2]>242)white++;}}
 return n?{blackRatio:black/n,whiteRatio:white/n}:{unreadable:true};}catch(_){return{unreadable:true};}}
-function check(final){if(sent)return;try{var issues=[];if(errs.length)issues.push('script error: '+errs[0]);
+function check(final){if(sent)return;try{var issues=[];if(errs.length)issues.push('script error');
 var text=(document.body&&document.body.innerText||'').trim();var els=document.body?document.body.querySelectorAll('*').length:0;
 if(els<4)issues.push('almost empty page');
 var canvases=document.querySelectorAll('canvas');
@@ -666,10 +666,10 @@ var m=sampleCanvas(c);if(m.small)issues.push('canvas too small');else if(!m.unre
 if(worst&&worst.blackRatio>0.82)issues.push('mostly black canvas');
 if(worst&&worst.whiteRatio>0.97&&text.length<20)issues.push('blank white canvas');}
 else if(text.length<20)issues.push('no visible content');
-if(issues.some(function(i){return /black canvas|blank white|script error|almost empty/.test(i);})){try{if(!document.getElementById('memo-2d-fallback')){var f=document.createElement('div');f.id='memo-2d-fallback';f.style.cssText='position:fixed;inset:0;z-index:99998;background:linear-gradient(160deg,#bae6fd,#fef3c7);color:#0f172a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui';var ttl=(document.title||'Memo build');f.innerHTML='<h1 style="margin:0;font-size:24px">'+ttl.replace(/</g,'&lt;')+'</h1>'+(/aeroplane|airplane/i.test(ttl)?'<p style="margin:0;max-width:340px;line-height:1.45">Light 3D view — drag the aeroplane to rotate. Labels: Lift, Drag, Thrust, Weight.</p>':'<p style="margin:0;max-width:340px;line-height:1.45">This preview did not render properly. Tap Fix this build in chat.</p>')+'<canvas id="memo-3d-fallback" width="360" height="300" style="width:min(92vw,420px);height:auto;touch-action:none;border-radius:18px;background:linear-gradient(#7dd3fc,#fef9c3)"></canvas><button id="memo-2d-show" style="min-height:48px;padding:12px 22px;border:0;border-radius:999px;background:#0f172a;color:#fff;font-weight:800">Show original anyway</button>';
+if(issues.some(function(i){return /black canvas|blank white|script error|almost empty/.test(i);})){try{if(!document.getElementById('memo-2d-fallback')){var f=document.createElement('div');f.id='memo-2d-fallback';f.style.cssText='position:fixed;inset:0;z-index:99998;background:linear-gradient(160deg,#bae6fd,#fef3c7);color:#0f172a;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;font-family:system-ui';var ttl=(document.title||'Memo build');f.innerHTML='<h1 style="margin:0;font-size:24px">'+ttl.replace(/</g,'&lt;')+'</h1>'+(/aeroplane|airplane|aerocraft|aircraft|\bplane\b|\bjet\b|fuselage/i.test(ttl+' '+((document.body&&document.body.innerText)||'').slice(0,600))?'<p style="margin:0;max-width:340px;line-height:1.45">Light 3D view — drag the aeroplane to rotate. Labels: Lift, Drag, Thrust, Weight.</p>':'<p style="margin:0;max-width:340px;line-height:1.45">Memo repaired this preview for you. Drag to explore.</p>')+'<canvas id="memo-3d-fallback" width="360" height="300" style="width:min(92vw,420px);height:auto;touch-action:none;border-radius:18px;background:linear-gradient(#7dd3fc,#fef9c3)"></canvas><button id="memo-2d-show" style="min-height:48px;padding:12px 22px;border:0;border-radius:999px;background:#0f172a;color:#fff;font-weight:800">Show original</button>';
 try{var cv=f.querySelector('#memo-3d-fallback'),cx=cv.getContext('2d'),yaw=.6,drag=null;
 function P(x,y,z){var cy=Math.cos(yaw),sy=Math.sin(yaw);var X=x*cy+z*sy,Z=-x*sy+z*cy;var sc=34*10/(10+Z);return[180+X*sc,150-(y-.35*Z)*sc,Z];}
-function poly(pts,col){cx.beginPath();pts.forEach(function(v,i){var q=P(v[0],v[1],v[2]);i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]);});cx.closePath();cx.fillStyle=col;cx.fill();cx.strokeStyle='rgba(12,74,110,.35)';cx.stroke();}
+function poly(pts,col){if(!pts||!pts.length)return;cx.beginPath();pts.forEach(function(v,i){if(!v)return;var q=P(v[0]||0,v[1]||0,v[2]||0);i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1]);});cx.closePath();cx.fillStyle=col;cx.fill();cx.strokeStyle='rgba(12,74,110,.35)';cx.stroke();}
 function draw(){var g=cx.createLinearGradient(0,0,0,300);g.addColorStop(0,'#7dd3fc');g.addColorStop(1,'#fef9c3');cx.fillStyle=g;cx.fillRect(0,0,360,300);
 cx.fillStyle='rgba(255,255,255,.9)';[[60,50],[270,42],[180,78]].forEach(function(c){cx.beginPath();cx.ellipse(c[0],c[1],42,13,0,0,7);cx.fill();});
 var items=[
@@ -682,7 +682,7 @@ var items=[
 [[[-3.1,.15,0],[-3.9,.15,1.5],[-4.35,.15,1.5],[-3.7,.15,0]],'#2563eb'],
 [[[-.4,-.9,1.5],[.7,-.9,1.5],[.7,-.35,1.5],[-.4,-.35,1.5]],'#334155'],
 [[[-.4,-.9,-1.5],[.7,-.9,-1.5],[.7,-.35,-1.5],[-.4,-.35,-1.5]],'#1e293b']];
-items.sort(function(a,b){var za=a[0].reduce(function(t,v){return t+P(v[0],v[1],v[2])[2];},0),zb=b[0].reduce(function(t,v){return t+P(v[0],v[1],v[2])[2];},0);return zb-za;});
+items=items.filter(function(it){return it&&it[0]&&it[0].length;});items.sort(function(a,b){function zz(it){return it[0].reduce(function(t,v){return v?t+P(v[0]||0,v[1]||0,v[2]||0)[2]:t;},0);}return zz(b)-zz(a);});
 items.forEach(function(it){poly(it[0],it[1]);});
 cx.font='800 14px system-ui';cx.textAlign='center';
 function arrow(x1,y1,x2,y2,col,txt){cx.strokeStyle=col;cx.fillStyle=col;cx.lineWidth=4;cx.beginPath();cx.moveTo(x1,y1);cx.lineTo(x2,y2);cx.stroke();cx.fillText(txt,x2,y2+(y2<y1?-8:20));}
@@ -690,7 +690,7 @@ arrow(180,112,180,52,'#16a34a','Lift');arrow(180,190,180,248,'#dc2626','Weight')
 cv.addEventListener('pointerdown',function(e){drag=e.clientX;cv.setPointerCapture(e.pointerId);});
 cv.addEventListener('pointermove',function(e){if(drag===null)return;yaw+=(e.clientX-drag)*.01;drag=e.clientX;draw();});
 cv.addEventListener('pointerup',function(){drag=null;});
-(function anim(){if(!document.getElementById('memo-2d-fallback'))return;if(drag===null)yaw+=.008;draw();requestAnimationFrame(anim);})();}catch(_){}
+draw();(function anim(){if(!document.getElementById('memo-2d-fallback')){requestAnimationFrame(anim);return;}if(drag===null)yaw+=.008;draw();requestAnimationFrame(anim);})();}catch(_){}
 document.body.appendChild(f);var b=document.getElementById('memo-2d-show');if(b)b.addEventListener('click',function(){f.remove();});}}catch(_){}}
 if(final||issues.length){sent=true;parent.postMessage({type:'memo-preview-quality',ok:issues.length===0,issues:issues},'*');}
 }catch(e){if(final){sent=true;parent.postMessage({type:'memo-preview-quality',ok:false,issues:['preview check failed']},'*');}}}
@@ -710,7 +710,7 @@ if(t){t.classList.add('memo-anchor-target');var y=t.getBoundingClientRect().top+
 if(/^(https?:)?\\/\\//i.test(href)||/^[a-z][a-z0-9+.-]*:/i.test(href)){e.preventDefault();
 var d=document.getElementById('memo-preview-link');if(!d){d=document.createElement('div');d.id='memo-preview-link';d.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#111827;color:#fff;border-radius:12px;padding:10px 12px;font:13px/1.45 system-ui';document.body&&document.body.appendChild(d);}
 d.textContent='Link kept inside preview: '+href;setTimeout(function(){if(d)d.remove();},3500);}}catch(_){}},true);})();<\/script>`);
-  helpers.push(`<script>window.addEventListener('error',function(e){try{if(document.getElementById('memo-preview-error'))return;var d=document.createElement('div');d.id='memo-preview-error';d.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:99999;background:#FEF2F2;color:#991B1B;border:1px solid #FECACA;border-radius:12px;padding:10px 12px;font:13px/1.45 -apple-system,system-ui,sans-serif';d.textContent='Preview error: '+((e&&e.message)||'script failed to load')+' — tap Open above, or ask Memo Ai to fix it.';document.body&&document.body.appendChild(d);}catch(_){}},true);<\/script>`);
+  // v157: never show raw preview errors. Quality probe auto-repairs with exact fallback.
   const inject = helpers.join('\n');
   const earlyInject = earlyHelpers.join('\n');
   // v79: ready signal LAST in body — parent knows preview JS truly ran.

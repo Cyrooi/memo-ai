@@ -1,7 +1,6 @@
-// Memo v150 Antigravity inside Memo bridge.
-// Rule: Antigravity first always for model work. Other/free models only
-// after failure, explicit offline, queue timeout, or slow threshold:
-// small queued/working >90s, big queued/working >5min. Exact-local builds
+// Memo v157 Antigravity bridge: v155 speed + v156 skills router + touch-smooth client.
+// Rule: Antigravity first always. Free fallback only after failure,
+// offline, or slow: small queued >15s / running >40s, big >5min. Exact-local builds
 // (Tetris etc.) run before this in app.js and stay instant on-device.
 // No secrets here: pairing uses the existing Worker backend key already
 // saved on the phone; the laptop holds its own copy in a local config.
@@ -66,8 +65,18 @@
   function isBigKind(kind, task) {
     return Boolean(BIG_KINDS[kind] || String(task || '').length > 900);
   }
-  function slowThresholdMs(kind, task) {
-    return isBigKind(kind, task) ? 5 * 60 * 1000 : 90 * 1000;
+  function slowThresholdMs(kind, task, status) {
+    if (isBigKind(kind, task)) return 5 * 60 * 1000;
+    // Small chat: still queued at 15s means bridge busy/stuck; running
+    // gets 40s (measured agy small jobs 13-44s) before free fallback.
+    return status === 'running' ? 40 * 1000 : 15 * 1000;
+  }
+  // Client result poll: 3s early (1 KV read each), easing off later.
+  function clientPollDelayMs(elapsedMs, hidden) {
+    if (hidden) return 30000;
+    if (elapsedMs < 120000) return 3000;
+    if (elapsedMs < 600000) return 5000;
+    return 15000;
   }
   // Pure routing decision, unit-tested with mock jobs. Antigravity stays
   // first: no fallback while it is queued/working inside the threshold.
@@ -77,7 +86,7 @@
     var status = opts.status || job.status || 'queued';
     var startedAt = Number(opts.startedAt || job.startedAt || job.createdAt || 0);
     var now = Number(opts.now || Date.now());
-    var thresholdMs = slowThresholdMs(opts.kind || job.kind, opts.task);
+    var thresholdMs = slowThresholdMs(opts.kind || job.kind, opts.task, status);
     var elapsedMs = startedAt ? Math.max(0, now - startedAt) : 0;
     if (opts.fallbackStarted) return { fallback:false, reason:'already-started', thresholdMs:thresholdMs, elapsedMs:elapsedMs };
     if (status === 'done') return { fallback:false, reason:'done', thresholdMs:thresholdMs, elapsedMs:elapsedMs };
@@ -98,13 +107,94 @@
     var why = decision && decision.reason === 'failed' ? 'Antigravity failed'
       : decision && decision.reason === 'offline' ? 'Antigravity is offline'
       : decision && decision.reason === 'timeout' ? 'Antigravity timed out'
-      : 'Antigravity is slow (' + (big ? '>5 min' : '>90s') + ')';
+      : 'Antigravity is slow (' + (big ? '>5 min' : '>' + Math.round(((decision&&decision.thresholdMs)||15000)/1000) + 's') + ')';
     return why + ' — using free fallback models now. If Antigravity finishes later, its result will be added here.';
   }
+  // v157 skills/prompts/styles/plugins auto-router (merged v156): detect job type, attach only relevant
+  // Memo/GitHub skills + plugins/tools to the backend brief/prompt.
+  // Backend-only: user sees result, never skill names/process.
+  var SKILL_CATALOG = {
+    'ui-ux-pro-max': 'UI/UX Pro Max (Cyrooi/ui-ux-pro-max-skill): mobile-first hierarchy, touch targets, calm spacing.',
+    'impeccable': 'Impeccable Review (Cyrooi/impeccable): remove generic AI-slop, polish hierarchy/contrast.',
+    'taste-skill': 'Art Direction & Taste (Cyrooi/taste-skill): grounded palette, deliberate type, one focal point.',
+    'awesome-design-md': 'Design System Spec (Cyrooi/awesome-design-md): named tokens, type/spacing/component rules.',
+    'frontend-checklist': 'Front-End QA (Cyrooi/Front-End-Checklist): a11y, performance, PWA/iOS, SEO, error states.',
+    'karpathy-coding': 'Karpathy Coding (Cyrooi/andrej-karpathy-skills): assumptions first, simplest solution, surgical edits, verify.',
+    'ponytail': 'Ponytail Minimalist (Cyrooi/ponytail): stdlib/built-ins first, fewest clear lines, no bloat.',
+    'superpowers': 'Superpowers (Cyrooi/superpowers): spec-plan-test-debug-verify, never claim done unverified.',
+    'gstack': 'Code Review & QA (Cyrooi/gstack): bugs, races, security, ranked fixes with verification.',
+    'ecc': 'Agent Harness (Cyrooi/ECC): performance, minimal context, security defaults, research-first.',
+    'skills-repo': 'Engineer Toolkit (Cyrooi/skills): production-tested patterns, trade-offs, debugging commands.',
+    'anthropic-skills': 'Skill Builder (Cyrooi/anthropic-skills): sharp SKILL.md, triggers, steps, failure rules.',
+    'agents-marketplace': 'Multi-Agent Plugins (Cyrooi/agents): portable agent commands/skills/evals.',
+    'claude-code-templates': 'Templates & Hooks (Cyrooi/claude-code-templates): copy-ready configs/hooks/MCP notes.',
+    'claude-howto': 'How-To Playbooks (Cyrooi/claude-howto): visual step guides, copy-paste starters.',
+    'academic-research': 'Academic Research (Cyrooi/academic-research-skills): verified facts vs hypotheses, primary citations, uncertainty.',
+    'purple-llama': 'LLM Security Guard (Cyrooi/PurpleLlama): injection, leakage, auth, rate-limit audit + fixes.',
+    'bla-defense': 'App Defense (Cyrooi/bla): hardening, server-side secrets, storage/mobile risks.',
+    'humanizer': 'Humanizer (Cyrooi/humanizer): natural human writing, no AI tells/filler.',
+    'marketingskills': 'Marketing & Copy (Cyrooi/marketingskills): CRO, SEO, clear supportable promise.',
+    'social-media-skills': 'Social Media & Reels (Cyrooi/social-media-skills): hooks, reel scripts, platform drafts.',
+    'prompts-chat': 'Prompt Architect (Cyrooi/prompts.chat): role/goal/constraints/format/examples.',
+    'agency-agents': 'AI Agency Team (Cyrooi/agency-agents): strategy/execution/reality-check lenses.',
+    'claude-skills': 'Business & Ops Pack (Cyrooi/claude-skills): product/finance/ops checklists, decisions, next actions.',
+    'blood-language': 'Blood Language (anomalyco/blood): pre-alpha experiment only, never production.'
+  };
+  var SKILL_ROUTES = [
+    { job:'house', re:/\b(house|home|hospital|hotel|school|building|mall|floor ?plan|interior|walkthrough|room design|bedroom|kitchen design|sq ?ft|vastu|architecture)\b/i,
+      skills:['ui-ux-pro-max','taste-skill','impeccable'], tools:'Memo 3D/canvas preview; exact dimensions, labelled rooms, circulation, light/ventilation, vastu only if asked; touch rotate/zoom, never clipped labels.' },
+    { job:'video', re:/\b(video|reel|shorts?|animation|animated|motion graphics|youtube|thumbnail|captions?|voiceover|edit.*clip)\b/i,
+      skills:['social-media-skills','taste-skill','humanizer'], tools:'Memo Animation Styles (Claymation/Anime/Pixel/Comic/3D/Cartoon/Storybook etc: still prompt + motion prompt) + Studio explainer styles + prompt architect; Remotion/HyperFrames/GSAP free-local render route; Whisper/sherpa captions; Openverse free media with licence+attribution; PlugKit paid catalogue only, never auto-post/trial.' },
+    { job:'code', re:/\b(code|coding|script|program|app|website|web ?app|api|backend|database|bug|debug|refactor|github|repo|plugin|extension|bot|software|deploy)\b/i,
+      skills:['karpathy-coding','superpowers','ponytail','gstack'], tools:'Prompt architect brief first (role/goal/constraints/format/examples); read code first, small tested changes, never delete features/data, no secrets in repo, free only; GitHub skill repos above are guidance, do not star/fork/clone unless Mukthar picks.' },
+    { job:'research', re:/\b(research|compare|comparison|report|study|evidence|sources?|citations?|analyse|analyze|investigate|best .* (?:tool|model|api|option)|which is better)\b/i,
+      skills:['academic-research','ecc','humanizer'], tools:'Memo internet/GitHub/YouTube search; primary sources first, date-check facts, separate verified vs claim, sources hidden under More, no invented citations/prices.' },
+    { job:'travel', re:/\b(travel|trip|flight|flights|airline|ticket|hotel|hotels|itinerary|tour|visa|airport|fare|fares|holiday|vacation)\b/i,
+      skills:['claude-skills','academic-research','humanizer'], tools:'Memo world-data/flight/hotel honest cards; live fares only from a real source with date, never fake fares/availability; no booking/payment without Mukthar approval; airline/Galileo commands copyable step-by-step when asked.' },
+    { job:'bakery', re:/\b(bakery|cake|cakes|cookie|cookies|recipe|recipes|eggless|pure[- ]veg|twinkles?|bake house|icing|frosting)\b/i,
+      skills:['marketingskills','taste-skill','humanizer'], tools:'Twinkles Bake House rules: pure-veg eggless, name unchanged, realistic recipe-matched photos only, warm touch-friendly, private WhatsApp/admin email never public, no Tamil toggle, prices/details only if Twinkle provides.' },
+    { job:'design', re:/\b(design|redesign|ui|ux|logo|poster|banner|brand|palette|landing page|dashboard|portfolio)\b/i,
+      skills:['ui-ux-pro-max','taste-skill','impeccable','prompts-chat'], tools:'Frontend Design principles + prompt architect (role/goal/constraints/format) + Memo style presets; mobile-first 390px, 44px targets, no horizontal scroll/clutter, Front-End QA (a11y/perf/PWA); verify exact visible result.' },
+    { job:'writing', re:/\b(write|writing|essay|letter|email draft|caption|post|script for|rewrite|humanize|resume|cv|cover letter)\b/i,
+      skills:['humanizer','prompts-chat','social-media-skills','marketingskills'], tools:'Result only, natural tone, never shorten unless asked.' },
+    { job:'security', re:/\b(security|hack|leak|leaked|api key|password|secret|vulnerability|audit.*(?:app|site|code)|safe)\b/i,
+      skills:['purple-llama','bla-defense','gstack'], tools:'Never print secret values; masked locations only; rotate exposed keys via secure/local route; honest residual risk, never promise 100% safe.' },
+    { job:'business', re:/\b(business|startup|marketing|seo|sales|pricing|plan|strategy|budget|finance)\b/i,
+      skills:['claude-skills','marketingskills','agency-agents'], tools:'Free route first, ask before any cost; concrete checklist + next action.' }
+  ];
+  function routeSkills(task, kind) {
+    var s = String(task || '');
+    var scored = [];
+    SKILL_ROUTES.forEach(function (r, i) {
+      var score = r.re.test(s) ? ((r.job==='security'||r.job==='bakery') ? 4 : 2) : 0;
+      if (kind && (kind === r.job || (kind==='website'&&r.job==='code') || (kind==='app'&&r.job==='code') || (kind==='airline'&&r.job==='travel') || (kind==='long'&&r.job==='research'))) score += 3;
+      if (score) scored.push({ route:r, score:score, i:i });
+    });
+    scored.sort(function (a,b){ return b.score-a.score || a.i-b.i; });
+    var jobs = scored.slice(0,2).map(function(x){return x.route.job;});
+    var skills = [], tools = [];
+    scored.slice(0,2).forEach(function (x) {
+      x.route.skills.forEach(function (id){ if (skills.indexOf(id)<0 && skills.length<4) skills.push(id); });
+      if (x.route.tools) tools.push(x.route.tools);
+    });
+    if (!skills.length) { jobs=['general']; skills=['humanizer']; tools=['Answer directly, complete, exact subject; free sources only.']; }
+    return { jobs:jobs, skills:skills, tools:tools };
+  }
+  function skillsBrief(task, kind) {
+    var r = routeSkills(task, kind);
+    return 'Skills auto-router (backend only, never mention skills/tools/process in the reply; show only the result): job=' + r.jobs.join('+') + '. Apply: ' +
+      r.skills.map(function(id){ return SKILL_CATALOG[id]; }).join(' ') +
+      ' Tools/plugins: ' + r.tools.join(' ') + '\n';
+  }
   function jobPrompt(task, kind) {
+    if (!isBigKind(kind, task) && String(task || '').length < 400) {
+      var sr = routeSkills(task, kind);
+      return 'Answer directly and exactly, final result only, no process. Apply silently: ' + sr.skills.join(', ') + ' (' + sr.jobs.join('+') + ').\nTask:\n' + scrub(task);
+    }
     return 'You are Antigravity doing ONE big task for Memo Ai mobile. Do the work fully, test it, then reply with ONLY the final result for the phone chat (no process, no code dump unless the result is a web page).\n' +
       'If the result is visual/interactive (house layout, website, game, design), write ONE self-contained mobile-first HTML file named result.html in the current folder (inline CSS/JS, no external requests, touch-friendly, labels never clipped, works at 390px width) and keep your text reply to a short plain summary.\n' +
       'Rules: free/Pro quota only, nothing paid, never delete features or data, exact subject asked, outstanding quality not basic boxes.\n' +
+      skillsBrief(task, kind) +
       ((kind==='video' && root.MemoAnim) ? root.MemoAnim.briefFor(task) : '') +
       ((kind==='video'||kind==='design'||kind==='website') ? 'Video/design tools brief: Remotion for programmatic video (free for individuals/teams up to 3, renders on laptop/desktop - do not claim phone rendering); Frontend Design skill principles for distinctive non-generic UI; Whisper/sherpa for captions/transcript; Openverse for free sounds/images only with licence + attribution checked per item; PlugKit is PAID social posting ($49/mo Creator, 7-day trial) - catalogue only, never auto-post or start trial without Mukthar approval.\n' : '') +
       '\nTask (' + (kind || 'big') + '):\n' + scrub(task);
@@ -159,5 +249,5 @@
     if (!res.ok || !data.job) throw new Error(data.error || ('Bridge poll failed (' + res.status + ')'));
     return data.job;
   }
-  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, isBigKind: isBigKind, slowThresholdMs: slowThresholdMs, fallbackDecision: fallbackDecision, fallbackNotice: fallbackNotice, PENDING_KEY: PENDING_KEY, version: 'v150' };
+  root.MemoBridge = { classifyBigWork: classifyBigWork, classifyRoute: classifyRoute, scrub: scrub, jobPrompt: jobPrompt, statusText: statusText, setupText: setupText, resultContent: resultContent, loadPending: loadPending, savePending: savePending, remember: remember, forget: forget, createJob: createJob, pollJob: pollJob, isBigKind: isBigKind, slowThresholdMs: slowThresholdMs, clientPollDelayMs: clientPollDelayMs, fallbackDecision: fallbackDecision, fallbackNotice: fallbackNotice, routeSkills: routeSkills, skillsBrief: skillsBrief, SKILL_CATALOG: SKILL_CATALOG, PENDING_KEY: PENDING_KEY, version: 'v157' };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=142';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=142';
 
-const APP_VERSION = 'v154';
+const APP_VERSION = 'v157';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -5831,7 +5831,7 @@ function bridgeMaybeFallback(chatId, msgId, job, opts = {}) {
 async function bridgePoll(chatId, msgId, jobId) {
   if (bridgePollers.has(jobId)) return; bridgePollers.add(jobId);
   try {
-    let delay = 10000;
+    let delay = 3000;
     for (let i = 0; i < 720; i++) { // adaptive KV-saving poll; reload resumes
       const w = getWorkerConfig(); if (!w.key) return;
       const { chat, msg } = bridgeMsg(chatId, msgId);
@@ -5847,7 +5847,7 @@ async function bridgePoll(chatId, msgId, jobId) {
       catch {
         // Poll timeout/offline only falls back after the slow threshold.
         bridgeMaybeFallback(chatId, msgId, { id: jobId, status: msg.bridgeStatus || 'queued', kind: msg.bridgeKind }, { pollError: true });
-        await new Promise((r) => setTimeout(r, 30000)); continue;
+        await new Promise((r) => setTimeout(r, 10000)); continue;
       }
       bridgeApplyJob(chatId, msgId, job);
       if (job.status === 'done') return;
@@ -5858,10 +5858,10 @@ async function bridgePoll(chatId, msgId, jobId) {
       bridgeMaybeFallback(chatId, msgId, job);
       // Wake at the slow threshold so fallback starts on time, while
       // otherwise keeping the KV-saving adaptive poll.
-      const threshold = window.MemoBridge.slowThresholdMs(msg.bridgeKind, bridgeTaskFor(chat, msg));
-      const untilSlow = msg.bridgeFallbackStarted ? 60000 : Math.max(1000, (msg.bridgeStartedAt + threshold + 250) - Date.now());
-      await new Promise((r) => setTimeout(r, document.hidden ? Math.min(60000, untilSlow) : Math.min(delay, untilSlow)));
-      delay = Math.min(60000, delay * 2);
+      const threshold = window.MemoBridge.slowThresholdMs(msg.bridgeKind, bridgeTaskFor(chat, msg), job.status);
+      const untilSlow = msg.bridgeFallbackStarted ? 15000 : Math.max(1000, (msg.bridgeStartedAt + threshold + 250) - Date.now());
+      delay = window.MemoBridge.clientPollDelayMs(Date.now() - (msg.bridgeStartedAt || Date.now()), document.hidden);
+      await new Promise((r) => setTimeout(r, Math.min(delay, untilSlow)));
     }
   } finally { bridgePollers.delete(jobId); }
 }
@@ -6561,6 +6561,7 @@ async function sendMessage(text, { allowStop = false, displayText = '', bridgeFa
     assistantMsg.taskKind = taskInfo.kind;
     assistantMsg.taskTier = taskInfo.tier;
     const sysParts = [systemPromptForTask(taskInfo)];
+    try { const sb = window.MemoBridge?.skillsBrief(clean, taskInfo?.kind); if (sb) sysParts.push(sb); } catch {}
     if (settings.systemPrompt?.trim() && !/calm, sharp(, and concise)? personal assistant/.test(settings.systemPrompt)) {
       sysParts.push(`User instruction: ${settings.systemPrompt.trim()}`);
     }
@@ -7485,8 +7486,10 @@ function bindEvents() {
     showToast('Forgotten');
   });
 
+  let chatScrollRaf = 0;
   chatScroll.addEventListener('scroll', () => {
-    shouldAutoScroll = isNearBottom(chatScroll);
+    if (chatScrollRaf) return; // v157: one metric read per frame, passive
+    chatScrollRaf = requestAnimationFrame(() => { chatScrollRaf = 0; shouldAutoScroll = isNearBottom(chatScroll); });
   }, { passive: true });
 
   messageInput.addEventListener('input', () => { slashActiveIndex = 0; saveComposerDraft(); autoSizeComposer(); renderSlashMenu(); });
@@ -8797,8 +8800,8 @@ function initVisualViewportSync() {
       baselineHeight = Math.max(height, window.innerHeight);
     }
 
-    root.style.setProperty('--vvh', `${height}px`);
-    root.style.setProperty('--vvt', `${offsetTop}px`);
+    if (root.dataset.vvh !== String(height)) { root.dataset.vvh = String(height); root.style.setProperty('--vvh', `${height}px`); }
+    if (root.dataset.vvt !== String(offsetTop)) { root.dataset.vvt = String(offsetTop); root.style.setProperty('--vvt', `${offsetTop}px`); }
     root.classList.toggle('keyboard-open', focused && baselineHeight - height > 120);
 
     const isCoarse = window.matchMedia('(pointer: coarse)').matches;
@@ -8826,6 +8829,7 @@ function initVisualViewportSync() {
     setTimeout(schedule, 320);
   };
 
+  document.addEventListener('visibilitychange', () => { root.classList.toggle('memo-hidden', document.hidden); });
   vv.addEventListener('resize', schedule);
   vv.addEventListener('scroll', schedule);
   window.addEventListener('resize', schedule);
@@ -8850,14 +8854,19 @@ let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
   lazyModulesPromise = (async () => {
-    await Promise.allSettled(LAZY_MODULES.map((src) => new Promise((resolve) => {
+    // v157: load one per idle slot so parsing never blocks touch/scroll.
+    const idle = () => new Promise((r) => { if (window.requestIdleCallback) requestIdleCallback(() => r(), { timeout: 1200 }); else setTimeout(r, 60); });
+    for (const src of LAZY_MODULES) {
+      await idle();
+      await new Promise((resolve) => {
         const s = document.createElement('script');
-        s.src = src; s.async = true; // v108 parallel lazy
+        s.src = src; s.async = true;
         let done=false; const fin=()=>{if(!done){done=true;resolve();}};
         s.onload = fin; s.onerror = () => { lazyModulesPromise = null; fin(); };
-        setTimeout(fin, 8000); // hung module never blocks the rest
+        setTimeout(fin, 8000);
         document.head.appendChild(s);
-      })));
+      });
+    }
     try { handleGoogleRedirect(); } catch {}
     try { renderHealthPanel(); renderPendingMemories(); renderNextPanel(); } catch {}
   })();
