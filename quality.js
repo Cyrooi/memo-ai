@@ -628,6 +628,42 @@ export function cubeWebsiteHtml() {
 <script>${cubeCanvasScript('website')}</script></body></html>`;
 }
 
+// v123 exact-local router: Tetris / racing / ANY 3D build is answered
+// on-device from checked built-ins. No model call, so no rate limit,
+// no busy-provider dead end, instant exact result. Explanation asks
+// ("how does Tetris work", "explain 3D printing") are NOT builds.
+export function exactLocalBuild(prompt = '') {
+  let p = String(prompt || '').trim();
+  for (let i = 0; i < 4; i++) {
+    const next = p.replace(/^(worst|superpowers|gsd|antigravity failed|swap to antigravity)\s*[:\-]\s*/i, '').trim();
+    if (next === p) break; p = next;
+  }
+  const low = p.toLowerCase();
+  if (!low) return null;
+  const explainy = /\b(how does|how do|why does|why do|explain|what is|what are|tell me about|history of|rules of|difference between)\b/.test(low);
+  const buildVerb = /\b(build|make|create|design|develop|generate|draw|code|program|give me|show me|i want|i need|play)\b/.test(low);
+  const bare = low.replace(/^(please\s+|can you\s+|could you\s+)/, '');
+  const bareExact = /^(tetris|racing( game)?|race game|car racing|3d\b.{0,40}|cube (game|website))\s*[.!?]*$/.test(bare) && bare.length <= 60;
+  if (explainy && !/\b(build|make|create|design|develop|generate)\b/.test(low)) return null;
+  if (!buildVerb && !bareExact) return null;
+  const isTetris = /\btetris\b/.test(low);
+  const isRacing = /\b(racing|race|driving)\b/.test(low) && /\b(game|build|make|create|play)\b/.test(low + ' ' + (bareExact ? 'game' : ''));
+  const is3d = /\b3d\b|three[- ]dimensional/.test(low) || /\bcube\b[^.]{0,20}\b(game|website)\b/.test(low);
+  const isExactExisting = /\b(flappy|cricket|physics)\b/.test(low);
+  if (!isTetris && !isRacing && !is3d && !isExactExisting) return null;
+  let task = classifyTask(p);
+  // 3D globe/map words classify as map3d (India map) — a plain 3D globe
+  // ask must get the globe, not a substitute map. India/map asks keep map.
+  if (is3d && !isTetris && !isRacing && task.kind === 'map3d' && !/\b(india|map|airports?|route)\b/.test(low)) task = { tier: 'build', kind: 'object3d', reason: 'exact local 3D' };
+  if (is3d && !isTetris && !isRacing && task.tier !== 'build') task = { tier: 'build', kind: 'object3d', reason: 'exact local 3D' };
+  if ((isTetris || isRacing) && task.kind !== 'game') task = { tier: 'build', kind: 'game', reason: 'exact local game' };
+  const fb = fallbackBuild(task, p);
+  if (!fb) return null;
+  const gate = assessBuildQuality(fb.html, task, p);
+  if (!gate.ok) return null;
+  return { ...fb, task, gate, local: true, noModelCall: true };
+}
+
 // Deterministic known-good fallbacks: if free models fail the gate after
 // repairs, Mukthar gets a working build for known kinds, not scrap.
 export function fallbackBuild(task = {}, prompt = '') {
@@ -781,21 +817,29 @@ render();
     // v112: LIGHT canvas software-3D. No Three.js/CDN/WebGL (that was heavy/
     // black on iPhone and fell into the empty fallback). Any 3D request gets
     // a working, labelled, touch-rotatable object that fills the screen.
-    const subj = /aeroplane|airplane|aircraft|plane|jet/.test(String(prompt).toLowerCase()) ? 'plane'
-      : /\bcar\b|vehicle/.test(String(prompt).toLowerCase()) ? 'car'
-      : /rocket|spaceship/.test(String(prompt).toLowerCase()) ? 'rocket'
-      : /house|home|building/.test(String(prompt).toLowerCase()) ? 'house'
-      : /globe|earth|planet|world/.test(String(prompt).toLowerCase()) ? 'globe' : /cube|box/.test(String(prompt).toLowerCase()) ? 'cube' : null;
-    if (!subj) return null;
-    const name = { plane: 'Aeroplane', car: 'Car', rocket: 'Rocket', house: 'House', globe: 'Globe', cube: 'Cube' }[subj];
+    const low3 = String(prompt).toLowerCase();
+    const subj = /aeroplane|airplane|aircraft|plane|jet/.test(low3) ? 'plane'
+      : /helicopter|chopper/.test(low3) ? 'helicopter'
+      : /\btrain\b|locomotive/.test(low3) ? 'train'
+      : /elephant/.test(low3) ? 'elephant'
+      : /\bcar\b|vehicle/.test(low3) ? 'car'
+      : /rocket|spaceship/.test(low3) ? 'rocket'
+      : /house|home|building/.test(low3) ? 'house'
+      : /globe|earth|planet|world/.test(low3) ? 'globe' : /cube|box/.test(low3) ? 'cube' : 'generic';
+    // v123: unknown 3D subject still gets a local labelled 3D result —
+    // never a model call / rate-limit dead end for an exact 3D ask.
+    const rawSubj = (low3.match(/\b3d\b\s+(?:interactive\s+|rotating\s+|animated\s+)?([a-z][a-z -]{0,28})/)?.[1] || 'scene')
+      .replace(/\b(game|website|web page|app|scene|model|object|please|with|and|for|me)\b.*$/, '').trim();
+    const genericName = (rawSubj || 'scene').split(/\s+/).slice(0,3).map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');
+    const name = { plane: 'Aeroplane', car: 'Car', rocket: 'Rocket', house: 'House', globe: 'Globe', cube: 'Cube', helicopter: 'Helicopter', train: 'Train', elephant: 'Elephant' }[subj] || genericName;
     return { title: '3D ' + name, html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>3D ${name}</title>
 <style>*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:linear-gradient(#7dd3fc,#e0f2fe 55%,#fef9c3);overflow:hidden;color:#0c4a6e}header{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 16px 8px;font-weight:800;font-size:21px;z-index:2;text-align:center}header small{display:block;font-size:13px;font-weight:600;opacity:.75}.bar{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:8px;right:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;z-index:2}button{min-height:48px;min-width:52px;border:0;border-radius:999px;background:#0c4a6e;color:#fff;padding:10px 16px;font-weight:800;font-size:15px;touch-action:manipulation}button:active{background:#0369a1}canvas{display:block;width:100dvw;height:100dvh;touch-action:none}</style></head>
-<body><header>${subj==='cube'?'🧊':subj==='plane'?'✈️':subj==='car'?'🚗':subj==='rocket'?'🚀':subj==='house'?'🏠':'🌍'} 3D ${name}<small>Drag to rotate · pinch to zoom</small></header>
+<body><header>${subj==='cube'?'🧊':subj==='plane'?'✈️':subj==='car'?'🚗':subj==='rocket'?'🚀':subj==='house'?'🏠':subj==='helicopter'?'🚁':subj==='train'?'🚆':subj==='elephant'?'🐘':subj==='globe'?'🌍':'✨'} 3D ${name}<small>Drag to rotate · pinch to zoom</small></header>
 <canvas id="c" aria-label="Interactive light 3D ${name}"></canvas>
 <div class="bar"><button id="zin">Zoom +</button><button id="zout">Zoom −</button><button id="spin">Pause</button><button id="labels">Labels</button><button id="reset">Reset</button></div>
 <script>
 'use strict';
-var SUBJECT='${subj}';
+var SUBJECT='${subj}';var SUBJECT_NAME=${JSON.stringify(name)};
 var cv=document.getElementById('c'),ctx=cv.getContext('2d');
 var W=0,H=0,DPR=1;
 function resize(){DPR=Math.min(window.devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0);}
@@ -855,7 +899,36 @@ function buildCube(){
  box(0,0,0,2.6,2.6,2.6,'#6366f1');box(1.9,1.5,-1,1.2,1.2,1.2,'#f97316');box(-2,-1.4,1,1.4,1.4,1.4,'#22c55e');
  anchors=[[[0,1.5,0],'Main cube'],[[1.9,2.2,-1],'Small cube']];
 }
-({plane:buildPlane,car:buildCar,rocket:buildRocket,house:buildHouse,globe:buildGlobe,cube:buildCube}[SUBJECT]||buildCube)();
+function buildHelicopter(){
+ box(0,0,0,3.4,1.35,1.35,'#0ea5e9');box(1.25,.12,0,1.15,.85,1.05,'#bae6fd');box(-2.65,.28,0,2.3,.34,.34,'#0369a1');
+ quad([-3.75,.3,0],[-3.75,1.25,0],[-3.35,1.25,0],[-3.35,.3,0],'#f97316');box(0,.95,0,.28,.65,.28,'#334155');
+ box(0,1.32,0,5.6,.09,.34,'#111827');box(0,1.32,0,.34,.09,5.6,'#1f2937');
+ box(-.2,-1.05,.72,3.1,.13,.13,'#334155');box(-.2,-1.05,-.72,3.1,.13,.13,'#334155');
+ anchors=[[[0,.8,0],'Helicopter cabin'],[[0,1.5,0],'Main rotor'],[[-3.6,1.3,0],'Tail rotor'],[[0,-1.2,.8],'Skids']];
+}
+function buildTrain(){
+ box(0,-.15,0,5.8,1.55,1.65,'#2563eb');box(2.45,.35,0,1.25,1.15,1.55,'#1d4ed8');box(3.12,-.35,0,.22,.55,1.25,'#fef08a');
+ for(var i=0;i<5;i++){box(1.55-i*1.02,.25,.84,.68,.62,.05,'#bae6fd');box(1.55-i*1.02,.25,-.84,.68,.62,.05,'#7dd3fc');}
+ [[2.15,.86],[2.15,-.86],[-.1,.86],[-.1,-.86],[-2.3,.86],[-2.3,-.86]].forEach(function(w){disc(w[0],-1.28,w[1],.43,'#111827','z');});
+ box(0,-1.78,1.0,7.2,.1,.14,'#64748b');box(0,-1.78,-1.0,7.2,.1,.14,'#64748b');
+ anchors=[[[2.5,1.05,0],'Train cab'],[[0,.45,.9],'Windows'],[[2.15,-1.75,1],'Wheels'],[[0,-1.95,1],'Track']];
+}
+function buildElephant(){
+ box(0,0,0,3.9,2.05,1.9,'#94a3b8');box(2.35,.42,0,1.55,1.75,1.65,'#a8b6c6');
+ quad([1.85,1.05,.86],[2.75,1.05,.86],[2.55,-.75,1.25],[1.7,-.75,1.25],'#cbd5e1');
+ box(3.25,-.85,0,.42,2.0,.42,'#94a3b8');box(3.55,-1.75,0,.72,.32,.36,'#a8b6c6');
+ [[1.35,.72],[1.35,-.72],[-1.35,.72],[-1.35,-.72]].forEach(function(l){box(l[0],-1.75,l[1],.62,1.65,.62,'#7c8da6');});
+ disc(2.95,.72,.84,.13,'#111827','z');
+ anchors=[[[0,1.15,0],'Elephant body'],[[2.2,1.15,1],'Ear'],[[3.35,-1.9,0],'Trunk'],[[1.35,-2.65,.8],'Legs']];
+}
+function buildGeneric(){
+ box(0,-.25,0,3.5,2.25,2.25,'#6366f1');box(0,1.15,0,2.25,1.05,1.65,'#f97316');
+ box(1.95,.15,0,.75,1.45,1.45,'#22c55e');box(-1.95,.15,0,.75,1.45,1.45,'#0ea5e9');
+ disc(0,2.05,1.0,.52,'#facc15','z');disc(0,-.25,1.16,.62,'#e0e7ff','z');
+ [[1.25,.82],[1.25,-.82],[-1.25,.82],[-1.25,-.82]].forEach(function(l){box(l[0],-1.85,l[1],.48,1.05,.48,'#334155');});
+ anchors=[[[0,1.85,0],SUBJECT_NAME],[[0,-.25,1.3],'Front'],[[1.25,-2.45,.85],'Base']];
+}
+({plane:buildPlane,car:buildCar,rocket:buildRocket,house:buildHouse,globe:buildGlobe,cube:buildCube,helicopter:buildHelicopter,train:buildTrain,elephant:buildElephant,generic:buildGeneric}[SUBJECT]||buildGeneric)();
 var yaw=.65,pitch=.42,zoom=1,spin=true,showLabels=true,drag=null,pinch=0;
 function rot(p){var cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
  var x=p[0]*cy+p[2]*sy,z=-p[0]*sy+p[2]*cy,y=p[1];

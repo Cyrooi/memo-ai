@@ -1,5 +1,5 @@
 // Memo Ai — Personal Free AI & Smart Memos (iOS, Android & Desktop PWA)
-import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=122';
+import { GITHUB_SKILLS, SKILL_CATEGORIES } from './skills-data.js?v=123';
 import {
   extractUrls,
   shouldSearchWeb,
@@ -15,7 +15,7 @@ import {
   isStaleRefusal,
   isRetryMessage,
   findLastImagePrompt
-} from './web-tools.js?v=122';
+} from './web-tools.js?v=123';
 import {
   runPython,
   extractPdfText,
@@ -134,10 +134,10 @@ import {
   createXlsxBlob,
   createDocxBlob,
   createPptxBlob
-} from './agent-tools.js?v=122';
-import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=122';
+} from './agent-tools.js?v=123';
+import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=123';
 
-const APP_VERSION = 'v122';
+const APP_VERSION = 'v123';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -1521,7 +1521,7 @@ async function completeFocus() {
     if ('Notification' in window && Notification.permission === 'granted') {
       const body = `${done.label} — ${done.minutes} minutes done. Today: ${stats.todayMinutes} min.`;
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=122' });
+        await swRegistration.showNotification('Memo Ai focus done', { body, tag: 'memo-ai-focus', icon: './icons/icon-192.png?v=123' });
       } else {
         new Notification('Memo Ai focus done', { body, tag: 'memo-ai-focus' });
       }
@@ -2192,7 +2192,7 @@ async function fireReminder(r) {
   try {
     if ('Notification' in window && Notification.permission === 'granted') {
       if (swRegistration && swRegistration.showNotification) {
-        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=122' });
+        await swRegistration.showNotification('Memo Ai reminder', { body: r.text, tag: r.id, icon: './icons/icon-192.png?v=123' });
       } else {
         new Notification('Memo Ai reminder', { body: r.text, tag: r.id });
       }
@@ -5424,12 +5424,11 @@ async function runQualityPipeline({ apiMessages, assistantMsg, clean, task, sign
     return { text, meta, winner };
   };
   if (task.tier === 'build') {
-    // v122 exact-first: named subjects with a checked built-in never go to
-    // a free model first (live: model Snake renamed Tetris/Racing passed
-    // keyword gate; aeroplane came back invisible). Exact result, instant.
-    if (/\b(tetris|racing|flappy|cricket|physics)\b/i.test(clean) || /\b3d\b[^.]{0,30}\b(aeroplane|airplane|cube)\b/i.test(clean) || /\bcube\b[^.]{0,20}\b(game|website)\b/i.test(clean)) {
-      const exact = fallbackBuild(task, clean);
-      if (exact && assessBuildQuality(exact.html, task, clean).ok) {
+    // v123 exact-local: Tetris/racing/any-3D (plus flappy/cricket/physics)
+    // never go to a free model — no rate limit can hit an exact build.
+    {
+      const exact = exactLocalBuild(clean);
+      if (exact) {
         assistantMsg.content = `Built ${exact.title}.\n\n\`\`\`html\n${exact.html}\n\`\`\``;
         assistantMsg.provider = '';
         assistantMsg.qualityState = 'passed';
@@ -5656,6 +5655,23 @@ async function sendMessage(text, { allowStop = false, displayText = '' } = {}) {
       .filter((m) => m.role === 'user' && m.id !== userMsg.id)
       .map((m) => m.content);
 
+    // v123 exact-local FIRST: Tetris/racing/any-3D builds return the
+    // checked on-device result immediately — before worst protocol,
+    // panels, slash expansion, connectors, web search or ANY model
+    // call, so a provider rate limit can never block an exact build.
+    if (!attached.length) {
+      const exactLocal = exactLocalBuild(slash?.text || clean);
+      if (exactLocal) {
+        assistantMsg.content = `Built ${exactLocal.title}.\n\n\`\`\`html\n${exactLocal.html}\n\`\`\``;
+        assistantMsg.provider = '';
+        assistantMsg.qualityState = 'passed';
+        assistantMsg.qualityIssues = [];
+        assistantMsg.taskKind = exactLocal.task.kind;
+        assistantMsg.taskTier = 'build';
+        assistantMsg.pending = false;
+        return;
+      }
+    }
     if (!attached.length && window.MemoLoop?.command(clean)) {
       assistantMsg.content = window.MemoLoop.panel();
       assistantMsg.provider = 'Memo Loop · on-device';
@@ -8381,7 +8397,7 @@ function initVisualViewportSync() {
 // v70 reliability: heavy classic modules load AFTER first paint, one by one.
 // Chat is usable instantly; memory/connect/plus/sherpa features light up
 // seconds later. Every usage site already guards window.Memo*.
-const LAZY_MODULES = ['./memo-knowledge.js?v=122','./memo-world.js?v=122','./memo-plugins.js?v=122','./memo-next.js?v=122','./memo-max.js?v=122','./memo-brain.js?v=122','./memo-ops.js?v=122','./memo-plus.js?v=122','./memo-connect.js?v=122','./sherpa-voice.js?v=122'];
+const LAZY_MODULES = ['./memo-knowledge.js?v=123','./memo-world.js?v=123','./memo-plugins.js?v=123','./memo-next.js?v=123','./memo-max.js?v=123','./memo-brain.js?v=123','./memo-ops.js?v=123','./memo-plus.js?v=123','./memo-connect.js?v=123','./sherpa-voice.js?v=123'];
 let lazyModulesPromise = null;
 function loadLazyModules() {
   if (lazyModulesPromise) return lazyModulesPromise;
