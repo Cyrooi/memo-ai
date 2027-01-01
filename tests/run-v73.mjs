@@ -1,0 +1,11 @@
+import {TASK_LADDERS,isKnownFreeModel} from '../quality.js';
+import fs from 'node:fs';
+let n=0;const ok=(c,m)=>{if(!c)throw new Error(m);n++;console.log('ok',m)};
+const all=Object.values(TASK_LADDERS).flat().map(x=>x.join('::'));
+for(const m of ['openrouter::z-ai/glm-5.3:free','openrouter::~z-ai/glm-latest:free','openrouter::nvidia/nemotron-3-ultra-550b-a55b:free','openrouter::particle-ai/particle-1:free','openrouter::recursive/flint-v1.1:free','openrouter::prime-intellect/intellect-4:free','nvidia::moonshotai/kimi-k3.1-pro','nvidia::nvidia/nemotron-3-ultra-550b-a55b','nvidia::z-ai/glm-5.3-flash','nvidia::qwen/qwen4-35b-a3b','groq::openai/gpt-oss-120b','groq::qwen/qwen3.8-27b','google::gemini-flash-latest'])ok(all.includes(m),'giant in ladders '+m);
+ok(!all.some(x=>/deepseek|405b|cerebras|cohere/i.test(x)),'no dead/fake DeepSeek/405B/no-key providers');
+ok(TASK_LADDERS.complex[0][1].includes('glm'),'complex best-first GLM');
+for(const [p,m] of Object.values(TASK_LADDERS).flat())ok(isKnownFreeModel(p,m),'known free '+p+' '+m);
+const app=fs.readFileSync(new URL('../app.js',import.meta.url),'utf8');
+ok(app.includes("APP_VERSION = 'v73'")&&app.includes('quality.js?v=73'),'v73 version');
+console.log(`v73 ${n}/${n} pass`);
