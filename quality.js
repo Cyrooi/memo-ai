@@ -292,6 +292,9 @@ export function verifyDesignResult(prompt='',content=''){
       const buttons=(raw.match(/<button\b/gi)||[]).length;
       const handlers=(raw.match(/addEventListener|onclick|ontouch|oninput|onchange|<details|<label[^>]+for=/gi)||[]).length;
       if(buttons>0&&handlers===0) fail('dead buttons: no handlers/labels/details',40);
+      const primary=(raw.match(/class\s*=\s*["'][^"']*\b(primary|cta|btn-primary|main-action)\b/gi)||[]).length;
+      if(primary>2) fail('Hick law: too many competing primary actions (one main action per screen)',25);
+      if(buttons>14&&primary===0) fail('Hick law: many equal choices, no dominant primary action',20,false);
       if(raw.length<1800) fail('design too thin/average (needs real complete result)',35);
     } else {
       // Text-only design brief must be specific, not generic AI words.

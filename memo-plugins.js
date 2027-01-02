@@ -39,6 +39,16 @@
     m = t.match(/^\/?(?:youtube|yt)(?:\s+(?:ai|tech|saved|batch|list))?(?:[:\s]+(.+))?$/i) || t.match(/^(?:search\s+)?(?:my\s+)?youtube\s+(?:ai|tech|saved)(?:\s+for)?[:\s]*(.*)$/i);
     if (m) return { kind: "youtube-batch", query: clean(m[1] || "") };
     if (/^\/?plugins?\??$/i.test(t)) return { kind: "plugins-help", query: "" };
+    // v174 saved-tools sweep (2027-01-02): 7 verified free items, working locally.
+    if (/^\/?(?:free[- ]?for[- ]?dev|free\s+(?:tier|hosting|tools?)\s+(?:list|reference|check)?)\??$/i.test(t) || /\bfree[- ]for[- ]dev\b/i.test(t)) return { kind: "free-for-dev", query: "" };
+    if (/\bopencode\b/i.test(t) || /^\/?(?:coding\s+fallback|nvidia\s+fallback)\??$/i.test(t)) return { kind: "opencode-fallback", query: "" };
+    if (/\b(?:gitdiagram|gitingest)\b/i.test(t) || /\brepo\s+(?:diagram|ingest|understand|map)\b/i.test(t)) { const u = t.match(/https?:\/\/github\.com\/[\w.-]+\/[\w.-]+/i); return { kind: "repo-tools", query: u ? u[0] : "" }; }
+    m = t.match(/^\/?(?:markitdown|to\s+markdown|convert\s+to\s+markdown)[:\s]+([\s\S]+)$/i);
+    if (m) return { kind: "markitdown", query: m[1] };
+    if (/^\/?markitdown\??$/i.test(t)) return { kind: "markitdown-help", query: "" };
+    if (/\b(?:legal|launch)\s+checklist\b/i.test(t) || /^\/?legal\??$/i.test(t)) return { kind: "legal-checklist", query: "" };
+    if (/\bhick'?s?\s+law\b/i.test(t) || /^\/?(?:ux\s+rules|design\s+rules)\??$/i.test(t)) return { kind: "hick-law", query: "" };
+    if (/\b(?:login|pairing|auth)\s+rate[- ]?limit/i.test(t) || /^\/?rate[- ]?limit(?:ing)?\??$/i.test(t)) return { kind: "login-rate-limit", query: "" };
     return null;
   }
 
@@ -183,8 +193,41 @@
     return {content:`**▶️ YouTube AI/Tech batch — ${total} saved** (2027-01-01, nothing removed)\n\n`+show.map(b=>`**${b.list} · ${b.count}**\n`+b.items.map(i=>`- ${i}`).join("\n")).join("\n\n")+`\n\nSearch: \`youtube claude\` · \`youtube agents\` · \`youtube github\` · \`youtube shorts\` · \`youtube all\``,provider:"Memo Plugins · YouTube batch",sources:[]};
   }
 
+
+  // ---- v174: 7 saved-tools (free, local, honest limits) ----
+  const SAVED_TOOLS = {
+    "free-for-dev": { content: "**Free-for-Dev — free-tier reference**\n\nBefore paying for hosting, email, APIs, databases or monitoring, check **ripienaar/free-for-dev** on GitHub (huge curated free-tier list, reference only — no licence file, so read/link, don't copy it wholesale).\n\nRules I follow for you: free route first, re-verify the exact limit/card rule for the one pick before signup, never upgrade without your approval. Say **reach: free hosting for a static site** and I'll compare current options.", provider: "Memo Plugins · Free-for-Dev", sources: [src("free-for-dev","https://github.com/ripienaar/free-for-dev","Curated free-tier services list")] },
+    "opencode-fallback": { content: "**Coding fallback — OpenCode + NVIDIA free**\n\nAntigravity stays first inside Memo. If it fails or loads slow, free fallback order is OpenRouter → NVIDIA → Groq → Gemini → Cohere.\n\n- **OpenCode** (anomalyco/opencode, MIT) is a free coding agent for laptop/terminal — catalogue route, not inside this phone PWA.\n- **NVIDIA free endpoint** is already wired in Memo via the Worker proxy (only your NVIDIA key, ~40 req/min, prototyping terms — not 'zero limits').\n\nNothing paid, no new signup needed.", provider: "Memo Plugins · coding fallback", sources: [src("OpenCode","https://github.com/anomalyco/opencode","MIT coding agent")] },
+    "markitdown-help": { content: "**MarkItDown — file → clean Markdown first**\n\nBig PDF/Office files waste free-model tokens. Convert to Markdown/text first, then send only the needed part.\n\n- In Memo now: paste HTML/text after **markitdown:** and I convert it locally on this phone.\n- On laptop: Microsoft MarkItDown (MIT) converts PDF/Word/Excel/PowerPoint/images to Markdown; it also has an MCP server.\n\nToken-saving figures online are directional only — the win is smaller, cleaner input.", provider: "Memo Plugins · MarkItDown", sources: [src("MarkItDown","https://github.com/microsoft/markitdown","MIT file-to-Markdown")] },
+    "legal-checklist": { content: "**Legal launch checklist** (hygiene only, **not legal advice**)\n\n- Privacy policy + terms that match what the app actually collects/sends\n- India **DPDP Act**: consent, purpose, data-principal rights, breach notice, children's data care\n- Cookie/analytics notice if tracking; no dark patterns\n- Refund/cancellation + grievance contact if selling\n- Business registration, GST/tax where applicable, FSSAI for food business\n- Trademark/name search before branding spend; licences for photos/fonts/code\n- Accessibility + honest pricing/limits, no fake claims\n\nParked details stay parked until you provide them. For a real launch, get an India lawyer/CA to review.", provider: "Memo Plugins · legal checklist", sources: [] },
+    "hick-law": { content: "**Hick's Law — design rules Memo follows**\n\nMore choices = slower decisions.\n\n- One main action per screen; one dominant primary button\n- Hide advanced options behind ⋯ / More until needed\n- Short menus, grouped choices, sensible default pre-picked\n- Clean home: greeting, Blob orb, 3 chips, one input\n\nMemo's design gate now rejects screens with many equal competing primary buttons.", provider: "Memo Plugins · Hick's Law", sources: [] },
+    "login-rate-limit": { content: "**Login / pairing rate-limiting — security design**\n\n- Per-account + per-IP counters, exponential backoff after failures\n- CAPTCHA/step-up after ~3 failures; lockout window, then auto-expire\n- Token-bucket limits with honest **429 + Retry-After**\n- Counters in fast store (Redis/KV), never trust client-only limits\n- Generic error messages (don't reveal if account exists), audit log\n\nMemo pairing already: hashed one-time code, 10-min expiry, single pending request, armed window only, status poll limit. Backend key rotation still pending your tap.", provider: "Memo Plugins · security", sources: [] },
+  };
+  function repoTools(url) {
+    const m = String(url||"").match(/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:[/?#]|$)/i);
+    if (!m) return { content: "**GitDiagram + GitIngest — understand a repo fast**\n\nPaste a **public** GitHub repo link like:\n`gitdiagram https://github.com/owner/repo`\n\n- **GitDiagram** draws the architecture diagram (free daily limit, then own OpenAI key).\n- **GitIngest** turns the repo into one text digest for an AI (small repos only).\n\n⚠️ Public repos only — never send a private repo, keys, or customer code to these sites.", provider: "Memo Plugins · repo tools", sources: [] };
+    const repo = m[1] + "/" + m[2];
+    return { content: `**Repo tools — ${repo}** (public only)\n\n- Diagram: https://gitdiagram.com/${repo}\n- Digest: https://gitingest.com/${repo}\n\nFree limits apply (GitDiagram daily cap; GitIngest small ingests). If this repo is private, do not open those links — tell me and I'll read it the safe way instead.`, provider: "Memo Plugins · repo tools", sources: [src("GitDiagram","https://gitdiagram.com/"+repo,"Architecture diagram"), src("GitIngest","https://gitingest.com/"+repo,"Repo digest")] };
+  }
+  function toMarkdown(input) {
+    let s = String(input||"");
+    const before = s.length;
+    s = s.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,"")
+      .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi,(m,n,x)=>"\n"+"#".repeat(+n)+" "+x.trim()+"\n")
+      .replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi,"[$2]($1)")
+      .replace(/<(?:strong|b)[^>]*>([\s\S]*?)<\/(?:strong|b)>/gi,"**$1**")
+      .replace(/<(?:em|i)[^>]*>([\s\S]*?)<\/(?:em|i)>/gi,"*$1*")
+      .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi,"- $1\n")
+      .replace(/<br\s*\/?>/gi,"\n").replace(/<\/p>/gi,"\n\n")
+      .replace(/<[^>]+>/g,"")
+      .replace(/&nbsp;/g," ").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"')
+      .replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
+    if (!s) return { content: "Nothing to convert — paste HTML or text after **markitdown:**", provider: "Memo Plugins · MarkItDown", sources: [] };
+    return { content: `**Markdown** (${before} → ${s.length} chars, converted on this phone)\n\n${s.slice(0,6000)}`, provider: "Memo Plugins · MarkItDown", sources: [] };
+  }
+
   const HELP = {
-    content: "**Memo plugins** (free, mobile, no login)\n\n- 🔴 **Live social** — paste an X post link, or `social: AI news`\n- 🌐 **Reach research** — `reach: best free LLM APIs` (GitHub + HN + Wikipedia + news)\n- 🧠 **Active learning** — `learn: always …`, then `my methods`\n- 🕵️ **Skill Scout** — `scout: video editing` (vetted, never auto-installs)\n- ▶️ **YouTube AI/Tech batch** — `youtube` / `youtube claude` (82 saved, searchable)\n- ⚡ **Power Plugins v114** — say `power` (Superpowers, GSD, security, design, briefing, free tools, token saver, meeting, video director, GitHub map)",
+    content: "**Memo plugins** (free, mobile, no login)\n\n- 🔴 **Live social** — paste an X post link, or `social: AI news`\n- 🌐 **Reach research** — `reach: best free LLM APIs` (GitHub + HN + Wikipedia + news)\n- 🧠 **Active learning** — `learn: always …`, then `my methods`\n- 🕵️ **Skill Scout** — `scout: video editing` (vetted, never auto-installs)\n- ▶️ **YouTube AI/Tech batch** — `youtube` / `youtube claude` (82 saved, searchable)\n- ⚡ **Power Plugins v114** — say `power` (Superpowers, GSD, security, design, briefing, free tools, token saver, meeting, video director, GitHub map)\n- 🆓 **Saved tools v174** — `free-for-dev` · `opencode` · `gitdiagram <public repo link>` · `markitdown: <html>` · `legal checklist` · `hick law` · `login rate limit`",
     provider: "Memo Plugins · on this device", sources: [],
   };
 
@@ -200,12 +243,15 @@
       if (d.kind === "learn-list") return learnList(opts);
       if (d.kind === "learn-forget") return learnForget(d.query, opts);
       if (d.kind === "youtube-batch") return youtubeBatch(d.query);
+      if (SAVED_TOOLS[d.kind]) return SAVED_TOOLS[d.kind];
+      if (d.kind === "repo-tools") return repoTools(d.query);
+      if (d.kind === "markitdown") return toMarkdown(d.query);
       if (d.kind === "plugins-help") return HELP;
     } catch (e) { if (signal?.aborted) throw e; return null; }
     return null;
   }
 
-  const api = { detect, answer, recall, methods, vetRepo, youtubeBatch, YT_BATCH, version: "114" };
+  const api = { detect, answer, recall, methods, vetRepo, youtubeBatch, YT_BATCH, repoTools, toMarkdown, SAVED_TOOLS, version: "174" };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.MemoPlugins = api;
 })(typeof window !== "undefined" ? window : globalThis);
