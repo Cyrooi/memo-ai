@@ -137,7 +137,7 @@ import {
 } from './agent-tools.js?v=173';
 import { classifyTask, modelsForTask, modelQualityRank, buildScaffold, extractHtmlBlock, assessBuildQuality, assessAnswerQuality, systemPromptForTask, fallbackBuild, exactLocalBuild, isHouseDesignTask, verifyResultSubject, isVisionModel, isWeakModel, capabilityForTask, capabilityLabel, modelCapable, capableTargets } from './quality.js?v=173';
 
-const APP_VERSION = 'v174';
+const APP_VERSION = 'v175';
 // v89: answer/build cache is version-scoped. Old cached builds (SkyTrip leak)
 // must never replay after an update; purge every older cache on version change.
 const ANSWER_CACHE_KEY = `memo-ai:${APP_VERSION}:answerCache`;
@@ -9016,7 +9016,7 @@ init();
 /* v172: home chips + visible attach (Ultron voice removed) */
 (function(){el('attachVisibleBtn')?.addEventListener('click',()=>el('attachFileBtn')?.click());el('homeChips')?.addEventListener('click',e=>{const b=e.target.closest('.starter-chip');if(b&&b.dataset.prompt){messageInput.value=b.dataset.prompt;messageInput.dispatchEvent(new Event('input'));el('composerForm')?.requestSubmit();}});})();
 
-/* v173 minimal Blob orb (sample #5) — visual only, no voice.
+/* v175 Blob orb colour by task (v173 sample #5) (sample #5) — visual only, no voice.
    Spring physics + integrated phase from the sample: state changes ease
    with a tiny alive overshoot, motion never snaps or restarts. */
 (function(){
@@ -9034,6 +9034,21 @@ init();
       energy=new Spring(STATES.idle.energy,16,6.8),
       squash=new Spring(0,90,9),leanX=new Spring(0,42,10),leanY=new Spring(0,42,10);
   var phase=0,state='idle',doneTimer=0,pointer={x:0,y:0,active:false};
+  /* v175: colour by task type, smoothly lerped every frame */
+  var TASK_COLORS={idle:[157,180,200],chat:[96,165,250],build:[167,139,250],
+    design:[244,114,182],code:[52,211,153],research:[34,211,238],
+    travel:[251,146,60],error:[248,113,113],done:[110,231,183]};
+  var taskKind='idle',curColor=TASK_COLORS.idle.slice(),targetColor=TASK_COLORS.idle;
+  function classifyOrbTask(t){t=String(t||'').toLowerCase();
+    if(/\b(flight|hotel|travel|trip|itinerary|airport|train|visa|holiday|vacation)\b/.test(t)&&!/\b(build|create|make|design)\b[^.]{0,30}\b(website|app|page)\b/.test(t))return 'travel';
+    if(/\b(design|logo|poster|ui|ux|layout|interior|house|home|floor plan|colour|color|theme|banner|flyer)\b/.test(t))return 'design';
+    if(/\b(code|function|bug|debug|python|javascript|typescript|sql|api|script|algorithm|regex|program)\b/.test(t))return 'code';
+    if(/\b(research|compare|analyse|analyze|study|report|investigate|pros and cons|best|review|audit)\b/.test(t))return 'research';
+    if(/\b(build|make|create|develop|generate|game|website|web ?app|app|dashboard|calculator|chart|3d|tetris|tool|quiz|animation)\b/.test(t))return 'build';
+    return 'chat';}
+  function setTask(kind){if(!TASK_COLORS[kind])kind='chat';taskKind=kind;
+    targetColor=TASK_COLORS[kind];
+    orbs.forEach(function(o){o.dataset.task=kind;o.title='Memo — '+kind;});kick();}
   var surfaces=orbs.map(function(o){return{btn:o,canvas:o.querySelector('.orb-blob'),ctx:null,size:0};});
   function fit(sf){
     var r=sf.btn.getBoundingClientRect(),size=Math.max(1,Math.round(r.width));
@@ -9043,7 +9058,7 @@ init();
   }
   function blob(ctx,R,t){
     /* sample #5 painter: morphing outline from layered sine noise */
-    ctx.fillStyle=state==='done'?'#9fd8c0':'#9db4c8';ctx.beginPath();
+    ctx.fillStyle='rgb('+curColor.map(function(v){return Math.round(v);}).join(',')+')';ctx.beginPath();
     var N=72;
     for(var i=0;i<=N;i++){
       var a=i/N*Math.PI*2;
@@ -9077,6 +9092,8 @@ init();
     leanX.target=pointer.active?pointer.x:0;leanY.target=pointer.active?pointer.y:0;
     leanX.step(dt);leanY.step(dt);
     phase+=speed.x*dt;
+    var ck=reduced?1:1-Math.exp(-dt*4.5); /* smooth colour transition */
+    for(var ci=0;ci<3;ci++)curColor[ci]+=(targetColor[ci]-curColor[ci])*ck;
     surfaces.forEach(function(sf,i){paint(sf,sf.btn.id==='homeOrb');});
     if(!reduced)raf=requestAnimationFrame(frame);
   }
@@ -9087,7 +9104,7 @@ init();
     orbs.forEach(function(o){o.dataset.state=s;});
     var t=STATES[s]||STATES.idle;
     speed.target=t.speed;amp.target=t.amp;energy.target=t.energy;kick();}
-  window.MemoOrb={set:set,get:function(){return state;}};
+  window.MemoOrb={set:set,get:function(){return state;},setTask:setTask,task:function(){return taskKind;},color:function(){return curColor.map(Math.round);},classify:classifyOrbTask};
   var home=el('homeOrb');
   if(home){
     home.addEventListener('pointermove',function(e){
@@ -9106,9 +9123,14 @@ init();
     var busy=el('sendBtn')?.classList.contains('streaming');
     if(busy){clearTimeout(doneTimer);
       var t=(document.querySelector('.messages .msg:last-child')?.textContent||'');
+      var users=document.querySelectorAll('.messages .msg-user .msg-bubble,.messages .msg-user');
+      setTask(classifyOrbTask(users.length?users[users.length-1].textContent:''));
       set(/antigravity|queued|working/i.test(t)?'working':'thinking');
     }else if(state==='thinking'||state==='working'){
-      set('done');clearTimeout(doneTimer);doneTimer=setTimeout(function(){set('idle');},1800);
+      var lastMsg=document.querySelector('.messages .msg:last-child');
+      var failed=lastMsg&&lastMsg.classList.contains('error');
+      setTask(failed?'error':'done');set('done');clearTimeout(doneTimer);
+      doneTimer=setTimeout(function(){set('idle');setTask('idle');},failed?3200:1800);
     }
   },700);
   kick();
